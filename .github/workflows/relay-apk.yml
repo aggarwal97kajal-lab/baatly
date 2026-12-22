@@ -58,6 +58,9 @@ jobs:
           cp -r android_overrides/res/. android/app/src/main/res/
           # Passkeys (Credential Manager) need Android 9+.
           GRADLE=android/app/build.gradle.kts
+          # reactive_ble_mobile requires API 37. Preserve minSdk and targetSdk.
+          sed -i -E 's/compileSdk = (flutter.compileSdkVersion|[0-9]+)/compileSdk = 37/' "$GRADLE"
+          grep -q 'compileSdk = 37' "$GRADLE"
           grep -q "minSdk = flutter.minSdkVersion" $GRADLE
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 28/' $GRADLE
           grep -n "minSdk" $GRADLE
@@ -79,6 +82,7 @@ jobs:
           yes | $SDKM --licenses > /dev/null || true
           yes | $SDKM --install "ndk;29.0.13113456" > /dev/null || true
 
+          "$SDKM" --install "platforms;android-37"
       - name: Build and verify full phone APK
         run: |
           flutter build apk --release --target-platform android-arm64,android-arm --build-number=${{ github.run_number }}
