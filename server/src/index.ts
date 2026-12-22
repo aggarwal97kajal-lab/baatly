@@ -1,3 +1,4 @@
+import { pair, radio } from './radio';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -431,6 +432,11 @@ async function route(c: Ctx): Promise<Response> {
   const { req, url } = c;
   const p = url.pathname.replace(/\/+$/, '') || '/';
   const m = req.method;
+  if (m === "POST" && p === "/v1/radio/exchange") return radio(c.env, req);
+  if ((m === "POST" || m === "DELETE") && p === "/v1/radio/link") {
+    const { user } = await requireUser(c);
+    return pair(c.env, user.id, m === "DELETE");
+  }
   if (m === 'GET' && p === '/.well-known/assetlinks.json') return assetLinks(c.env);
   if (m === 'GET' && p === '/') {
     return json({ name: 'baatly-api', ok: true, otp: otpConfigured(c.env) ? 'messagecentral' : demoMode(c.env) ? 'demo' : 'not-configured', push: pushConfigured(c.env), media: mediaConfigured(c.env), rpId: url.hostname });
@@ -561,6 +567,7 @@ export default {
     await expireStatuses(env);
     await expireMedia(env);
     await cleanupRateLimits(env);
+    if (env.RADIO_CONFIG) await env.DB.prepare("DELETE FROM radio_log WHERE touched<?").bind(now()-86400000).run();
   },
 
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {

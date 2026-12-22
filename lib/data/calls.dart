@@ -1,3 +1,4 @@
+import 'offline_link.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -146,6 +147,7 @@ class CallService {
 
   // ------------------------------------------------------------------ outgoing
   Future<void> start(Chat chat, {required bool video}) async {
+    if (OfflineLink.instance.offline) return;
     final peer = chat.peerId;
     if (peer == null || current != null || GroupCallService.instance.current != null) return;
     final s = CallSession(id: _newId(), peerId: peer, peerName: chat.name, outgoing: true, video: video, state: CallState.calling);

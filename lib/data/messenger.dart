@@ -15,6 +15,8 @@ import 'big_files.dart';
 import 'app_state.dart';
 import 'contacts.dart';
 import 'e2e.dart';
+import 'offline_link.dart';
+import 'radio_frame.dart';
 import 'media.dart';
 import 'models.dart';
 import 'push.dart';
@@ -197,9 +199,13 @@ class Messenger {
     if (_uid != uid) {
       _uid = uid;
       await E2E.instance.load(uid);
-      await _publishKey(uid);
+      unawaited(_publishKey(uid));
       await _loadLocal(uid);
       _dropMissingPhotos();
+      _link.receive = _receiveRadio;
+      _link.next = _nextRadio;
+      _link.addListener(_linkChanged);
+      await _link.start(uid);
       _s.removeListener(_scheduleSave);
       _s.addListener(_scheduleSave);
       _s.useRealStatuses([], []);
@@ -432,6 +438,9 @@ class Messenger {
   }
 
   Future<void> stop() async {
+    _link.removeListener(_linkChanged);
+    _link.stop();
+    _radioTried.clear();
     _s.removeListener(_scheduleSave);
     await _saveNow();
     SideLinks.instance.stop();
@@ -463,6 +472,7 @@ class Messenger {
   }
 
   void resume() {
+    unawaited(_link.tick());
     unawaited(_mergeNotificationReplies());
     if (_uid == null) {
       unawaited(start());
@@ -510,9 +520,18 @@ class Messenger {
     _saveTimer = Timer(const Duration(milliseconds: 700), _saveNow);
   }
 
-  Future<void> _saveNow() async {
+  Future<bool> _writes = Future.value(true);
+
+  Future<void> _saveNow() async { await _persist(); }
+
+  Future<bool> _persist() {
+    final owner = _uid;
+    return _writes = _writes.then((_) => _writeSnapshot(owner));
+  }
+
+  Future<bool> _writeSnapshot(String? owner) async {
     final uid = _uid;
-    if (uid == null || !_s.realChats) return;
+    if (uid == null || uid != owner || !_s.realChats) return false;
     if (_syncNotesProfile()) _s.changed();
     _saveTimer?.cancel();
     try {
@@ -524,12 +543,13 @@ class Messenger {
       final tmp = File('${f.path}.tmp');
       await tmp.writeAsString(data, flush: true);
       await tmp.rename(f.path);
-    } catch (_) {}
+      return true;
+    } catch (_) { return false; }
   }
 
   // ------------------------------------------------------------------ socket
   Future<void> _connect() async {
-    if (_uid == null || _ws != null || _paused) return;
+    if (_uid == null || _ws != null || _paused || _link.offline) return;
     _retry?.cancel();
     final uri = Uri.parse('${kApiBase.replaceFirst(RegExp(r'^http'), 'ws')}/v1/ws');
     final ch = IOWebSocketChannel.connect(uri, headers: {'authorization': 'Bearer ${Api.instance.token}'});
@@ -611,7 +631,7 @@ class Messenger {
   /// Picks up everything that arrived while we were away, then resends
   /// anything that didn't go out.
   Future<void> sync() async {
-    if (_uid == null || _syncing) return;
+    if (_uid == null || _syncing || _link.offline) return;
     _syncing = true;
     try {
       final d = await Api.instance.request('GET', '/v1/inbox');
@@ -875,6 +895,8 @@ class Messenger {
     DateTime at = DateTime.fromMillisecondsSinceEpoch(ev['at'] as int? ?? DateTime.now().millisecondsSinceEpoch);
     try {
       final plain = await _open(body, peer);
+      if (ev['radio'] == true && (plain.length != 3 || plain['rid'] != msgId ||
+          plain['t'] is! String || plain['ts'] is! int)) return true;
       text = plain['t'] as String? ?? '';
       final ts = plain['ts'];
       if (ts is int) at = DateTime.fromMillisecondsSinceEpoch(ts);
@@ -1084,10 +1106,77 @@ class Messenger {
   }
 
   // ------------------------------------------------------------------ outgoing
+  final _link = OfflineLink.instance;
+  final _radioTried = <String, DateTime>{};
+
+  void _linkChanged() {
+    if (_uid == null) return;
+    if (_link.offline) {
+      _retry?.cancel();
+      _closeSocket();
+    } else if (!_paused) {
+      _backoff = 1;
+      unawaited(_connect());
+      unawaited(sync());
+    }
+    _s.changed();
+  }
+
+  Future<RadioFrame?> _nextRadio() async {
+    final now = DateTime.now();
+    _radioTried.removeWhere((_,at) => now.difference(at).inSeconds >= 120);
+    for (final chat in _s.chats) {
+      final to = chat.peerId;
+      final key = _peers[to]?.key;
+      if (to == null || key == null || isBlocked(to) || chat.isNotes || chat.isGroup || chat.isBroadcast) continue;
+      for (final m in chat.messages) {
+        if (!m.fromMe || m.status != MsgStatus.sending || m.deleted || m.kind != MsgKind.text ||
+            m.media != null || m.expiresAt != null || _radioTried.containsKey(m.id) ||
+            now.difference(m.time).inMinutes >= 60) continue;
+        _radioTried[m.id] = now;
+        final plain = {'t':m.text,'ts':m.time.millisecondsSinceEpoch,'rid':m.id};
+        if (utf8.encode(jsonEncode(plain)).length > 95) continue;
+        final body = await E2E.instance.seal(plain,key);
+        return RadioFrame(to,m.id,body);
+      }
+    }
+    return null;
+  }
+
+  Future<RadioFrame?> _receiveRadio(RadioFrame frame) async {
+    final owner = _uid;
+    final peer = _peers[frame.peer];
+    if (owner == null || peer == null || peer.key == null || isBlocked(frame.peer)) return null;
+    if (frame.body == null) {
+      _onReceipt({'from':frame.peer,'msgIds':[frame.id],'status':'delivered'});
+      return null;
+    }
+    Map<String,dynamic> plain;
+    try {
+      plain = await E2E.instance.open(frame.body!,peer.key!);
+    } catch (_) { return null; }
+    final text = plain['t'];
+    final ts = plain['ts'];
+    if (owner != _uid || !_link.offline || isBlocked(frame.peer) ||
+        plain.length != 3 || plain['rid'] != frame.id || text is! String || text.trim().isEmpty ||
+        ts is! int || (DateTime.now().millisecondsSinceEpoch-ts).abs()>4200000) return null;
+    final chat = _chatFor(peer);
+    if (!chat.messages.any((m) => m.id == frame.id)) {
+      chat.messages.add(Message(id:frame.id,text:text,fromMe:false,
+        time:DateTime.fromMillisecondsSinceEpoch(ts))..from=frame.peer);
+      chat.messages.sort((a,b) => a.time.compareTo(b.time));
+      if (!_s.keepArchived) chat.archived = false;
+      if (_s.activeChatId != chat.id) chat.unread++;
+      _s.changed();
+    }
+    if (!await _persist() || owner != _uid) return null;
+    return RadioFrame(frame.peer,frame.id,null);
+  }
+
   String _newId() => base64Url.encode(List<int>.generate(12, (_) => _rnd.nextInt(256))).replaceAll('=', '');
 
   void send(Chat chat, String text, {Map<String, dynamic>? lp, Map<String, dynamic>? extra}) {
-    final md = <String, dynamic>{if (lp != null) 'lp': lp, ...?extra};
+    final md = _link.offline ? <String,dynamic>{} : <String, dynamic>{if (lp != null) 'lp': lp, ...?extra};
     final m = Message(
       id: _newId(),
       media: md.isEmpty ? null : md,
@@ -1106,6 +1195,10 @@ class Messenger {
   static const _fileKinds = {MsgKind.image, MsgKind.voice, MsgKind.doc, MsgKind.video};
 
   Future<void> _deliver(Chat chat, Message m) async {
+    if (_link.offline && !chat.isNotes) {
+      await _saveNow();
+      return;
+    }
     if (chat.isBroadcast) {
       await _deliverBroadcast(chat, m);
       return;
@@ -1162,8 +1255,11 @@ class Messenger {
     var peer = await _peer(to);
     if (peer.key == null) peer = await _peer(to, refresh: true);
     if (peer.key == null) return null; // they haven't opened the new app yet; retried on next sync
-    final body = await E2E.instance.seal(payload, peer.key!);
-    return ('/v1/messages', {'to': to, 'msgId': msgId, 'body': body, if (silent) 'silent': true});
+    final radio = !silent && !chat.isGroup && !chat.isBroadcast &&
+        payload.length == 2 && payload['t'] is String && payload['ts'] is int &&
+        utf8.encode(jsonEncode({...payload,'rid':msgId})).length <= 95;
+    final body = await E2E.instance.seal(radio ? {...payload,'rid':msgId} : payload, peer.key!);
+    return ('/v1/messages', {'to': to, 'msgId': msgId, 'body': body, if (radio) 'radio':true, if (silent) 'silent': true});
   }
 
   // ------------------------------------------------------------------ scheduled messages
@@ -1594,6 +1690,7 @@ class Messenger {
 
   /// Location / contact / event / poll: no file, just details.
   void sendCard(Chat chat, MsgKind kind, Map<String, dynamic> md, {String text = '', bool forwarded = false}) {
+    if (_link.offline) return;
     if (forwarded) md['fw'] = true;
     final m = Message(
       id: _newId(),
@@ -1966,6 +2063,7 @@ class Messenger {
       bool once = false,
       bool forwarded = false,
       Map<String, dynamic>? extra}) {
+    if (_link.offline) return;
     final fileName = name ?? path.split('/').last;
     final m = Message(
       id: _newId(),
@@ -2026,6 +2124,7 @@ class Messenger {
   }
 
   Future<void> _uploadMedia(Message m) async {
+    if (_link.offline) throw StateError('Offline: text only');
     m.busy = true;
     _s.changed();
     try {
@@ -2152,6 +2251,7 @@ class Messenger {
 
   /// Called while the user types (throttled).
   void typing(Chat chat) {
+    if (_link.offline) return;
     if (!chat.isReal || chat.left || chat.isNotes || chat.isBroadcast) return;
     final now = DateTime.now();
     if (now.difference(_lastTypingSent).inSeconds < 4) return;
