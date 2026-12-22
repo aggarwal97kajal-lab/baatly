@@ -1,4 +1,5 @@
 export interface Env {
+  RADIO_CONFIG?: string;
   DB: D1Database;
   HUB: DurableObjectNamespace;
   MEDIA?: R2Bucket; // chat media (ciphertext); optional until R2 is enabled

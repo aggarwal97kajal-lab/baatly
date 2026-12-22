@@ -1,3 +1,6 @@
+import 'community_setup.dart';
+import '../../data/offline_link.dart';
+import 'radio_setup.dart';
 import '../../widgets/photo_viewer.dart';
 import 'shared_cards.dart';
 import '../settings/quick_replies.dart';
@@ -304,6 +307,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Timer? _lpTimer;
 
   void _watchLink() {
+    if (OfflineLink.instance.offline) return;
     final url = firstUrl(_ctrl.text);
     if (url == null) {
       if (_lp != null || _lpFor != null) setState(() => _lp = _lpFor = null);
@@ -850,6 +854,7 @@ class _ChatScreenState extends State<ChatScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) Messenger.instance.openChat(chat);
     });
+    OfflineLink.instance.addListener(_modeChanged);
     AppState.instance.addListener(_autoTranslate);
     _autoTranslate();
   }
@@ -858,6 +863,17 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _translating = false;
 
   /// "Auto-translate this chat": translate their new text messages on this phone.
+  void _modeChanged() {
+    if (!mounted) return;
+    if (OfflineLink.instance.offline) {
+      _lpTimer?.cancel();
+      _lp = _lpFor = null;
+      _panel = 0;
+      if (_recording) unawaited(_stopRecording(send:false));
+    }
+    setState(() {});
+  }
+
   Future<void> _autoTranslate() async {
     final to = chat.autoTranslate;
     if (to == null || _translating || !mounted) return;
@@ -905,6 +921,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     if (_secure) SecureScreen.release();
     _saveDraft();
+    OfflineLink.instance.removeListener(_modeChanged);
     AppState.instance.removeListener(_autoTranslate);
     if (AppState.instance.activeChatId == chat.id) AppState.instance.activeChatId = null;
     Messenger.instance.closeChat(chat);
@@ -939,7 +956,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _replyTo = null;
       _lp = _lpFor = _lpOff = null;
     });
-    final to = chat.sendTranslate;
+    final to = OfflineLink.instance.offline ? null : chat.sendTranslate;
     if (to != null && chat.isReal) {
       // "Translate what I send": they get it in their language, I see what I wrote under it.
       Translate.instance.run(text, to: to).then((r) {
@@ -1126,7 +1143,7 @@ class _ChatScreenState extends State<ChatScreen> {
           ]),
         ),
         actions: [
-          if (!chat.isNotes && !chat.isBroadcast) ...[
+          if (!OfflineLink.instance.offline && !chat.isNotes && !chat.isBroadcast) ...[
             IconButton(
               onPressed: chat.peerId != null ? () => CallService.instance.start(chat, video: true) : () => GroupCallService.instance.start(chat, video: true),
               icon: const Icon(Icons.videocam_outlined),
@@ -1138,6 +1155,8 @@ class _ChatScreenState extends State<ChatScreen> {
           ],
           PopupMenuButton<String>(
             onSelected: (v) {
+              if (v == 'relay') unawaited(setupCommunity(context));
+              if (v == 'radio') unawaited(setupRadio(context));
               if (v == 'search') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatSearchScreen(chat: chat)));
               if (v == 'media') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatMediaScreen(chat: chat)));
               if (v == 'theme') _chatTheme();
@@ -1148,6 +1167,10 @@ class _ChatScreenState extends State<ChatScreen> {
             },
             itemBuilder: (_) => [
               if (!chat.isNotes && !chat.isBroadcast) const PopupMenuItem(value: 'info', child: Text('View info')),
+              if (Platform.isAndroid && chat.isReal) const PopupMenuItem(value:'relay',child:Text('Community Relay')),
+              if (Platform.isAndroid && chat.isReal && (OfflineLink.instance.enrolled ||
+                  const bool.fromEnvironment('BAATLY_RADIO')))
+                const PopupMenuItem(value:'radio',child:Text('Manage radio')),
               const PopupMenuItem(value: 'search', child: Text('Search')),
               const PopupMenuItem(value: 'media', child: Text('Media, links and docs')),
               const PopupMenuItem(value: 'theme', child: Text('Chat theme')),
@@ -1159,6 +1182,7 @@ class _ChatScreenState extends State<ChatScreen> {
       body: ChatBackground(
         wallpaper: chat.themeWallpaper == null ? null : Wallpaper.values[chat.themeWallpaper!.clamp(0, Wallpaper.values.length - 1)],
         child: Column(children: [
+          if (Platform.isAndroid && chat.isReal) const RelayStatus(),
           if (chat.pinnedId != null)
             Builder(builder: (context) {
               Message? pm;
@@ -1453,7 +1477,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), border: Border.all(color: bc.line)),
                           child: Row(mainAxisSize: MainAxisSize.min, children: [
                             for (final (i, icon) in const [(0, Icons.emoji_emotions_outlined), (2, Icons.gif_box_outlined), (1, Icons.sticky_note_2_outlined)])
-                              InkWell(
+                              if (i == 0 || !OfflineLink.instance.offline) InkWell(
                                 borderRadius: BorderRadius.circular(22),
                                 onTap: () => setState(() {
                                   _panel = i;
@@ -1933,8 +1957,8 @@ class _Composer extends StatelessWidget {
                         ),
                       ),
                     ),
-                    IconButton(onPressed: onAttach, icon: Icon(Icons.attach_file_rounded, color: bc.muted)),
-                    if (!hasText) IconButton(onPressed: onCamera, icon: Icon(Icons.photo_camera_outlined, color: bc.muted)),
+                    if (!OfflineLink.instance.offline) IconButton(onPressed: onAttach, icon: Icon(Icons.attach_file_rounded, color: bc.muted)),
+                    if (!hasText && !OfflineLink.instance.offline) IconButton(onPressed: onCamera, icon: Icon(Icons.photo_camera_outlined, color: bc.muted)),
                   ]),
                 ),
               ),
@@ -1942,7 +1966,7 @@ class _Composer extends StatelessWidget {
               if (hasText)
                 GestureDetector(
                   onTap: onSend,
-                  onLongPress: editing == null ? onScheduleSend : null,
+                  onLongPress: editing == null && !OfflineLink.instance.offline ? onScheduleSend : null,
                   child: Container(
                     width: 52,
                     height: 52,
@@ -1955,7 +1979,7 @@ class _Composer extends StatelessWidget {
                     child: Icon(Icons.send_rounded, color: Theme.of(context).colorScheme.onPrimary),
                   ),
                 )
-              else
+              else if (!OfflineLink.instance.offline)
                 _MicButton(mic: mic),
             ]),
           ),

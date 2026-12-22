@@ -1,0 +1,104 @@
+name: Community Relay test APK
+on:
+  push:
+    branches: [feature/automatic-offline-text]
+    paths: ['.github/workflows/relay-apk.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform files
+        run: |
+          flutter create --org app.baatly --project-name baatly --platforms=android .
+          # Brand: app name, launcher icon, launch screen
+          sed -i 's/android:label="[^"]*"/android:label="Baatly Relay Test"/' android/app/src/main/AndroidManifest.xml
+          # Release builds need INTERNET explicitly (Flutter only adds it to debug/profile).
+          grep -q "android.permission.INTERNET" android/app/src/main/AndroidManifest.xml || \
+            sed -i '0,/<application/s|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+          grep -n "INTERNET" android/app/src/main/AndroidManifest.xml
+          # Contacts (who is on BAATLY) + opening the SMS app for invites.
+          sed -i '0,/<application/s|<application|<uses-permission android:name="android.permission.READ_CONTACTS"/>\n    <uses-permission android:name="android.permission.WRITE_CONTACTS"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+          sed -i '0,/<application/s|<application|<uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+          # WhatsApp-style camera: recent photos strip + gallery grid.
+          sed -i '0,/<application/s|<application|<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>\n    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>\n    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+          sed -i '0,/<application/s|<application|<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+          # Calls: camera/mic/network + full-screen incoming call over the lock screen
+          sed -i '0,/<application/s|<application|<uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>\n    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>\n    <uses-permission android:name="android.permission.WAKE_LOCK"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+          sed -i 's|android:name=".MainActivity"|android:name=".MainActivity"\n            android:showWhenLocked="true"\n            android:turnScreenOn="true"|' android/app/src/main/AndroidManifest.xml
+          # Screen share in calls: the foreground service must be of type mediaProjection (Android 14+).
+          sed -i '0,/<application/s|<application|<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+          sed -i 's|</application>|    <service android:name="de.julianassmann.flutter_background.IsolateHolderService" android:enabled="true" android:exported="false" android:foregroundServiceType="mediaProjection"/>\n    </application>|' android/app/src/main/AndroidManifest.xml
+          grep -n "mediaProjection" android/app/src/main/AndroidManifest.xml
+          grep -n "showWhenLocked\|USE_FULL_SCREEN_INTENT" android/app/src/main/AndroidManifest.xml
+          sed -i 's|</manifest>|    <queries>\n        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="sms"/></intent>\n        <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="smsto"/></intent>\n    </queries>\n</manifest>|' android/app/src/main/AndroidManifest.xml
+          grep -n "READ_CONTACTS\|scheme=\"sms\"" android/app/src/main/AndroidManifest.xml
+          # Status photo crop & rotate (image_cropper / uCrop)
+          sed -i 's|</application>|    <activity android:name="com.yalantis.ucrop.UCropActivity" android:screenOrientation="portrait" android:theme="@style/Theme.AppCompat.Light.NoActionBar"/>\n    </application>|' android/app/src/main/AndroidManifest.xml
+          # Call links (baatly://call/...) open the app; BAATLY handles them itself.
+          sed -i '0,/<\/activity>/s|<\/activity>|    <intent-filter>\n                <action android:name="android.intent.action.VIEW"/>\n                <category android:name="android.intent.category.DEFAULT"/>\n                <category android:name="android.intent.category.BROWSABLE"/>\n                <data android:scheme="baatly"/>\n            </intent-filter>\n            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>\n        </activity>|' android/app/src/main/AndroidManifest.xml
+          # Sticker background remover: fetch the on-device model at install time.
+          sed -i 's|</application>|    <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="subject_segment"/>\n    </application>|' android/app/src/main/AndroidManifest.xml
+          grep -n "UCropActivity" android/app/src/main/AndroidManifest.xml
+          cp -r android_overrides/res/. android/app/src/main/res/
+          # Passkeys (Credential Manager) need Android 9+.
+          GRADLE=android/app/build.gradle.kts
+          grep -q "minSdk = flutter.minSdkVersion" $GRADLE
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 28/' $GRADLE
+          grep -n "minSdk" $GRADLE
+          # Notifications plugin needs Java core library desugaring.
+          sed -i '0,/compileOptions {/s//compileOptions {\n        isCoreLibraryDesugaringEnabled = true/' $GRADLE
+          printf '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> $GRADLE
+          grep -n "Desugaring" $GRADLE
+          # Fingerprint prompt (local_auth) needs a FragmentActivity.
+          MA=$(find android/app/src/main -name 'MainActivity.kt' | head -1)
+          sed -i 's/io.flutter.embedding.android.FlutterActivity/io.flutter.embedding.android.FlutterFragmentActivity/; s/: FlutterActivity()/: FlutterFragmentActivity()/' $MA
+          cat $MA
+          grep -q "FlutterFragmentActivity()" $MA
+          sed -i '/applicationId = /a\        applicationIdSuffix = ".relaytest"' "$GRADLE"
+          grep -q 'applicationIdSuffix' "$GRADLE"
+      - run: flutter pub get
+      - name: Align the pinned Android BLE module with the app compile SDK
+        run: |
+          # Use the resolved package, on the ephemeral CI runner only.
+          BLE=$(python3 -c 'import json,urllib.parse as u; print(u.unquote(u.urlparse(next(p["rootUri"] for p in json.load(open(".dart_tool/package_config.json"))["packages"] if p["name"]=="reactive_ble_mobile")).path))')
+          find "$BLE/android" -maxdepth 1 -name 'build.gradle*' -exec sed -Ei 's/(compileSdk(Version)?[ =\(]+)([0-9]+|flutter.compileSdkVersion)/\136/g' {} +
+          grep -n compileSdk "$BLE"/android/build.gradle*
+      - name: Accept Android SDK licences (NDK for on-phone speech-to-text)
+        run: |
+          SDKM=$(ls $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager | head -1)
+          yes | $SDKM --licenses > /dev/null || true
+          yes | $SDKM --install "ndk;29.0.13113456" > /dev/null || true
+
+      - name: Build and verify full phone APK
+        run: |
+          flutter build apk --debug --target-platform android-arm64,android-arm --build-number=${{ github.run_number }}
+          cp build/app/outputs/flutter-apk/app-debug.apk Baatly-Relay-Test.apk
+          BT=$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+          "$BT/apksigner" verify Baatly-Relay-Test.apk
+          "$BT/aapt" dump badging Baatly-Relay-Test.apk > /tmp/badge
+          grep "package: name='app.baatly.baatly.relaytest'" /tmp/badge
+          grep 'application-label:' /tmp/badge
+          sha256sum Baatly-Relay-Test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Baatly-Relay-Test
+          path: Baatly-Relay-Test.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

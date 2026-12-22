@@ -1,3 +1,4 @@
+import '../chat/community_setup.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 
@@ -190,14 +191,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         if (!didPop && _tab != 0) _go(0);
       },
       child: Scaffold(
-      body: PageView(
+      body: Column(children:[
+        const RelayStatus(home:true),
+        Expanded(child:PageView(
         controller: _pages,
         onPageChanged: (i) {
           setState(() => _tab = i);
           if (i == 1) StatusService.instance.refresh();
         },
         children: pages,
-      ),
+      )),
+      ]),
       bottomNavigationBar: SafeArea(
         top: false,
         child: Padding(

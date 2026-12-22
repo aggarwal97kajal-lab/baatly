@@ -1,0 +1,13 @@
+CREATE TABLE IF NOT EXISTS radio_links (
+  uid TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  node TEXT NOT NULL UNIQUE,
+  secret TEXT NOT NULL,
+  since_ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS radio_log (
+  uid TEXT NOT NULL REFERENCES radio_links(uid) ON DELETE CASCADE,
+  ref TEXT NOT NULL,
+  touched INTEGER NOT NULL,
+  PRIMARY KEY(uid,ref)
+);
+CREATE INDEX IF NOT EXISTS radio_log_age ON radio_log(touched);

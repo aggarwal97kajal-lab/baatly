@@ -1,0 +1,39 @@
+name: Offline chat checks
+on:
+  push:
+    branches: ['feature/automatic-offline-text']
+  pull_request:
+    paths:
+      - 'lib/data/community_relay.dart'
+      - 'packages/baatly_link/**'
+      - 'server/src/community.ts'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test server/radio-check.mjs
+      - run: python -m py_compile gateway/bridge.py
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter create --org app.baatly --project-name baatly --platforms=android --no-pub .
+      - run: flutter pub get
+      - run: flutter test test/radio_frame_test.dart test/relay_policy_test.dart
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/data/community_relay.dart lib/screens/chat/community_setup.dart lib/data/offline_link.dart lib/data/messenger.dart lib/screens/chat/chat_screen.dart lib/screens/chat/radio_setup.dart lib/data/radio_frame.dart
+      - run: flutter build bundle --debug
+      - name: Compile Android relay plugin in a minimal Flutter host
+        run: |
+          # Avoid configuring unrelated native speech and media dependencies.
+          flutter create --platforms=android --no-pub "$RUNNER_TEMP/relay_host"
+          cd "$RUNNER_TEMP/relay_host"
+          sed -i "/^dependencies:$/a\  baatly_link:\n    path: $GITHUB_WORKSPACE/packages/baatly_link" pubspec.yaml
+          flutter pub get
+          flutter build apk --debug --target-platform android-arm64
