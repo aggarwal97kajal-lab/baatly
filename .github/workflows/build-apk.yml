@@ -96,6 +96,12 @@ jobs:
       - name: Run tests
         run: flutter test
 
+      - name: Align the pinned Android BLE module with the app compile SDK
+        run: |
+          # Use the resolved package, on the ephemeral CI runner only.
+          BLE=$(python3 -c 'import json,urllib.parse as u; print(u.unquote(u.urlparse(next(p["rootUri"] for p in json.load(open(".dart_tool/package_config.json"))["packages"] if p["name"]=="reactive_ble_mobile")).path))')
+          find "$BLE/android" -maxdepth 1 -name 'build.gradle*' -exec sed -Ei 's/(compileSdk(Version)?[ =\(]+)([0-9]+|flutter.compileSdkVersion)/\136/g' {} +
+          grep -n compileSdk "$BLE"/android/build.gradle*
       - name: Accept Android SDK licences (NDK for on-phone speech-to-text)
         run: |
           SDKM=$(ls $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager | head -1)
