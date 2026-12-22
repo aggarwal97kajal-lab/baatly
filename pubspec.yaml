@@ -9,7 +9,8 @@ environment:
 dependencies:
   baatly_link:
     path: packages/baatly_link
-  flutter_reactive_ble: ^5.4.0
+  flutter_reactive_ble: 5.4.2
+  reactive_ble_mobile: 5.4.2
   permission_handler: ^12.0.0
   flutter:
     sdk: flutter
