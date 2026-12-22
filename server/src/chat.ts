@@ -220,7 +220,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
   }
 
   if (m === 'POST' && p === '/v1/messages') {
-    const b = await readJson<{ to: string; msgId: string; body: string; radio?: boolean; silent?: boolean }>(c.req);
+    const b = await readJson<{ to: string; msgId: string; body: string; radio?: boolean; community?: boolean; silent?: boolean }>(c.req);
     const to = String(b.to ?? '');
     const body = String(b.body ?? '');
     const msgId = String(b.msgId ?? '').slice(0, 64);
@@ -231,7 +231,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     if (!exists) throw new HttpError(404, 'USER_NOT_FOUND');
     // Blocked: pretend it was sent (like WhatsApp: one tick, never delivered).
     if (isBlocked) return json({ ok: true, at: now() });
-    const ev = await deliver(env, to, { type: 'msg', from: me.id, msgId, body, ...(b.radio === true && !b.silent && body.length <= 320 ? { radio: true } : {}), ...(b.silent ? { silent: true } : {}) });
+    const ev = await deliver(env, to, { type: 'msg', from: me.id, msgId, body, ...(b.community === true && !b.silent && body.length <= 6400 ? {community:true} : {}), ...(b.radio === true && !b.silent && body.length <= 320 ? { radio: true } : {}), ...(b.silent ? { silent: true } : {}) });
     if (!b.silent && pushConfigured(env)) {
       const job = (async () => {
         if (!(await needsPush(env, ev))) return;

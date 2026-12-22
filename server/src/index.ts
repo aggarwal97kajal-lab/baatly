@@ -1,3 +1,4 @@
+import { enrol, exchange } from './community';
 import { pair, radio } from './radio';
 import {
   generateAuthenticationOptions,
@@ -432,6 +433,14 @@ async function route(c: Ctx): Promise<Response> {
   const { req, url } = c;
   const p = url.pathname.replace(/\/+$/, '') || '/';
   const m = req.method;
+  if (p === '/v1/relay/link' && (m === 'POST' || m === 'DELETE')) {
+    const {sessionId} = await requireUser(c);
+    return enrol(c.env,sessionId,m === 'DELETE');
+  }
+  if (p === '/v1/relay/exchange' && m === 'POST') {
+    const {user} = await requireUser(c);
+    return exchange(c,user.id);
+  }
   if (m === "POST" && p === "/v1/radio/exchange") return radio(c.env, req);
   if ((m === "POST" || m === "DELETE") && p === "/v1/radio/link") {
     const { user } = await requireUser(c);
@@ -567,6 +576,7 @@ export default {
     await expireStatuses(env);
     await expireMedia(env);
     await cleanupRateLimits(env);
+    await env.DB.prepare('DELETE FROM community_log WHERE touched<?').bind(now()-90000000).run();
     if (env.RADIO_CONFIG) await env.DB.prepare("DELETE FROM radio_log WHERE touched<?").bind(now()-86400000).run();
   },
 

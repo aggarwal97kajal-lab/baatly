@@ -1,3 +1,4 @@
+import 'community_relay.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -31,6 +32,8 @@ class OfflineLink extends ChangeNotifier {
     _uid = uid;
     if (!Platform.isAndroid) return;
     final epoch = _epoch;
+    await CommunityRelay.instance.start(uid);
+    if (epoch != _epoch) return;
     try {
       final data = await _storage.read(key:'radio_$uid');
       if (epoch != _epoch) return;
@@ -56,6 +59,7 @@ class OfflineLink extends ChangeNotifier {
   }
 
   void stop() {
+    CommunityRelay.instance.stop();
     _timer?.cancel();
     _epoch++;
     _uid = _device = _secret = null;
@@ -114,7 +118,12 @@ class OfflineLink extends ChangeNotifier {
         if (online) _disconnect();
         notifyListeners();
       }
-      if (!offline || _device == null) return;
+      await CommunityRelay.instance.tick(offline);
+      if (epoch != _epoch || !offline || _device == null) return;
+      if (CommunityRelay.instance.enabled) {
+        _disconnect();
+        return;
+      }
       if (_sub == null) _connect(epoch);
       if (!connected) return;
       if (DateTime.now().difference(_lastHello).inSeconds >= 120) {

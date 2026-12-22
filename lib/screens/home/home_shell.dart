@@ -1,4 +1,4 @@
-import '../../data/offline_link.dart';
+import '../chat/community_setup.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 
@@ -192,12 +192,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       },
       child: Scaffold(
       body: Column(children:[
-        ListenableBuilder(listenable:OfflineLink.instance,builder:(context,_) =>
-          OfflineLink.instance.offline ? SafeArea(bottom:false,child:Material(
-            color:Theme.of(context).colorScheme.secondaryContainer,
-            child:SizedBox(width:double.infinity,child:Padding(
-              padding:const EdgeInsets.all(8),child:Text(OfflineLink.instance.label,textAlign:TextAlign.center),
-            )))) : const SizedBox.shrink()),
+        const RelayStatus(home:true),
         Expanded(child:PageView(
         controller: _pages,
         onPageChanged: (i) {

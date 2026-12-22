@@ -1,3 +1,5 @@
+import 'relay_policy.dart';
+import 'community_relay.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -201,8 +203,12 @@ class Messenger {
       await E2E.instance.load(uid);
       await _loadLocal(uid);
       _dropMissingPhotos();
-      _link.receive = _receiveRadio;
-      _link.next = _nextRadio;
+      _link.receive = (frame) => _receiveRadio(frame);
+      _link.next = () => _nextRadio();
+      CommunityRelay.instance
+        ..next = () => _nextRadio(community:true)
+        ..store = _storeCommunity
+        ..accepted = _communityAccepted;
       _link.removeListener(_linkChanged);
       _link.addListener(_linkChanged);
       await _link.start(uid);
@@ -456,6 +462,7 @@ class Messenger {
   }
 
   void pause() {
+    CommunityRelay.instance.foreground(false);
     if (CallService.instance.current != null) return; // keep signalling alive during a call
     _paused = true;
     SideLinks.instance.stop();
@@ -473,6 +480,7 @@ class Messenger {
   }
 
   void resume() {
+    CommunityRelay.instance.foreground(true);
     unawaited(_link.tick());
     unawaited(_mergeNotificationReplies());
     if (_uid == null) {
@@ -897,8 +905,7 @@ class Messenger {
     DateTime at = DateTime.fromMillisecondsSinceEpoch(ev['at'] as int? ?? DateTime.now().millisecondsSinceEpoch);
     try {
       final plain = await _open(body, peer);
-      if (ev['radio'] == true && (plain.length != 3 || plain['rid'] != msgId ||
-          plain['t'] is! String || plain['ts'] is! int)) return true;
+      if ((ev['radio'] == true || ev['community'] == true) && !validRelayedText(plain,msgId)) return true;
       text = plain['t'] as String? ?? '';
       final ts = plain['ts'];
       if (ts is int) at = DateTime.fromMillisecondsSinceEpoch(ts);
@@ -1125,9 +1132,31 @@ class Messenger {
     _s.changed();
   }
 
-  Future<RadioFrame?> _nextRadio() async {
+  void _communityAccepted(String id) {
+    for (final chat in _s.chats) {
+      for (final m in chat.messages) {
+        if (m.id == id && m.fromMe && m.status == MsgStatus.sending) {
+          m.status = MsgStatus.sent;
+          _s.changed();
+          unawaited(_saveNow());
+          return;
+        }
+      }
+    }
+  }
+
+  Future<bool> _storeCommunity(RadioFrame frame) async {
+    if (frame.body == null) {
+      if (isBlocked(frame.peer)) return false;
+      _onReceipt({'from':frame.peer,'msgIds':[frame.id],'status':'delivered'});
+      return _persist();
+    }
+    return await _receiveRadio(frame,community:true) != null;
+  }
+
+  Future<RadioFrame?> _nextRadio({bool community=false}) async {
     final now = DateTime.now();
-    _radioTried.removeWhere((_,at) => now.difference(at).inSeconds >= 120);
+    _radioTried.removeWhere((_,at) => now.difference(at).inSeconds >= (community ? 30 : 120));
     for (final chat in _s.chats) {
       final to = chat.peerId;
       final key = _peers[to]?.key;
@@ -1135,10 +1164,10 @@ class Messenger {
       for (final m in chat.messages) {
         if (!m.fromMe || m.status != MsgStatus.sending || m.deleted || m.kind != MsgKind.text ||
             m.media != null || m.expiresAt != null || _radioTried.containsKey(m.id) ||
-            now.difference(m.time).inMinutes >= 60) continue;
+            now.difference(m.time).inMinutes >= (community ? 1440 : 60)) continue;
         _radioTried[m.id] = now;
         final plain = {'t':m.text,'ts':m.time.millisecondsSinceEpoch,'rid':m.id};
-        if (utf8.encode(jsonEncode(plain)).length > 95) continue;
+        if (utf8.encode(jsonEncode(plain)).length > (community ? 4096 : 95)) continue;
         final body = await E2E.instance.seal(plain,key);
         return RadioFrame(to,m.id,body);
       }
@@ -1146,7 +1175,7 @@ class Messenger {
     return null;
   }
 
-  Future<RadioFrame?> _receiveRadio(RadioFrame frame) async {
+  Future<RadioFrame?> _receiveRadio(RadioFrame frame,{bool community=false}) async {
     final owner = _uid;
     final peer = _peers[frame.peer];
     if (owner == null || peer == null || peer.key == null || isBlocked(frame.peer)) return null;
@@ -1161,8 +1190,7 @@ class Messenger {
     final text = plain['t'];
     final ts = plain['ts'];
     if (owner != _uid || !_link.offline || isBlocked(frame.peer) ||
-        plain.length != 3 || plain['rid'] != frame.id || text is! String || text.trim().isEmpty ||
-        ts is! int || (DateTime.now().millisecondsSinceEpoch-ts).abs()>4200000) return null;
+        !validRelayedText(plain,frame.id) || text is! String || ts is! int || (DateTime.now().millisecondsSinceEpoch-ts).abs()>(community ? 86520000 : 4200000)) return null;
     final chat = _chatFor(peer);
     if (!chat.messages.any((m) => m.id == frame.id)) {
       chat.messages.add(Message(id:frame.id,text:text,fromMe:false,
@@ -1258,11 +1286,14 @@ class Messenger {
     var peer = await _peer(to);
     if (peer.key == null) peer = await _peer(to, refresh: true);
     if (peer.key == null) return null; // they haven't opened the new app yet; retried on next sync
-    final radio = !silent && !chat.isGroup && !chat.isBroadcast &&
-        payload.length == 2 && payload['t'] is String && payload['ts'] is int &&
-        utf8.encode(jsonEncode({...payload,'rid':msgId})).length <= 95;
-    final body = await E2E.instance.seal(radio ? {...payload,'rid':msgId} : payload, peer.key!);
-    return ('/v1/messages', {'to': to, 'msgId': msgId, 'body': body, if (radio) 'radio':true, if (silent) 'silent': true});
+    final textOnly = !silent && !chat.isGroup && !chat.isBroadcast &&
+        payload.length == 2 && payload['t'] is String && payload['ts'] is int;
+    final bound = {...payload,'rid':msgId};
+    final size = textOnly ? utf8.encode(jsonEncode(bound)).length : 65536;
+    final radio = size <= 95;
+    final community = size <= 4096;
+    final body = await E2E.instance.seal(community ? bound : payload, peer.key!);
+    return ('/v1/messages', {'to': to, 'msgId': msgId, 'body': body, if (community) 'community':true, if (radio) 'radio':true, if (silent) 'silent': true});
   }
 
   // ------------------------------------------------------------------ scheduled messages

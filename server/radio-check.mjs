@@ -100,3 +100,98 @@ test('tamper, stale packet, wrong direction and oversize rejected',async()=>{
 test('unlink disables further polling',async()=>{
   await pair(env,uid,true);assert.deepEqual(await exchange(),{});
 });
+
+// Community phone-to-phone relay uses the same inbox without RADIO_CONFIG.
+const community = await import('./src/community.ts');
+test('phone relay works with no gateway or radio configuration',async suite=>{
+  delete env.RADIO_CONFIG;
+  db.exec(`DELETE FROM inbox;
+    ALTER TABLE users ADD COLUMN phone TEXT;
+    ALTER TABLE users ADD COLUMN name TEXT;
+    ALTER TABLE users ADD COLUMN username TEXT;
+    ALTER TABLE users ADD COLUMN about TEXT;
+    CREATE TABLE sessions(id TEXT PRIMARY KEY,user_id TEXT);`);
+  db.exec(readFileSync(new URL('./migrations/20261223_community.sql',import.meta.url),'utf8'));
+  const helper=rand(16);
+  const setup=async user=>{
+    const sid=rand(16);
+    db.prepare('INSERT INTO sessions VALUES(?,?)').run(sid,user);
+    const {handle,secret}=await (await community.enrol(env,sid,false)).json();
+    const key=await crypto.subtle.importKey('raw',Buffer.from(secret,'base64url'),'AES-GCM',false,['encrypt','decrypt']);
+    const binding=rand(32);
+    const aad=side=>Buffer.from('baatly-community-v1/'+side+'/'+handle+'/'+binding);
+    const seal=async input=>{
+      const iv=randomBytes(12);
+      const blob=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad('request')},key,Buffer.from(JSON.stringify(input)));
+      return {handle,binding,wire:Buffer.concat([iv,Buffer.from(blob)]).toString('base64url')};
+    };
+    const relay=async packet=>{
+      const result=await community.exchange({env,req:req(packet),url:new URL('https://example.org/')},helper);
+      const wire=await result.json();
+      assert.deepEqual(Object.keys(wire),['wire']);
+      const buf=Buffer.from(wire.wire,'base64url');
+      const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:buf.subarray(0,12),additionalData:aad('reply')},key,buf.subarray(12));
+      return JSON.parse(Buffer.from(clear).toString());
+    };
+    const poll=async fields=>{
+      const r=rand(16);
+      const reply=await relay(await seal({r,at:Date.now(),...fields}));
+      assert.equal(reply.r,r);
+      return reply;
+    };
+    return {poll,seal,relay,sid};
+  };
+  const a=await setup(uid), b=await setup(peer);
+  await suite.test('an attachment or silent event never enters the text queue',async()=>{
+    await post(false);
+    await chatRoute({env,req:req({to:uid,msgId:rand(12),body,community:true,silent:true})},{id:peer},'POST','/v1/messages','');
+    assert.equal((await a.poll()).item,null);
+  });
+  await suite.test('online sender to offline phone, delivery only after storage ACK',async()=>{
+    const msgId=rand(12);
+    await chatRoute({env,req:req({to:uid,msgId,body,community:true})},{id:peer},'POST','/v1/messages','');
+    const {item}=await a.poll();
+    assert.equal(item.body,body);
+    assert.equal(item.id,msgId);
+    assert.equal((await b.poll()).item,null);
+    await a.poll({ack:item.event});
+    await a.poll({ack:item.event});
+    const receipt=(await b.poll()).item;
+    assert.equal(receipt.id,msgId);
+    assert.equal(receipt.body,undefined);
+    await b.poll({ack:receipt.event});
+    assert.equal((await b.poll()).item,null);
+  });
+  await suite.test('two offline phones exchange texts through helper links; no duplicate after retry',async()=>{
+    const send={to:peer,msgId:rand(12),body};
+    assert.equal((await a.poll({send})).accepted,send.msgId);
+    await a.poll({send});
+    const {item}=await b.poll();
+    assert.equal(item.id,send.msgId);
+    assert.equal(item.peer,uid);
+    assert.equal(item.body,body);
+    await b.poll({ack:item.event});
+    assert.equal((await b.poll()).item,null);
+    assert.equal((await a.poll()).item.id,send.msgId);
+  });
+  await suite.test('channel mismatch, replay and stale request rejected',async()=>{
+    const packet=await a.seal({r:rand(16),at:Date.now()});
+    await assert.rejects(a.relay({...packet,binding:rand(32)}));
+    await a.relay(packet);
+    await assert.rejects(a.relay(packet));
+    await assert.rejects(a.poll({at:0}));
+  });
+  await suite.test('blocked chats and oversized packets',async()=>{
+    db.prepare('INSERT INTO blocks VALUES(?,?)').run(uid,peer);
+    await a.poll({send:{to:peer,msgId:rand(12),body}});
+    db.exec('DELETE FROM blocks');
+    assert.equal((await b.poll()).item,null);
+    await assert.rejects(a.poll({send:{to:peer,msgId:rand(12),body:'x'.repeat(6401)}}));
+  });
+  await suite.test('links revoked on disable or session removal',async()=>{
+    await community.enrol(env,a.sid,true);
+    await assert.rejects(a.poll());
+    db.prepare('DELETE FROM sessions WHERE id=?').run(b.sid);
+    await assert.rejects(b.poll());
+  });
+});

@@ -11,6 +11,11 @@ import java.util.HashMap;
 
 public final class LinkPlugin implements FlutterPlugin {
     private MethodChannel channel;
+    private Community relay;
+    private void stopRelay() {
+        if (relay != null) relay.stop();
+        relay = null;
+    }
 
     @Override public void onAttachedToEngine(FlutterPluginBinding binding) {
         Context ctx = binding.getApplicationContext();
@@ -18,6 +23,17 @@ public final class LinkPlugin implements FlutterPlugin {
         channel.setMethodCallHandler((call, result) -> {
             try {
                 switch (call.method) {
+                    case "relayMode":
+                        stopRelay();
+                        if ("help".equals(call.arguments) || "seek".equals(call.arguments)) {
+                            relay = new Community(ctx,channel,"help".equals(call.arguments));
+                            relay.start();
+                        }
+                        result.success(null);
+                        break;
+                    case "relaySend":
+                        result.success(relay != null && relay.send(call.argument("binding"),call.argument("bytes")));
+                        break;
                     case "online":
                         ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
                         NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
@@ -43,6 +59,7 @@ public final class LinkPlugin implements FlutterPlugin {
         });
     }
     @Override public void onDetachedFromEngine(FlutterPluginBinding binding) {
+        stopRelay();
         channel.setMethodCallHandler(null);
     }
 }

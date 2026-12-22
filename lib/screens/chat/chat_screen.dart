@@ -1,3 +1,4 @@
+import 'community_setup.dart';
 import '../../data/offline_link.dart';
 import 'radio_setup.dart';
 import '../../widgets/photo_viewer.dart';
@@ -1154,6 +1155,7 @@ class _ChatScreenState extends State<ChatScreen> {
           ],
           PopupMenuButton<String>(
             onSelected: (v) {
+              if (v == 'relay') unawaited(setupCommunity(context));
               if (v == 'radio') unawaited(setupRadio(context));
               if (v == 'search') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatSearchScreen(chat: chat)));
               if (v == 'media') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatMediaScreen(chat: chat)));
@@ -1165,7 +1167,8 @@ class _ChatScreenState extends State<ChatScreen> {
             },
             itemBuilder: (_) => [
               if (!chat.isNotes && !chat.isBroadcast) const PopupMenuItem(value: 'info', child: Text('View info')),
-              if (Platform.isAndroid && chat.isReal) const PopupMenuItem(value: 'radio',child:Text('Offline radio')),
+              if (Platform.isAndroid && chat.isReal) const PopupMenuItem(value:'relay',child:Text('Community Relay')),
+              if (Platform.isAndroid && OfflineLink.instance.enrolled) const PopupMenuItem(value:'radio',child:Text('Manage radio')),
               const PopupMenuItem(value: 'search', child: Text('Search')),
               const PopupMenuItem(value: 'media', child: Text('Media, links and docs')),
               const PopupMenuItem(value: 'theme', child: Text('Chat theme')),
@@ -1177,13 +1180,7 @@ class _ChatScreenState extends State<ChatScreen> {
       body: ChatBackground(
         wallpaper: chat.themeWallpaper == null ? null : Wallpaper.values[chat.themeWallpaper!.clamp(0, Wallpaper.values.length - 1)],
         child: Column(children: [
-          if (OfflineLink.instance.offline)
-            Material(color: Theme.of(context).colorScheme.secondaryContainer,
-              child: ListTile(dense:true, leading:const Icon(Icons.wifi_off_rounded),
-                title: Text(OfflineLink.instance.label),
-                subtitle: Text(chat.peerId == null ? 'Group messages wait for internet.' :
-                  'Short personal texts can use radio. A clock means delivery is pending.'),
-                onTap: () => setupRadio(context))),
+          if (Platform.isAndroid && chat.isReal) const RelayStatus(),
           if (chat.pinnedId != null)
             Builder(builder: (context) {
               Message? pm;
