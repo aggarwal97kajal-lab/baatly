@@ -205,10 +205,10 @@ class Messenger {
       _dropMissingPhotos();
       _link.receive = (frame) => _receiveRadio(frame);
       _link.next = () => _nextRadio();
-      CommunityRelay.instance
-        ..next = () => _nextRadio(community:true)
-        ..store = _storeCommunity
-        ..accepted = _communityAccepted;
+      final relay = CommunityRelay.instance;
+      relay.next = () => _nextRadio(community: true);
+      relay.store = _storeCommunity;
+      relay.accepted = _communityAccepted;
       _link.removeListener(_linkChanged);
       _link.addListener(_linkChanged);
       await _link.start(uid);
@@ -962,6 +962,11 @@ class Messenger {
         unawaited(_receipt(from, [msgId], 'delivered', group: gid));
       }
       _maybeAutoReply(chat, m, from);
+    } else if (ev['community'] == true && gid == null) {
+      // Connectivity may have returned between local storage and the relay ACK.
+      // Reconfirm storage over the regular path without displaying a second copy.
+      if (!await _persist()) return false;
+      unawaited(_receipt(from,[msgId],'delivered'));
     }
     return true;
   }

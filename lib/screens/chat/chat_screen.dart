@@ -1168,7 +1168,9 @@ class _ChatScreenState extends State<ChatScreen> {
             itemBuilder: (_) => [
               if (!chat.isNotes && !chat.isBroadcast) const PopupMenuItem(value: 'info', child: Text('View info')),
               if (Platform.isAndroid && chat.isReal) const PopupMenuItem(value:'relay',child:Text('Community Relay')),
-              if (Platform.isAndroid && OfflineLink.instance.enrolled) const PopupMenuItem(value:'radio',child:Text('Manage radio')),
+              if (Platform.isAndroid && chat.isReal && (OfflineLink.instance.enrolled ||
+                  const bool.fromEnvironment('BAATLY_RADIO')))
+                const PopupMenuItem(value:'radio',child:Text('Manage radio')),
               const PopupMenuItem(value: 'search', child: Text('Search')),
               const PopupMenuItem(value: 'media', child: Text('Media, links and docs')),
               const PopupMenuItem(value: 'theme', child: Text('Chat theme')),
