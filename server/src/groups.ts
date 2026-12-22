@@ -1,4 +1,4 @@
-import { deliver, push } from './chat';
+import { deliver, needsPush, push } from './chat';
 import { notify, pushConfigured } from './fcm';
 import { blocked, limit } from './safety';
 import { Env, HttpError, json, now, randomId, readJson } from './util';
@@ -202,9 +202,10 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
         .map(async ([u, body]) => {
           const ev = await deliver(env, u, { type: 'msg', from: me.id, group: gid, msgId, body, ...(b.silent ? { silent: true } : {}) });
           at = ev.at as number;
-          if (!b.silent && ev.live === 0 && pushConfigured(env)) {
+          if (!b.silent && pushConfigured(env)) {
             bg(
-              notify(env, u, name, `${me.name || me.phone}: New message`, {
+              needsPush(env, ev).then(async (yes) => {
+                if (yes) await notify(env, u, name, `${me.name || me.phone}: New message`, {
                 type: 'msg',
                 chat: gid,
                 group: gid,
@@ -213,6 +214,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
                 phone: me.phone,
                 sender: me.name || me.phone,
                 body: body.length < 3000 ? body : '',
+                });
               }).catch(() => {}),
             );
           }

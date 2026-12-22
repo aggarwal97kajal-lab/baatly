@@ -49,6 +49,21 @@ async function userExists(env: Env, id: string) {
   return !!(await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(id).first());
 }
 
+/**
+ * A socket can look alive while the phone is gone. If the message went out live,
+ * give the phone 3 s to ack it; true = still in the inbox, so send a push.
+ * Only call this from background work: it waits.
+ */
+export async function needsPush(env: Env, ev: { id: string; live: number }): Promise<boolean> {
+  if (ev.live === 0) return true;
+  await new Promise((r) => setTimeout(r, 3000));
+  try {
+    return !!(await env.DB.prepare('SELECT 1 FROM inbox WHERE id = ?').bind(ev.id).first());
+  } catch {
+    return true;
+  }
+}
+
 /** Accepts numbers as saved in a phone book and returns E.164, or null. */
 function e164(raw: string): string | null {
   let s = String(raw ?? '').trim();
@@ -217,8 +232,9 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     // Blocked: pretend it was sent (like WhatsApp: one tick, never delivered).
     if (isBlocked) return json({ ok: true, at: now() });
     const ev = await deliver(env, to, { type: 'msg', from: me.id, msgId, body, ...(b.silent ? { silent: true } : {}) });
-    if (!b.silent && ev.live === 0 && pushConfigured(env)) {
+    if (!b.silent && pushConfigured(env)) {
       const job = (async () => {
+        if (!(await needsPush(env, ev))) return;
         await notify(env, to, me.name || me.phone, 'New message', {
           type: 'msg',
           chat: me.id,
