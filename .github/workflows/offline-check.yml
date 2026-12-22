@@ -29,6 +29,11 @@ jobs:
       - run: flutter test test/radio_frame_test.dart test/relay_policy_test.dart
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/data/community_relay.dart lib/screens/chat/community_setup.dart lib/data/offline_link.dart lib/data/messenger.dart lib/screens/chat/chat_screen.dart lib/screens/chat/radio_setup.dart lib/data/radio_frame.dart
       - run: flutter build bundle --debug
-      - name: Compile Android relay plugin
-        working-directory: android
-        run: ./gradlew :baatly_link:assembleDebug
+      - name: Compile Android relay plugin in a minimal Flutter host
+        run: |
+          # Avoid configuring unrelated native speech and media dependencies.
+          flutter create --platforms=android --no-pub "$RUNNER_TEMP/relay_host"
+          cd "$RUNNER_TEMP/relay_host"
+          sed -i "/^dependencies:$/a\  baatly_link:\n    path: $GITHUB_WORKSPACE/packages/baatly_link" pubspec.yaml
+          flutter pub get
+          flutter build apk --debug --target-platform android-arm64
