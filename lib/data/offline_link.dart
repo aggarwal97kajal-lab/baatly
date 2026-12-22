@@ -16,8 +16,9 @@ class OfflineLink extends ChangeNotifier {
   int _gateway = 0, _epoch = 0;
   Timer? _timer;
   StreamSubscription<ConnectionStateUpdate>? _sub;
-  final _ble = FlutterReactiveBle();
+  late final _ble = FlutterReactiveBle();
   bool _busy = false;
+  DateTime _lastHello = DateTime(0);
   Future<RadioFrame?> Function(RadioFrame)? receive;
   Future<RadioFrame?> Function()? next;
   String get label => connected ? 'Offline · Text only · Radio connected'
@@ -88,9 +89,10 @@ class OfflineLink extends ChangeNotifier {
       try {
         final mtu = await _ble.requestMtu(deviceId:_device!,mtu:512).timeout(const Duration(seconds:6));
         if (_sub != s || !offline) return;
-        if (mtu < 270) return drop();
+        if (mtu < 247) { drop(); return; }
         await _write([24,1]); // ToRadio.want_config_id
         if (_sub != s || !offline) return;
+        _lastHello = DateTime(0);
         connected = true;
         notifyListeners();
       } catch (_) { drop(); }
@@ -106,14 +108,21 @@ class OfflineLink extends ChangeNotifier {
     try {
       final online = await baatlyLink.invokeMethod<bool>('online');
       if (epoch != _epoch || online == null) return;
-      if (offline == online) {
-        offline = !online;
+      final shouldBeOffline = !online;
+      if (offline != shouldBeOffline) {
+        offline = shouldBeOffline;
         if (online) _disconnect();
         notifyListeners();
       }
       if (!offline || _device == null) return;
       if (_sub == null) _connect(epoch);
       if (!connected) return;
+      if (DateTime.now().difference(_lastHello).inSeconds >= 120) {
+        final data = await RadioFrame.hello(_secret!);
+        if (!valid()) return;
+        await _write(toRadio(_gateway,data));
+        _lastHello = DateTime.now();
+      }
       for (var i = 0; i < 24 && valid(); i++) {
         final raw = await _ble.readCharacteristic(_char('2c55e69e-4993-11ed-b878-0242ac120002'))
             .timeout(const Duration(seconds:4));

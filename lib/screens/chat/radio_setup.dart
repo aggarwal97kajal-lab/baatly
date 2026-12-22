@@ -35,14 +35,16 @@ Future<void> setupRadio(BuildContext context) async {
     if (remove) {
       await Api.instance.request('DELETE','/v1/radio/link');
       await link.configure(uid,null);
-      return note('Radio unlinked');
+      note('Radio unlinked');
+      return;
     }
     if ((await DeviceInfoPlugin().androidInfo).version.sdkInt >= 31 &&
         !((await Permission.bluetoothConnect.request()).isGranted)) {
-      return note('Bluetooth permission is needed for your radio.');
+      note('Bluetooth permission is needed for your radio.');
+      return;
     }
     final devices = await baatlyLink.invokeMapMethod<String,String?>('paired');
-    if (devices == null || devices.isEmpty) return note('Pair a Meshtastic radio in Android settings first.');
+    if (devices == null || devices.isEmpty) { note('Pair a Meshtastic radio in Android settings first.'); return; }
     if (!context.mounted) return;
     final device = await showDialog<String>(context:context,builder:(c) => SimpleDialog(
       title:const Text('Choose your Meshtastic radio'),

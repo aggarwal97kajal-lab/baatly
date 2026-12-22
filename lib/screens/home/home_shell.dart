@@ -1,3 +1,4 @@
+import '../../data/offline_link.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 
@@ -190,14 +191,22 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         if (!didPop && _tab != 0) _go(0);
       },
       child: Scaffold(
-      body: PageView(
+      body: Column(children:[
+        ListenableBuilder(listenable:OfflineLink.instance,builder:(context,_) =>
+          OfflineLink.instance.offline ? SafeArea(bottom:false,child:Material(
+            color:Theme.of(context).colorScheme.secondaryContainer,
+            child:SizedBox(width:double.infinity,child:Padding(
+              padding:const EdgeInsets.all(8),child:Text(OfflineLink.instance.label,textAlign:TextAlign.center),
+            )))) : const SizedBox.shrink()),
+        Expanded(child:PageView(
         controller: _pages,
         onPageChanged: (i) {
           setState(() => _tab = i);
           if (i == 1) StatusService.instance.refresh();
         },
         children: pages,
-      ),
+      )),
+      ]),
       bottomNavigationBar: SafeArea(
         top: false,
         child: Padding(

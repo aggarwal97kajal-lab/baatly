@@ -24,11 +24,11 @@ export async function down(secret: string, peer: string, id: string, body?: stri
 export async function up(secret: string, wire: string) {
   const bytes = decode(wire);
   if (bytes.length > MAX || !(bytes[0] === 0x12 && bytes.length > 125 ||
-      bytes[0] === 0x13 && bytes.length === 65)) throw Error('wrong frame');
+      (bytes[0] === 0x13 || bytes[0] === 0x15) && bytes.length === 65)) throw Error('wrong frame');
   const data = bytes.slice(0,-32);
   if (!await crypto.subtle.verify('HMAC',await key(secret),bytes.slice(-32),data)) throw Error('bad tag');
   if (Math.abs(Date.now()/1000-new DataView(data.buffer).getUint32(1)) > 600) throw Error('expired');
-  return {peer: encode(data.slice(5,21)), id: encode(data.slice(21,33)),
-    body: data[0] === 0x13 ? null : JSON.stringify({v:1,e:encode(data.slice(33,65)),
+  return {hello: data[0] === 0x15, timestamp:new DataView(data.buffer).getUint32(1)*1000, peer: encode(data.slice(5,21)), id: encode(data.slice(21,33)),
+    body: data[0] !== 0x12 ? null : JSON.stringify({v:1,e:encode(data.slice(33,65)),
       n:encode(data.slice(65,77)),m:encode(data.slice(77,93)),c:encode(data.slice(93))})};
 }

@@ -38,6 +38,12 @@ export async function radio(env: Env, req: Request) {
   if (frame !== undefined) {
     let msg;
     try { msg = await up(secret,frame); } catch { throw new HttpError(400,'BAD_FRAME'); }
+    if (msg.hello) {
+      if (Math.abs(t-msg.timestamp) > 90000) throw new HttpError(400,'STALE_HELLO');
+      await env.DB.prepare("INSERT INTO radio_log VALUES(?,'active',?) ON CONFLICT(uid,ref) DO UPDATE SET touched=max(touched,excluded.touched)")
+        .bind(uid,msg.timestamp).run();
+      return json({ok:true});
+    }
     const {peer,id,body} = msg;
     if (peer === uid || await blocked(env,uid,peer)) return json({});
     await limit(env,'radio',uid,30,60);
@@ -58,10 +64,15 @@ export async function radio(env: Env, req: Request) {
     return json({ok:true});
   }
   // Never consume the canonical inbox. Reconnection performs normal sync.
+  if (!await env.DB.prepare("SELECT 1 FROM radio_log WHERE uid=? AND ref='active' AND touched>?")
+      .bind(uid,Math.max(t-180000,link.since_ms-1000)).first()) return json({});
   const rows = await env.DB.prepare(`SELECT i.event,i.id FROM inbox i
     LEFT JOIN radio_log l ON l.uid=i.to_user AND l.ref='try:'||i.id
     WHERE i.to_user=? AND i.created_at BETWEEN ? AND ? AND (l.touched IS NULL OR l.touched<?)
-    AND (json_extract(i.event,'$.radio')=1 OR json_extract(i.event,'$.type')='receipt')
+    AND (json_extract(i.event,'$.radio')=1 OR (json_extract(i.event,'$.type')='receipt'
+      AND json_extract(i.event,'$.group') IS NULL AND json_array_length(i.event,'$.msgIds')=1 AND l.touched IS NULL))
+    AND NOT EXISTS (SELECT 1 FROM radio_log a WHERE a.uid=i.to_user
+      AND a.ref='ack:'||json_extract(i.event,'$.from')||':'||json_extract(i.event,'$.msgId'))
     ORDER BY coalesce(l.touched,0),i.created_at LIMIT 12`)
     .bind(uid,Math.max(link.since_ms,t-3600000),t-12000,t-120000).all<{event:string;id:string}>();
   for (const row of rows.results) {
@@ -69,11 +80,10 @@ export async function radio(env: Env, req: Request) {
     const receipt = ev.type === 'receipt';
     if (ev.group || ev.silent || (receipt ? ev.msgIds?.length !== 1 : ev.type !== 'msg' || !ev.body)) continue;
     const id = receipt ? ev.msgIds[0] : ev.msgId;
-    if (!receipt && await env.DB.prepare('SELECT 1 FROM radio_log WHERE uid=? AND ref=?').bind(uid,'ack:'+ev.from+':'+id).first()) continue;
+    await env.DB.prepare('INSERT OR REPLACE INTO radio_log VALUES(?,?,?)').bind(uid,'try:'+row.id,t).run();
     let wire;
     try { wire = await down(secret,ev.from,id,receipt ? undefined : ev.body); } catch { continue; }
     if (!wire || await blocked(env,uid,ev.from)) continue;
-    await env.DB.prepare('INSERT OR REPLACE INTO radio_log VALUES(?,?,?)').bind(uid,'try:'+row.id,t).run();
     if (!receipt) await env.DB.prepare('INSERT OR REPLACE INTO radio_log VALUES(?,?,?)').bind(uid,'sent:'+ev.from+':'+id,t).run();
     return json({frame:wire});
   }

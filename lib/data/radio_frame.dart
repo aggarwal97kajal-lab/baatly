@@ -14,6 +14,12 @@ class RadioFrame {
   final String? body;
   RadioFrame(this.peer, this.id, this.body);
 
+  static Future<List<int>> hello(String secret) async {
+    final data = [0x15,..._int(_now),...List<int>.filled(28,0)];
+    final tag = await Hmac.sha256().calculateMac(data,secretKey:SecretKey(_decode(secret)));
+    return [...data,...tag.bytes];
+  }
+
   Future<List<int>?> uplink(String secret) async {
     final box = body == null ? null : jsonDecode(body!) as Map<String,dynamic>;
     if (_decode(peer).length != 16 || _decode(id).length != 12) return null;

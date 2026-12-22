@@ -19,7 +19,7 @@ def main():
 
     def receive(packet, interface):
         data = packet.get('decoded', {})
-        sender = packet.get('fromId','').removeprefix('!')
+        sender = f"{packet.get('from',0):08x}" if isinstance(packet.get("from"),int) else packet.get("fromId","").removeprefix("!")
         payload = data.get('payload',b'')
         if (sender in nodes and data.get('portnum') in ('PRIVATE_APP',PRIVATE_APP)
                 and packet.get('channel',0) == 0 and isinstance(payload,bytes)

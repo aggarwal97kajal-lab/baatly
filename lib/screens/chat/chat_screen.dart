@@ -955,7 +955,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _replyTo = null;
       _lp = _lpFor = _lpOff = null;
     });
-    final to = chat.sendTranslate;
+    final to = OfflineLink.instance.offline ? null : chat.sendTranslate;
     if (to != null && chat.isReal) {
       // "Translate what I send": they get it in their language, I see what I wrote under it.
       Translate.instance.run(text, to: to).then((r) {

@@ -199,13 +199,14 @@ class Messenger {
     if (_uid != uid) {
       _uid = uid;
       await E2E.instance.load(uid);
-      unawaited(_publishKey(uid));
       await _loadLocal(uid);
       _dropMissingPhotos();
       _link.receive = _receiveRadio;
       _link.next = _nextRadio;
+      _link.removeListener(_linkChanged);
       _link.addListener(_linkChanged);
       await _link.start(uid);
+      if (!_link.offline) unawaited(_publishKey(uid));
       _s.removeListener(_scheduleSave);
       _s.addListener(_scheduleSave);
       _s.useRealStatuses([], []);
@@ -582,9 +583,10 @@ class Messenger {
     try {
       await ch.ready;
     } catch (_) {
-      _dropped();
+      if (identical(_ws,ch)) _dropped();
       return;
     }
+    if (!identical(_ws,ch) || _link.offline) return;
     _wsReady = true;
     _backoff = 1;
     _ping?.cancel();
@@ -1115,6 +1117,7 @@ class Messenger {
       _retry?.cancel();
       _closeSocket();
     } else if (!_paused) {
+      unawaited(_publishKey(_uid!));
       _backoff = 1;
       unawaited(_connect());
       unawaited(sync());
