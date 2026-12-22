@@ -283,6 +283,17 @@ class Notifier {
         await _as(acct, 'POST', '/v1/receipts', {'to': data['from'], 'msgIds': [mid], 'status': 'delivered', if (data['group'] != null) 'group': data['group']});
       } catch (_) {}
     }
+    // A message can arrive both live and as a push (slow ack, parked account): show it once.
+    if (data['type'] == 'msg' && mid.isNotEmpty) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.reload();
+        final key = '${acct ?? ''}|${data['from'] ?? ''}|$mid';
+        final shown = prefs.getStringList('shown_mids') ?? const <String>[];
+        if (shown.contains(key)) return;
+        await prefs.setStringList('shown_mids', [...shown.skip(shown.length > 200 ? shown.length - 200 : 0), key]);
+      } catch (_) {}
+    }
     if (acct != null) {
       try {
         await Api.instance.load();
