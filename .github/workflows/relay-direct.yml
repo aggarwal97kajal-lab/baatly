@@ -1,0 +1,25 @@
+name: Direct APK download
+on:
+  push:
+    branches: [feature/automatic-offline-text]
+    paths: ['.github/workflows/relay-direct.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51072100419
+          name: Baatly-Relay-Test
+      - name: Verify APK matches the signed test build
+        run: echo '35fe5ed58c012ba60e6c7a965c6abdb8006f319771647c88055390c324c44de2  Baatly-Relay-Test.apk' | sha256sum --check
+      - uses: actions/upload-artifact@v7
+        with:
+          path: Baatly-Relay-Test.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
