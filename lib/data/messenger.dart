@@ -197,8 +197,9 @@ class Messenger {
     if (_uid != uid) {
       _uid = uid;
       await E2E.instance.load(uid);
-      await _publishKey(uid);
       await _loadLocal(uid);
+      // Not awaited: saved chats must not wait for the network.
+      unawaited(_publishKey(uid));
       _dropMissingPhotos();
       _s.removeListener(_scheduleSave);
       _s.addListener(_scheduleSave);
@@ -874,6 +875,8 @@ class Messenger {
   }
 
   // ------------------------------------------------------------------ incoming
+  static const _undecrypted = "🔒 This message couldn't be decrypted. Ask them to send it again.";
+
   Future<bool> _onMessage(Map<String, dynamic> ev) async {
     final from = ev['from'] as String;
     final msgId = ev['msgId'] as String;
@@ -889,6 +892,8 @@ class Messenger {
     Map<String, dynamic>? md;
     Map<String, dynamic>? control;
     DateTime at = DateTime.fromMillisecondsSinceEpoch(ev['at'] as int? ?? DateTime.now().millisecondsSinceEpoch);
+    var failed = false;
+    var replaced = false;
     try {
       final plain = await _open(body, peer);
       text = plain['t'] as String? ?? '';
@@ -900,8 +905,21 @@ class Messenger {
         if (plain.containsKey(k)) control = {k: plain[k]};
       }
     } catch (_) {
-      text = "🔒 This message couldn't be decrypted. Ask them to send it again.";
+      failed = true;
+      text = _undecrypted;
     }
+    // A retry worked: drop the placeholder shown earlier.
+    if (!failed) {
+      for (final c in _s.chats) {
+        c.messages.removeWhere((m) {
+          final stale = m.id == msgId && !m.fromMe && m.text == _undecrypted;
+          if (stale) replaced = true;
+          return stale;
+        });
+      }
+    }
+    // Sent past "only admins can send" by claiming to be a control message.
+    if (ev['ctl'] == true && control == null && !failed) return true;
     // Control messages (delete for everyone, view-once opened, poll votes).
     if (control != null) {
       _onControl(from, control);
@@ -937,18 +955,21 @@ class Messenger {
       chat.messages.sort((a, b) => a.time.compareTo(b.time));
       if (chat.archived && !_s.keepArchived) chat.archived = false;
       final open = _s.activeChatId == chat.id;
-      if (!open) chat.unread++;
+      if (!open && !replaced) chat.unread++;
       _s.changed();
       await _saveNow();
-      if (open && _s.readReceipts) {
+      if (failed) {
+        // No receipt: it hasn't been read.
+      } else if (open && _s.readReceipts) {
         m.readSent = true;
         unawaited(_receipt(from, [msgId], 'read', group: gid));
       } else {
         unawaited(_receipt(from, [msgId], 'delivered', group: gid));
       }
-      _maybeAutoReply(chat, m, from);
+      if (!failed) _maybeAutoReply(chat, m, from);
     }
-    return true;
+    // Unreadable: leave it on the server and retry on later syncs, for 3 days.
+    return !failed || DateTime.now().millisecondsSinceEpoch - (ev['at'] as int? ?? 0) > const Duration(days: 3).inMilliseconds;
   }
 
   /// Busy mode: answer once per person every 3 hours (never to an auto-reply,
@@ -1164,13 +1185,13 @@ class Messenger {
     if (chat.groupId != null && onlyTo == null) {
       if (chat.left) return null;
       final bodies = <String, String>{};
-      for (final u in chat.members) {
-        if (u == _uid) continue;
+      // All members at once, so a big group doesn't send slowly.
+      await Future.wait(chat.members.where((u) => u != _uid).map((u) async {
         try {
           final p = await _peerToSeal(u);
           if (p.key != null) bodies[u] = await E2E.instance.seal(payload, p.key!);
         } catch (_) {}
-      }
+      }));
       return ('/v1/groups/${chat.groupId}/messages', {'msgId': msgId, 'bodies': bodies, if (silent) 'silent': true, if (silent) 'control': true});
     }
     final to = onlyTo ?? chat.peerId!;

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../theme/palettes.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config.dart';
 import 'messenger.dart';
 import 'status_service.dart';
 import 'models.dart';
@@ -226,6 +227,14 @@ class AppState extends ChangeNotifier {
   SharedPreferences? _prefs;
 
   Future<void> load() async {
+    // The demo content is only for builds without a server (and widget tests,
+    // which don't call load). A real app starts empty, then shows saved chats.
+    if (kHasBackend) {
+      chats.clear();
+      calls.clear();
+      statuses.clear();
+      myStatuses.clear();
+    }
     try {
       final p = _prefs = await SharedPreferences.getInstance();
       onboarded = p.getBool('onboarded') ?? false;
@@ -438,7 +447,7 @@ class AppState extends ChangeNotifier {
   /// Demo only: a contact starts typing a few seconds after the app opens,
   /// so the "typing…" state can be seen from the chat list too.
   void startDemoActivity() {
-    if (_demoStarted || realChats) return;
+    if (_demoStarted || realChats || chats.isEmpty) return;
     _demoStarted = true;
     final riya = chats.firstWhere((c) => c.id == 'riya', orElse: () => chats.first);
     Timer(const Duration(seconds: 5), () {
