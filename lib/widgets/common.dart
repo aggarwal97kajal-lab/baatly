@@ -213,7 +213,10 @@ class ChatBackground extends StatelessWidget {
     Widget bg;
     String? asset = w.asset;
     if (dark && asset != null && w != Wallpaper.raat) asset = Wallpaper.raat.asset;
-    if (asset != null) {
+    final photo = AppState.instance.customWallpaper;
+    if (w == Wallpaper.custom && photo != null && File(photo).existsSync()) {
+      bg = Image.file(File(photo), fit: BoxFit.cover, width: double.infinity, height: double.infinity, color: dark ? Colors.black38 : null, colorBlendMode: BlendMode.darken);
+    } else if (asset != null) {
       bg = Image.asset(asset, fit: BoxFit.cover, width: double.infinity, height: double.infinity);
     } else if (w == Wallpaper.mittiDots) {
       bg = CustomPaint(painter: _DotsPainter(context.primary.withOpacity(dark ? 0.10 : 0.16)), child: const SizedBox.expand());
