@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 import 'package:http/http.dart' as http;
 import 'dart:async';
@@ -21,7 +22,8 @@ TileLayer _tileLayer() => TileLayer(urlTemplate: _tiles, userAgentPackageName: _
 /// Set at build time from the OLA_MAPS_API_KEY secret. Empty: OpenStreetMap.
 const _olaKey = String.fromEnvironment('OLA_MAPS_API_KEY');
 
-/// Ola wants the key on every request; its style's tile links don't carry it.
+/// Ola wants the key on every request. The plug-in downloads tiles with its own
+/// client, so the key is also written into the tile links of the style.
 class _OlaClient extends http.BaseClient {
   final _inner = http.Client();
   @override
@@ -29,12 +31,27 @@ class _OlaClient extends http.BaseClient {
     final url = request.url;
     if (!url.host.endsWith('olamaps.io')) return _inner.send(request);
     final keyed = url.replace(queryParameters: {...url.queryParameters, 'api_key': _olaKey});
-    return _inner.send(http.Request(request.method, keyed)..headers.addAll(request.headers));
+    final res = await _inner.send(http.Request(request.method, keyed)..headers.addAll(request.headers));
+    if (res.statusCode != 200 || !(res.headers['content-type'] ?? '').contains('json')) return res;
+    var body = await res.stream.bytesToString();
+    try {
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      // TileJSON has "tiles" at the top, a style has it inside each source.
+      for (final src in [json, ...?(json['sources'] as Map?)?.values]) {
+        final tiles = (src as Map)['tiles'];
+        if (tiles is List) {
+          src['tiles'] = [for (final t in tiles) '$t'.contains('api_key=') ? t : '$t${'$t'.contains('?') ? '&' : '?'}api_key=$_olaKey'];
+        }
+      }
+      body = jsonEncode(json);
+    } catch (_) {}
+    final bytes = utf8.encode(body);
+    return http.StreamedResponse(Stream.value(bytes), res.statusCode, contentLength: bytes.length, headers: res.headers, request: res.request);
   }
 }
 
 Future<vt.Style>? _olaLoad;
-Future<vt.Style> _loadOla() => _olaLoad ??= vt.StyleReader(uri: 'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json', httpClient: _OlaClient()).read().catchError((Object e) {
+Future<vt.Style> _loadOla() => _olaLoad ??= vt.StyleReader(uri: 'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json', httpClient: _OlaClient(), cache: false).read().catchError((Object e) {
       _olaLoad = null;
       throw e;
     });
