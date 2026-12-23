@@ -205,7 +205,9 @@ class ChatBackground extends StatelessWidget {
   final Widget child;
   /// This chat's own wallpaper (Chat theme), if set.
   final Wallpaper? wallpaper;
-  const ChatBackground({super.key, required this.child, this.wallpaper});
+  /// This chat's own gallery photo, if it has one.
+  final String? photoPath;
+  const ChatBackground({super.key, required this.child, this.wallpaper, this.photoPath});
   @override
   Widget build(BuildContext context) {
     final w = wallpaper ?? AppState.instance.wallpaper;
@@ -213,7 +215,7 @@ class ChatBackground extends StatelessWidget {
     Widget bg;
     String? asset = w.asset;
     if (dark && asset != null && w != Wallpaper.raat) asset = Wallpaper.raat.asset;
-    final photo = AppState.instance.customWallpaper;
+    final photo = photoPath ?? AppState.instance.customWallpaper;
     if (w == Wallpaper.custom && photo != null && File(photo).existsSync()) {
       bg = Image.file(File(photo), fit: BoxFit.cover, width: double.infinity, height: double.infinity, color: dark ? Colors.black38 : null, colorBlendMode: BlendMode.darken);
     } else if (asset != null) {
@@ -312,8 +314,8 @@ class LargeTitle extends StatelessWidget {
     final bc = context.bc;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       if (kicker != null)
-        Text(kicker!, style: TextStyle(fontSize: 11.5, letterSpacing: 2.6, fontWeight: FontWeight.w700, color: context.primary)),
-      Text(title, style: TextStyle(fontSize: 30, height: 1.15, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: bc.text)),
+        Text(kicker!, style: TextStyle(fontSize: 20, letterSpacing: 3, fontWeight: FontWeight.w700, color: context.primary)),
+      Text(title, style: TextStyle(fontSize: 23, height: 1.15, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: bc.text)),
     ]);
   }
 }
