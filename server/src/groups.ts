@@ -196,13 +196,15 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     const members = new Set(await memberIds(env, gid));
     const name = (await env.DB.prepare('SELECT name FROM groups WHERE id = ?').bind(gid).first<{ name: string }>())?.name ?? 'Group';
     let at = t;
+    // Only a control message gets this far from a non-admin here; flag it so apps never show it as chat.
+    const ctl = settings.send_messages === 'admins' && !admin;
     await Promise.all(
       Object.entries(b.bodies ?? {})
         .filter(([u, body]) => u !== me.id && members.has(u) && typeof body === 'string' && body.length < 64 * 1024)
         .map(async ([u, body]) => {
-          const ev = await deliver(env, u, { type: 'msg', from: me.id, group: gid, msgId, body, ...(b.silent ? { silent: true } : {}) });
+          const ev = await deliver(env, u, { type: 'msg', from: me.id, group: gid, msgId, body, ...(b.silent ? { silent: true } : {}), ...(ctl ? { ctl: true } : {}) });
           at = ev.at as number;
-          if (!b.silent && pushConfigured(env)) {
+          if (!b.silent && !ctl && pushConfigured(env)) {
             bg(
               needsPush(env, ev).then(async (yes) => {
                 if (yes) await notify(env, u, name, `${me.name || me.phone}: New message`, {
