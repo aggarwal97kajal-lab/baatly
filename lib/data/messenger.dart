@@ -423,7 +423,7 @@ class Messenger {
     try {
       final p = await SharedPreferences.getInstance();
       final k = 'e2e_published_$uid';
-      if (p.getString(k) == E2E.instance.publicKey) return;
+      // Publish on every start: the server may hold another key (same number set up elsewhere).
       await Api.instance.request('PUT', '/v1/keys', {'x25519': E2E.instance.publicKey});
       await p.setString(k, E2E.instance.publicKey);
     } catch (_) {
@@ -697,6 +697,22 @@ class Messenger {
   }
 
   // ------------------------------------------------------------------ peers & chats
+  final _keyChecked = <String, DateTime>{};
+
+  /// The person to encrypt for, with a key checked in the last minute. A stale
+  /// key makes the message unreadable for them. Offline: use the saved one.
+  Future<Peer> _peerToSeal(String id) async {
+    final last = _keyChecked[id];
+    if (last == null || DateTime.now().difference(last) > const Duration(minutes: 1)) {
+      try {
+        final p = await _peer(id, refresh: true);
+        _keyChecked[id] = DateTime.now();
+        return p;
+      } catch (_) {}
+    }
+    return _peer(id);
+  }
+
   Future<Peer> _peer(String id, {bool refresh = false}) async {
     final p = _peers[id];
     if (p != null && !refresh && p.key != null) return p;
@@ -1151,16 +1167,14 @@ class Messenger {
       for (final u in chat.members) {
         if (u == _uid) continue;
         try {
-          var p = await _peer(u);
-          if (p.key == null) p = await _peer(u, refresh: true);
+          final p = await _peerToSeal(u);
           if (p.key != null) bodies[u] = await E2E.instance.seal(payload, p.key!);
         } catch (_) {}
       }
       return ('/v1/groups/${chat.groupId}/messages', {'msgId': msgId, 'bodies': bodies, if (silent) 'silent': true, if (silent) 'control': true});
     }
     final to = onlyTo ?? chat.peerId!;
-    var peer = await _peer(to);
-    if (peer.key == null) peer = await _peer(to, refresh: true);
+    final peer = await _peerToSeal(to);
     if (peer.key == null) return null; // they haven't opened the new app yet; retried on next sync
     final body = await E2E.instance.seal(payload, peer.key!);
     return ('/v1/messages', {'to': to, 'msgId': msgId, 'body': body, if (silent) 'silent': true});

@@ -11,7 +11,7 @@ import 'messenger.dart';
 import 'status_service.dart';
 import 'models.dart';
 
-enum Wallpaper { mittiDots, desi, baatcheet, mausam, raat, plain }
+enum Wallpaper { mittiDots, desi, baatcheet, mausam, raat, plain, custom }
 
 extension WallpaperInfo on Wallpaper {
   String get label => switch (this) {
@@ -21,6 +21,7 @@ extension WallpaperInfo on Wallpaper {
         Wallpaper.mausam => 'Mausam',
         Wallpaper.raat => 'Raat',
         Wallpaper.plain => 'Plain',
+        Wallpaper.custom => 'My photo',
       };
 
   String? get asset => switch (this) {
@@ -46,6 +47,8 @@ class AppState extends ChangeNotifier {
   /// My chat lists (filters on the chat list), in order.
   List<String> chatLists = [];
   Wallpaper wallpaper = Wallpaper.desi;
+  /// Gallery photo used by [Wallpaper.custom].
+  String? customWallpaper;
   bool reduceMotion = false;
   bool readReceipts = true;
   bool appLock = false;
@@ -235,6 +238,7 @@ class AppState extends ChangeNotifier {
       themeMode = ThemeMode.values[(p.getInt('theme') ?? ThemeMode.system.index).clamp(0, ThemeMode.values.length - 1)];
       wallpaper = Wallpaper.values[(p.getInt('wallpaper') ?? Wallpaper.desi.index).clamp(0, Wallpaper.values.length - 1)];
       palette = p.getInt('palette') ?? 0;
+      customWallpaper = p.getString('customWallpaper');
       chatLists = p.getStringList('chatLists') ?? [];
       brandColor = paletteAt(palette).light;
       reduceMotion = p.getBool('reduceMotion') ?? false;
@@ -292,6 +296,7 @@ class AppState extends ChangeNotifier {
     p.setInt('palette', palette);
     p.setStringList('chatLists', chatLists);
     p.setInt('wallpaper', wallpaper.index);
+    if (customWallpaper != null) p.setString('customWallpaper', customWallpaper!);
     p.setBool('reduceMotion', reduceMotion);
     p.setBool('readReceipts', readReceipts);
     p.setBool('appLock', appLock);
@@ -326,7 +331,10 @@ class AppState extends ChangeNotifier {
     await Messenger.instance.stop();
     final keepPhone = lastPhone.isNotEmpty ? lastPhone : phone;
     final keepPasskey = hasPasskey;
+    final tourDone = _prefs?.getBool('tour_done') ?? false;
     await _prefs?.clear();
+    customWallpaper = null;
+    await _prefs?.setBool('tour_done', tourDone);
     lastPhone = keepPhone;
     hasPasskey = keepPasskey;
     await _prefs?.setString('lastPhone', lastPhone);
