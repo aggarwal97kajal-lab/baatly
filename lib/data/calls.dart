@@ -1,3 +1,4 @@
+import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 import 'dart:typed_data';
 import 'dart:io';
@@ -174,7 +175,13 @@ class CallService {
       }
       final file = File('${Directory.systemTemp.path}/ringback.wav');
       await file.writeAsBytes(d.buffer.asUint8List());
-      final p = _tone = AudioPlayer();
+      // WebRTC owns the audio session during a call: don't take it over, and
+      // play on the call's own stream (earpiece/speaker), not as media.
+      final p = _tone = AudioPlayer(handleAudioSessionActivation: false);
+      await p.setAndroidAudioAttributes(const AndroidAudioAttributes(
+        usage: AndroidAudioUsage.voiceCommunicationSignalling,
+        contentType: AndroidAudioContentType.sonification,
+      ));
       await p.setFilePath(file.path);
       await p.setLoopMode(LoopMode.one);
       if (_tone == p) unawaited(p.play());
