@@ -15,6 +15,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/chat_dialogs.dart';
 import '../../widgets/common.dart';
 import 'search_screen.dart';
+import '../../widgets/tour.dart';
 import '../chat/broadcast.dart';
 import '../chat/chat_screen.dart';
 import '../chat/new_chat_screen.dart';
@@ -82,6 +83,7 @@ class _ChatsTabState extends State<ChatsTab> {
         return Scaffold(
           backgroundColor: bc.bg,
           floatingActionButton: GradientFab(
+            key: tourNewChat,
             icon: Icons.add_comment_rounded,
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NewChatScreen())),
           ),
@@ -98,10 +100,11 @@ class _ChatsTabState extends State<ChatsTab> {
                     else
                       LargeTitle(kicker: 'BAATLY', title: 'Chats'),
                     const Spacer(),
-                    RoundIconButton(icon: Icons.photo_camera_outlined, onTap: () => cameraToChats(context)),
+                    RoundIconButton(key: tourCamera, icon: Icons.photo_camera_outlined, onTap: () => cameraToChats(context)),
                     const SizedBox(width: 8),
                     const AccountSwitchButton(),
                     PopupMenuButton<String>(
+                      key: tourMenu,
                       icon: RoundIconChrome(icon: Icons.more_vert_rounded),
                       padding: EdgeInsets.zero,
                       onSelected: (v) async {

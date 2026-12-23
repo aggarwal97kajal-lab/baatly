@@ -1,3 +1,4 @@
+import '../../widgets/tour.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 
@@ -55,7 +56,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         await BackupService.instance.load();
         unawaited(BackupService.instance.maybeAuto());
         _listenLinks();
-        if (mounted) unawaited(offerRestore(context));
+        final restored = mounted ? offerRestore(context) : Future<void>.value();
         final p = Notifier.instance.pendingChat;
         if (p != null) _openFromNotification(p);
         final cb = Notifier.instance.pendingCallBack;
@@ -63,7 +64,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         unawaited(CallService.instance.syncRecent());
       unawaited(Birthdays.instance.sync());
       unawaited(Accounts.instance.refresh());
-        unawaited(_birthdays());
+        // One after another, so the tour never sits under another screen.
+        unawaited(restored.catchError((_) {}).then((_) => _birthdays()).then((_) => _tour()));
         unawaited(Accounts.instance.ensurePush());
         final call = Notifier.instance.pendingCall;
         if (call != null) {
@@ -73,7 +75,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       });
     } else {
       AppState.instance.startDemoActivity();
+      _tour();
     }
+  }
+
+  void _tour() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) showTourOnce(context);
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   /// Date of birth is required: ask once if it's missing (older accounts), then book birthday reminders.
@@ -238,6 +248,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     ),
                 ]);
                 return GestureDetector(
+                  key: tourNav[i],
                   behavior: HitTestBehavior.opaque,
                   onTap: () => _go(i),
                   child: AnimatedContainer(
