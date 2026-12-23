@@ -65,7 +65,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       unawaited(Birthdays.instance.sync());
       unawaited(Accounts.instance.refresh());
         // One after another, so the tour never sits under another screen.
-        unawaited(restored.catchError((_) {}).then((_) => _birthdays()).then((_) => _tour()));
+        unawaited(restored.catchError((_) {}).then((_) => _birthdays()).then((_) => Notifier.instance.askPermission()).then((_) => _tour()));
         unawaited(Accounts.instance.ensurePush());
         final call = Notifier.instance.pendingCall;
         if (call != null) {

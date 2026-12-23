@@ -375,7 +375,9 @@ class _ChatRow extends StatelessWidget {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (_) => SafeArea(
+        minimum: const EdgeInsets.only(bottom: 32),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
             leading: Icon(chat.favourite ? Icons.favorite_rounded : Icons.favorite_border_rounded),
