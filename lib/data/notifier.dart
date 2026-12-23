@@ -51,6 +51,14 @@ class Notifier {
     importance: Importance.high,
   );
 
+  /// Android's "Allow notifications?" popup; does nothing once allowed.
+  Future<void> askPermission() async {
+    try {
+      await init();
+      await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
+    } catch (_) {}
+  }
+
   Future<void> init() async {
     if (_init) return;
     _init = true;
@@ -123,10 +131,12 @@ class Notifier {
   void Function(String callId)? onOpenCall;
 
   static const _callChannel = AndroidNotificationChannel(
-    'calls',
+    'calls_ring', // new id: Android never changes an existing channel's sound
     'Calls',
     description: 'Incoming calls',
     importance: Importance.max,
+    sound: UriAndroidNotificationSound('content://settings/system/ringtone'),
+    audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
   );
 
   /// Rings (looping) for an incoming call while the app is open.
@@ -253,6 +263,8 @@ class Notifier {
           importance: Importance.max,
           priority: Priority.max,
           category: AndroidNotificationCategory.call,
+          sound: _callChannel.sound,
+          audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
           fullScreenIntent: true,
           ongoing: true,
           autoCancel: true,

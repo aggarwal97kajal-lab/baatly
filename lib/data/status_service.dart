@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -83,6 +84,7 @@ class StatusService {
         'allowShare': _s.statusAllowSharing,
       });
       st.remoteId = d['id'] as String;
+      unawaited(HapticFeedback.vibrate());
       lastError = null;
     } on ApiException catch (e) {
       st.failed = true;

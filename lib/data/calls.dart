@@ -1,3 +1,6 @@
+import 'package:just_audio/just_audio.dart';
+import 'dart:typed_data';
+import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -133,9 +136,54 @@ class CallService {
     pc.onIceGatheringState = (st) {
       if (st == RTCIceGatheringState.RTCIceGatheringStateComplete && !done.isCompleted) done.complete();
     };
+    // Don't sit out the full 3 s: a relay route is enough, a direct one gets 1 s more.
+    Timer? soon;
+    pc.onIceCandidate = (c) {
+      final line = c.candidate ?? '';
+      final relay = line.contains(' typ relay');
+      if (!relay && (soon != null || !line.contains(' typ srflx'))) return;
+      soon?.cancel();
+      soon = Timer(Duration(milliseconds: relay ? 150 : 1000), () {
+        if (!done.isCompleted) done.complete();
+      });
+    };
     await done.future.timeout(const Duration(seconds: 3), onTimeout: () {});
+    soon?.cancel();
     final d = await pc.getLocalDescription();
     return jsonEncode({'sdp': d!.sdp, 'type': d.type});
+  }
+
+  AudioPlayer? _tone;
+
+  /// The "tring... tring" the caller hears: 400+450 Hz, made here so no sound file is needed.
+  Future<void> _ringback() async {
+    try {
+      const rate = 8000, n = rate * 3;
+      final d = ByteData(44 + n * 2);
+      void tag(int o, String s) {
+        for (var i = 0; i < s.length; i++) {
+          d.setUint8(o + i, s.codeUnitAt(i));
+        }
+      }
+      tag(0, 'RIFF'); d.setUint32(4, 36 + n * 2, Endian.little); tag(8, 'WAVEfmt ');
+      d.setUint32(16, 16, Endian.little); d.setUint16(20, 1, Endian.little); d.setUint16(22, 1, Endian.little);
+      d.setUint32(24, rate, Endian.little); d.setUint32(28, rate * 2, Endian.little);
+      d.setUint16(32, 2, Endian.little); d.setUint16(34, 16, Endian.little); tag(36, 'data'); d.setUint32(40, n * 2, Endian.little);
+      for (var i = 0; i < rate; i++) {
+        d.setInt16(44 + i * 2, ((sin(2 * pi * 400 * i / rate) + sin(2 * pi * 450 * i / rate)) * 5000).round(), Endian.little);
+      }
+      final file = File('${Directory.systemTemp.path}/ringback.wav');
+      await file.writeAsBytes(d.buffer.asUint8List());
+      final p = _tone = AudioPlayer();
+      await p.setFilePath(file.path);
+      await p.setLoopMode(LoopMode.one);
+      if (_tone == p) unawaited(p.play());
+    } catch (_) {}
+  }
+
+  void _stopTone() {
+    _tone?.dispose();
+    _tone = null;
   }
 
   Future<void> _signal(CallSession s, String action, [String? data]) async {
@@ -158,6 +206,7 @@ class CallService {
       final sdp = await _gathered(s.pc!);
       if (current != s) return;
       await Api.instance.request('POST', '/v1/calls', {'to': peer, 'callId': s.id, 'video': video, 'offer': sdp});
+      if (current == s && (s.state == CallState.calling || s.state == CallState.ringing)) unawaited(_ringback());
       s._ringTimer = Timer(const Duration(seconds: 45), () {
         if (s.state == CallState.calling || s.state == CallState.ringing) unawaited(hangUp(reason: 'No answer'));
       });
@@ -186,6 +235,7 @@ class CallService {
         if (s.state == CallState.calling) s.state = CallState.ringing;
         s.changed();
       case 'answer':
+        _stopTone();
         s._ringTimer?.cancel();
         s.state = CallState.connecting;
         s.changed();
@@ -431,6 +481,7 @@ class CallService {
     final s = current;
     if (s == null || s.state == CallState.ended) return;
     final wasConnected = s.state == CallState.connected;
+    _stopTone();
     final wasIncoming = s.state == CallState.incoming;
     final dur = s.connectedAt == null ? 0 : DateTime.now().difference(s.connectedAt!).inSeconds;
     s.state = CallState.ended;
