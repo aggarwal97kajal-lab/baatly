@@ -5,12 +5,15 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../data/app_state.dart';
+import '../../data/models.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../../theme/palettes.dart';
 
 class WallpaperScreen extends StatelessWidget {
-  const WallpaperScreen({super.key});
+  /// Set: change only this chat's wallpaper.
+  final Chat? chat;
+  const WallpaperScreen({super.key, this.chat});
 
   /// Copies a gallery photo into the app and uses it as the wallpaper.
   Future<void> _pick(BuildContext context) async {
@@ -20,10 +23,16 @@ class WallpaperScreen extends StatelessWidget {
       final dir = await getApplicationDocumentsDirectory();
       final file = await File(x.path).copy('${dir.path}/wallpaper_${DateTime.now().millisecondsSinceEpoch}.jpg');
       final s = AppState.instance;
-      final old = s.customWallpaper;
-      s.customWallpaper = file.path;
-      s.setWallpaper(Wallpaper.custom);
-      if (old != null && await File(old).exists()) await File(old).delete();
+      if (chat != null) {
+        s.toggle(() {
+          chat!.themeWallpaper = Wallpaper.custom.index;
+          chat!.themePhoto = file.path;
+        });
+      } else {
+        s.customWallpaper = file.path;
+        s.setWallpaper(Wallpaper.custom);
+        // Chats may still point at the old photo, so it is kept.
+      }
     } catch (_) {
       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't use that photo")));
     }
@@ -49,7 +58,16 @@ class WallpaperScreen extends StatelessWidget {
               for (final w in Wallpaper.values)
                 GestureDetector(
                   // My photo: first tap selects the saved one, tapping again changes it.
-                  onTap: () => w == Wallpaper.custom && (s.customWallpaper == null || s.wallpaper == w) ? _pick(context) : s.setWallpaper(w),
+                  onTap: () {
+                    if (chat == null) {
+                      w == Wallpaper.custom && (s.customWallpaper == null || s.wallpaper == w) ? _pick(context) : s.setWallpaper(w);
+                    } else if (w == Wallpaper.custom) {
+                      _pick(context);
+                    } else {
+                      s.toggle(() => chat!.themeWallpaper = w.index);
+                      Navigator.pop(context);
+                    }
+                  },
                   child: Column(children: [
                     Expanded(
                       child: AnimatedContainer(

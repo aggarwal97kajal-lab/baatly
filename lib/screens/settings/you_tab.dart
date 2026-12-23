@@ -217,6 +217,7 @@ class YouTab extends StatelessWidget {
     final s = AppState.instance;
     final name = TextEditingController(text: s.name);
     final about = TextEditingController(text: s.about);
+    final user = TextEditingController(text: s.username);
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -228,14 +229,17 @@ class YouTab extends StatelessWidget {
           const SizedBox(height: 14),
           TextField(controller: name, decoration: const InputDecoration(labelText: 'Name')),
           const SizedBox(height: 10),
+          TextField(controller: user, maxLength: 30, autocorrect: false, decoration: const InputDecoration(labelText: 'Username', prefixText: '@')),
+          const SizedBox(height: 10),
           TextField(controller: about, maxLength: 140, decoration: const InputDecoration(labelText: 'About')),
           const SizedBox(height: 10),
           FilledButton(
             onPressed: () async {
               final n = name.text.trim().isNotEmpty ? name.text.trim() : s.name;
-              if (kHasBackend && Api.instance.loggedIn && s.username.isNotEmpty) {
+              final u = user.text.trim().isNotEmpty ? user.text.trim().toLowerCase() : s.username;
+              if (kHasBackend && Api.instance.loggedIn && u.isNotEmpty) {
                 try {
-                  await Api.instance.updateProfile(name: n, username: s.username, about: about.text.trim());
+                  await Api.instance.updateProfile(name: n, username: u, about: about.text.trim());
                 } on ApiException catch (e) {
                   if (sheet.mounted) ScaffoldMessenger.of(sheet).showSnackBar(SnackBar(content: Text(e.message)));
                   return;
@@ -243,6 +247,7 @@ class YouTab extends StatelessWidget {
               }
               s.toggle(() {
                 s.name = n;
+                s.username = u;
                 s.about = about.text.trim();
               });
               if (sheet.mounted) Navigator.pop(sheet);
