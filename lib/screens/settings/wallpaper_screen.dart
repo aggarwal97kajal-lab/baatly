@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../data/app_state.dart';
 import '../../theme/app_theme.dart';
@@ -7,6 +11,23 @@ import '../../theme/palettes.dart';
 
 class WallpaperScreen extends StatelessWidget {
   const WallpaperScreen({super.key});
+
+  /// Copies a gallery photo into the app and uses it as the wallpaper.
+  Future<void> _pick(BuildContext context) async {
+    try {
+      final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1440, imageQuality: 85);
+      if (x == null) return;
+      final dir = await getApplicationDocumentsDirectory();
+      final file = await File(x.path).copy('${dir.path}/wallpaper_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      final s = AppState.instance;
+      final old = s.customWallpaper;
+      s.customWallpaper = file.path;
+      s.setWallpaper(Wallpaper.custom);
+      if (old != null && await File(old).exists()) await File(old).delete();
+    } catch (_) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't use that photo")));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +48,8 @@ class WallpaperScreen extends StatelessWidget {
             children: [
               for (final w in Wallpaper.values)
                 GestureDetector(
-                  onTap: () => s.setWallpaper(w),
+                  // My photo: first tap selects the saved one, tapping again changes it.
+                  onTap: () => w == Wallpaper.custom && (s.customWallpaper == null || s.wallpaper == w) ? _pick(context) : s.setWallpaper(w),
                   child: Column(children: [
                     Expanded(
                       child: AnimatedContainer(
@@ -39,7 +61,11 @@ class WallpaperScreen extends StatelessWidget {
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(12),
                           child: Stack(fit: StackFit.expand, children: [
-                            if (w.asset != null)
+                            if (w == Wallpaper.custom && s.customWallpaper != null)
+                              Image.file(File(s.customWallpaper!), fit: BoxFit.cover)
+                            else if (w == Wallpaper.custom)
+                              Container(color: bc.raised, child: Icon(Icons.add_photo_alternate_outlined, color: brandColor, size: 34))
+                            else if (w.asset != null)
                               Image.asset(w.asset!, fit: BoxFit.cover)
                             else
                               Container(
