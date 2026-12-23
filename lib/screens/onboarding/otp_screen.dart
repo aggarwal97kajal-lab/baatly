@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import 'pin_login_screen.dart';
 import 'package:flutter/services.dart';
+import 'package:smart_auth/smart_auth.dart';
 
 import '../../config.dart';
 import '../../data/api.dart';
@@ -26,7 +28,12 @@ class OtpScreen extends StatefulWidget {
   State<OtpScreen> createState() => _OtpScreenState();
 }
 
-class _OtpScreenState extends State<OtpScreen> {
+enum _Stage { enter, checking, wrong, verified }
+
+class _OtpScreenState extends State<OtpScreen> with SingleTickerProviderStateMixin {
+  _Stage _stage = _Stage.enter;
+  int _fails = 0;
+  late final _spin = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
   final _ctrl = TextEditingController();
   final _focus = FocusNode();
   int _left = 30;
@@ -42,7 +49,25 @@ class _OtpScreenState extends State<OtpScreen> {
     super.initState();
     _req = widget.request;
     _startTimer();
+    _listenSms();
   }
+
+  /// Android shows "Allow BAATLY to read this message?" when the SMS arrives;
+  /// on Allow the code is filled in and checked. No SMS permission is needed.
+  Future<void> _listenSms() async {
+    if (!kHasBackend) return;
+    try {
+      final res = await SmartAuth.instance.getSmsWithUserConsentApi();
+      final code = res.data?.code;
+      if (!mounted || _verifying || code == null || code.length != 6) return;
+      setState(() => _ctrl.text = code);
+      await _verify();
+    } catch (_) {
+      // Not available on this phone: type the code by hand.
+    }
+  }
+
+  void _stopSms() => SmartAuth.instance.removeUserConsentApiListener().ignore();
 
   void _startTimer() {
     _timer?.cancel();
@@ -57,6 +82,8 @@ class _OtpScreenState extends State<OtpScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    if (kHasBackend) _stopSms();
+    _spin.dispose();
     _ctrl.dispose();
     _focus.dispose();
     super.dispose();
@@ -66,6 +93,7 @@ class _OtpScreenState extends State<OtpScreen> {
     if (!kHasBackend) return _startTimer();
     try {
       final r = await Api.instance.sendOtp(widget.countryCode, widget.number);
+      _listenSms();
       setState(() {
         _req = r;
         _error = null;
@@ -79,15 +107,19 @@ class _OtpScreenState extends State<OtpScreen> {
 
   Future<void> _verify() async {
     if (_ctrl.text.length != 6 || _verifying) return;
+    _focus.unfocus();
     setState(() {
       _verifying = true;
       _error = null;
+      _stage = _Stage.checking;
     });
+    _spin.repeat();
     final s = AppState.instance;
     try {
       if (!kHasBackend) {
         await Future<void>.delayed(const Duration(milliseconds: 600));
         s.phone = widget.phone;
+        await _celebrate();
         _go(const ProfileSetupScreen());
         return;
       }
@@ -98,22 +130,49 @@ class _OtpScreenState extends State<OtpScreen> {
         if (!mounted) return;
         final res = await Navigator.of(context).push<AuthResult>(MaterialPageRoute(builder: (_) => PinLoginScreen(ticket: p.ticket, resetAt: p.resetAt)));
         if (res == null) {
-          setState(() => _ctrl.clear());
+          setState(() {
+            _ctrl.clear();
+            _stage = _Stage.enter;
+          });
           return;
         }
         _afterLogin(res);
         return;
       }
-      _afterLogin(r);
+      await _celebrate();
+      if (mounted) _afterLogin(r);
     } on ApiException catch (e) {
       HapticFeedback.mediumImpact();
+      if (!mounted) return;
       setState(() {
         _error = e.message;
-        _ctrl.clear();
+        _stage = _Stage.wrong;
+        _fails++;
       });
+      // Show the red digits for a moment, then start over.
+      await Future<void>.delayed(const Duration(milliseconds: 1400));
+      if (!mounted) return;
+      setState(_ctrl.clear);
     } finally {
-      if (mounted) setState(() => _verifying = false);
+      if (mounted) {
+        _spin.stop();
+        setState(() {
+          _verifying = false;
+          if (_stage == _Stage.checking) _stage = _Stage.enter;
+        });
+        // After the field is editable again, so the keyboard comes back.
+        if (_stage == _Stage.wrong) WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _focus.requestFocus();
+        });
+      }
     }
+  }
+
+  Future<void> _celebrate() async {
+    if (!mounted) return;
+    HapticFeedback.lightImpact();
+    setState(() => _stage = _Stage.verified);
+    await Future<void>.delayed(const Duration(milliseconds: 1300));
   }
 
   void _afterLogin(AuthResult r) {
@@ -141,125 +200,150 @@ class _OtpScreenState extends State<OtpScreen> {
   Widget build(BuildContext context) {
     final bc = context.bc;
     final code = _ctrl.text;
+    final wrong = _stage == _Stage.wrong;
+    final done = _stage == _Stage.verified;
+    final title = switch (_stage) {
+      _Stage.enter => 'Check your messages',
+      _Stage.checking => 'Checking your code',
+      _Stage.wrong => "Let's try again",
+      _Stage.verified => "You're verified",
+    };
+    final sub = wrong ? (_error ?? "That code isn't right.") : (done ? 'Your number is confirmed.' : 'Enter the code sent to\n${widget.phone}');
     return Scaffold(
       backgroundColor: bc.bg,
       appBar: AppBar(backgroundColor: bc.bg),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          children: [
-            const SizedBox(height: 8),
-            Text('Enter code', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: bc.text)),
-            const SizedBox(height: 8),
-            Text('We sent a 6-digit code to ${widget.phone}.', style: TextStyle(fontSize: 13.5, color: bc.muted)),
-            GestureDetector(
-              onTap: () => Navigator.pop(context),
-              child: Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text('Change number', style: TextStyle(fontSize: 13.5, color: context.primary, fontWeight: FontWeight.w700)),
+        child: ListView(padding: const EdgeInsets.symmetric(horizontal: 24), children: [
+          Center(
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 650),
+              curve: Curves.easeOutBack,
+              builder: (_, v, child) => Transform.translate(offset: Offset(0, -60 * (1 - v)), child: Transform.scale(scale: 0.4 + 0.6 * v, child: child)),
+              child: Container(
+                width: 86,
+                height: 62,
+                decoration: BoxDecoration(gradient: bc.brand, borderRadius: BorderRadius.circular(14)),
+                child: const Icon(Icons.mail_rounded, color: Colors.white, size: 40),
               ),
             ),
-            const SizedBox(height: 26),
-            GestureDetector(
-              onTap: () => _focus.requestFocus(),
-              child: Stack(children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: List.generate(6, (i) {
-                    final filled = i < code.length;
-                    final active = i == code.length;
-                    final err = _error != null;
-                    return AnimatedContainer(
-                      duration: Mitti.fast,
-                      width: 48,
-                      height: 58,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: bc.surface,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: err ? Mitti.error : (active ? context.primary : (filled ? bc.text.withOpacity(0.25) : bc.line)),
-                          width: active || err ? 2 : 1.5,
-                        ),
-                      ),
-                      child: Text(filled ? code[i] : '', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: bc.text)),
-                    );
-                  }),
-                ),
-                Opacity(
-                  opacity: 0,
-                  child: TextField(
-                    controller: _ctrl,
-                    focusNode: _focus,
-                    autofocus: true,
-                    keyboardType: TextInputType.number,
-                    autofillHints: const [AutofillHints.oneTimeCode],
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-                    onChanged: (v) {
-                      setState(() => _error = null);
-                      if (v.length == 6) _verify();
-                    },
-                  ),
-                ),
-              ]),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Row(children: [
-                  const Icon(Icons.error_outline_rounded, size: 18, color: Mitti.error),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text(_error!, style: const TextStyle(fontSize: 13, color: Mitti.error, fontWeight: FontWeight.w500))),
-                ]),
-              ),
-            const SizedBox(height: 22),
-            Row(children: [
-              Icon(Icons.timer_outlined, size: 18, color: context.primary),
-              const SizedBox(width: 8),
-              if (_left > 0)
-                Text.rich(TextSpan(text: 'Resend code in ', children: [
-                  TextSpan(text: '0:${_left.toString().padLeft(2, '0')}', style: TextStyle(color: bc.text, fontWeight: FontWeight.w700)),
-                  const TextSpan(text: ''),
-                ]), style: TextStyle(fontSize: 13, color: bc.muted))
-              else
-                GestureDetector(
-                  onTap: _resend,
-                  child: Text('Resend code', style: TextStyle(fontSize: 13, color: context.primary, fontWeight: FontWeight.w700)),
-                ),
-            ]),
-            if (_demo) ...[
-              const SizedBox(height: 18),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: bc.raised, borderRadius: BorderRadius.circular(14)),
-                child: Row(children: [
-                  Icon(Icons.science_outlined, size: 18, color: bc.muted),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      kHasBackend
-                          ? 'Test mode: SMS is not connected yet. Enter 123456.'
-                          : 'Demo build: no SMS is sent. Enter any 6 digits.',
-                      style: TextStyle(fontSize: 12, color: bc.muted),
+          ),
+          const SizedBox(height: 22),
+          AnimatedSwitcher(
+            duration: Mitti.medium,
+            child: Text(title, key: ValueKey(title), textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w600, color: bc.text)),
+          ),
+          const SizedBox(height: 8),
+          Text(sub, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: wrong ? Mitti.error : bc.muted)),
+          const SizedBox(height: 28),
+          if (!done)
+            TweenAnimationBuilder<double>(
+              // A new key on every wrong code restarts the shake.
+              key: ValueKey(_fails),
+              tween: Tween(begin: _fails == 0 ? 1 : 0, end: 1),
+              duration: const Duration(milliseconds: 450),
+              builder: (_, v, child) => Transform.translate(offset: Offset(math.sin(v * math.pi * 6) * 10 * (1 - v), 0), child: child),
+              child: GestureDetector(
+                onTap: _focus.requestFocus,
+                child: Stack(children: [
+                  Opacity(
+                    opacity: 0,
+                    child: TextField(
+                      controller: _ctrl,
+                      focusNode: _focus,
+                      autofocus: true,
+                      readOnly: _verifying,
+                      keyboardType: TextInputType.number,
+                      autofillHints: const [AutofillHints.oneTimeCode],
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
+                      onChanged: (v) {
+                        setState(() {
+                          _error = null;
+                          _stage = _Stage.enter;
+                        });
+                        if (v.length == 6) _verify();
+                      },
                     ),
                   ),
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    for (var i = 0; i < 6; i++)
+                      TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: 1),
+                        duration: Duration(milliseconds: 350 + i * 90),
+                        curve: Curves.easeOutCubic,
+                        builder: (_, v, child) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 24 * (1 - v)), child: child)),
+                        child: AnimatedContainer(
+                          duration: Mitti.fast,
+                          width: 46,
+                          height: 56,
+                          alignment: Alignment.center,
+                          clipBehavior: Clip.hardEdge,
+                          decoration: BoxDecoration(
+                            color: bc.surface,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: wrong ? Mitti.error : (i == code.length ? context.primary : bc.line), width: wrong || i == code.length ? 2 : 1.5),
+                          ),
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 220),
+                            transitionBuilder: (child, a) => SlideTransition(position: Tween(begin: const Offset(0, -1), end: Offset.zero).animate(a), child: FadeTransition(opacity: a, child: child)),
+                            child: Text(i < code.length ? code[i] : '', key: ValueKey(i < code.length ? code[i] : ''), style: TextStyle(fontSize: 23, fontWeight: FontWeight.w600, color: bc.text)),
+                          ),
+                        ),
+                      ),
+                  ]),
                 ]),
               ),
-            ],
-            const SizedBox(height: 30),
-            AnimatedOpacity(
-              opacity: code.length == 6 ? 1 : 0.45,
-              duration: Mitti.fast,
-              child: FilledButton(
-                onPressed: code.length == 6 ? _verify : null,
-                child: _verifying
-                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                    : const Text('Verify'),
-              ),
             ),
-          ],
-        ),
+          const SizedBox(height: 30),
+          if (_stage == _Stage.checking)
+            Center(child: RotationTransition(turns: _spin, child: CustomPaint(size: const Size(80, 80), painter: _Petals(context.primary))))
+          else if (done)
+            Center(
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 600),
+                curve: Curves.elasticOut,
+                builder: (_, v, child) => Transform.scale(scale: v, child: child),
+                child: Stack(alignment: Alignment.center, children: [
+                  CustomPaint(size: const Size(96, 96), painter: _Petals(context.primary, merged: true)),
+                  const Icon(Icons.check_rounded, color: Colors.white, size: 46),
+                ]),
+              ),
+            )
+          else
+            Center(
+              child: _left > 0
+                  ? Text('Resend code in ${_left}s', style: TextStyle(fontSize: 13, color: bc.muted))
+                  : TextButton(onPressed: _resend, child: const Text('Resend code')),
+            ),
+          if (_demo && !done)
+            Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: Text(kHasBackend ? 'Test mode: SMS is not connected yet. Enter 123456.' : 'Demo build: enter any 6 digits.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: bc.muted)),
+            ),
+        ]),
       ),
     );
   }
+}
+
+/// Six petals: spread out while checking, merged into a flower when verified.
+class _Petals extends CustomPainter {
+  final Color color;
+  final bool merged;
+  _Petals(this.color, {this.merged = false});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = size.width / 2;
+    canvas.translate(r, r);
+    for (var i = 0; i < 6; i++) {
+      final petal = merged ? Rect.fromCircle(center: Offset(0, -r * 0.45), radius: r * 0.5) : Rect.fromCenter(center: Offset(0, -r * 0.66), width: r * 0.38, height: r * 0.6);
+      canvas.drawOval(petal, Paint()..color = merged ? color : color.withOpacity(0.45 + i * 0.11));
+      canvas.rotate(math.pi / 3);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _Petals old) => old.color != color || old.merged != merged;
 }
