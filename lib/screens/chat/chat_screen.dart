@@ -1006,7 +1006,7 @@ class _ChatScreenState extends State<ChatScreen> {
               SizedBox(
                 height: 120,
                 child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
-                  for (final w in Wallpaper.values)
+                  for (final w in Wallpaper.values.where((w) => w != Wallpaper.custom || AppState.instance.customWallpaper != null))
                     GestureDetector(
                       onTap: () => apply(() => chat.themeWallpaper = w.index),
                       child: Container(
@@ -1020,6 +1020,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         ),
                         child: Stack(fit: StackFit.expand, children: [
                           if (w.asset != null) Image.asset(w.asset!, fit: BoxFit.cover),
+                          if (w == Wallpaper.custom) Image.file(File(AppState.instance.customWallpaper!), fit: BoxFit.cover),
                           Align(
                             alignment: Alignment.bottomCenter,
                             child: Container(
