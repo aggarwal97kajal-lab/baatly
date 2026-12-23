@@ -160,7 +160,7 @@ class ChatInfoScreen extends StatelessWidget {
                 leading: Icon(Icons.wallpaper_rounded, color: context.primary),
                 title: const Text('Wallpaper'),
                 trailing: Text(s.wallpaper.label, style: TextStyle(color: bc.muted)),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WallpaperScreen())),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => WallpaperScreen(chat: chat))),
               ),
               ListTile(
                 leading: Icon(Icons.timer_outlined, color: context.primary),

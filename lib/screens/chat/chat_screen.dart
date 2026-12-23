@@ -1,3 +1,4 @@
+import '../settings/wallpaper_screen.dart';
 import '../../widgets/photo_viewer.dart';
 import 'shared_cards.dart';
 import '../settings/quick_replies.dart';
@@ -1006,7 +1007,7 @@ class _ChatScreenState extends State<ChatScreen> {
               SizedBox(
                 height: 120,
                 child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
-                  for (final w in Wallpaper.values.where((w) => w != Wallpaper.custom || AppState.instance.customWallpaper != null))
+                  for (final w in Wallpaper.values.where((w) => w != Wallpaper.custom))
                     GestureDetector(
                       onTap: () => apply(() => chat.themeWallpaper = w.index),
                       child: Container(
@@ -1020,7 +1021,6 @@ class _ChatScreenState extends State<ChatScreen> {
                         ),
                         child: Stack(fit: StackFit.expand, children: [
                           if (w.asset != null) Image.asset(w.asset!, fit: BoxFit.cover),
-                          if (w == Wallpaper.custom) Image.file(File(AppState.instance.customWallpaper!), fit: BoxFit.cover),
                           Align(
                             alignment: Alignment.bottomCenter,
                             child: Container(
@@ -1035,6 +1035,14 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
                 ]),
               ),
+              ListTile(
+                leading: const Icon(Icons.add_photo_alternate_outlined),
+                title: const Text('My photo for this chat'),
+                onTap: () {
+                  Navigator.pop(sh);
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => WallpaperScreen(chat: chat)));
+                },
+              ),
               const SizedBox(height: 6),
               ListTile(
                 leading: const Icon(Icons.restart_alt_rounded),
@@ -1044,6 +1052,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   apply(() {
                     chat.themePalette = null;
                     chat.themeWallpaper = null;
+                    chat.themePhoto = null;
                   });
                   Navigator.pop(sh);
                 },
@@ -1158,6 +1167,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ],
       ),
       body: ChatBackground(
+        photoPath: chat.themePhoto,
         wallpaper: chat.themeWallpaper == null ? null : Wallpaper.values[chat.themeWallpaper!.clamp(0, Wallpaper.values.length - 1)],
         child: Column(children: [
           if (chat.pinnedId != null)
@@ -1180,28 +1190,6 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               );
             }),
-          ListenableBuilder(
-            listenable: AppState.instance,
-            builder: (context, _) {
-              final n = Messenger.instance.scheduledIn(chat).length;
-              if (n == 0) return const SizedBox.shrink();
-              return Material(
-                color: bc.raised,
-                child: InkWell(
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ScheduledScreen(chat: chat))),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-                    child: Row(children: [
-                      Icon(Icons.schedule_rounded, size: 18, color: context.primary),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text('$n scheduled message${n == 1 ? '' : 's'}', style: TextStyle(color: context.primary, fontSize: 13.5))),
-                      Text('View', style: TextStyle(color: context.primary, fontWeight: FontWeight.w600, fontSize: 13.5)),
-                    ]),
-                  ),
-                ),
-              );
-            },
-          ),
           Expanded(
             child: ListenableBuilder(
               listenable: AppState.instance,
@@ -1377,6 +1365,21 @@ class _ChatScreenState extends State<ChatScreen> {
                 ]),
               );
             }),
+          ListenableBuilder(
+            listenable: AppState.instance,
+            builder: (context, _) {
+              final n = Messenger.instance.scheduledIn(chat).length;
+              if (n == 0) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: ActionChip(
+                  avatar: const Icon(Icons.schedule_rounded, size: 17),
+                  label: Text.rich(TextSpan(text: n == 1 ? 'You scheduled a message.  ' : 'You scheduled $n messages.  ', children: [TextSpan(text: 'View', style: TextStyle(color: context.primary, fontWeight: FontWeight.w700))])),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ScheduledScreen(chat: chat))),
+                ),
+              );
+            },
+          ),
           _Composer(
             onAttach: _attach,
             mic: _MicState(

@@ -1,3 +1,5 @@
+import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
+import 'package:http/http.dart' as http;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -16,13 +18,56 @@ const _ua = 'app.baatly.baatly';
 
 TileLayer _tileLayer() => TileLayer(urlTemplate: _tiles, userAgentPackageName: _ua, maxZoom: 19);
 
+/// Set at build time from the OLA_MAPS_API_KEY secret. Empty: OpenStreetMap.
+const _olaKey = String.fromEnvironment('OLA_MAPS_API_KEY');
+
+/// Ola wants the key on every request; its style's tile links don't carry it.
+class _OlaClient extends http.BaseClient {
+  final _inner = http.Client();
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    final url = request.url;
+    if (!url.host.endsWith('olamaps.io')) return _inner.send(request);
+    final keyed = url.replace(queryParameters: {...url.queryParameters, 'api_key': _olaKey});
+    return _inner.send(http.Request(request.method, keyed)..headers.addAll(request.headers));
+  }
+}
+
+Future<vt.Style>? _olaLoad;
+Future<vt.Style> _loadOla() => _olaLoad ??= vt.StyleReader(uri: 'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json', httpClient: _OlaClient()).read().catchError((Object e) {
+      _olaLoad = null;
+      throw e;
+    });
+
+class _BaseMap extends StatefulWidget {
+  const _BaseMap();
+  @override
+  State<_BaseMap> createState() => _BaseMapState();
+}
+
+class _BaseMapState extends State<_BaseMap> {
+  late final Future<vt.Style>? _style = _olaKey.isEmpty ? null : _loadOla();
+  @override
+  Widget build(BuildContext context) {
+    if (_style == null) return _tileLayer();
+    return FutureBuilder<vt.Style>(
+      future: _style,
+      builder: (context, snap) {
+        final style = snap.data;
+        if (style == null) return snap.hasError ? _tileLayer() : const SizedBox.shrink();
+        return vt.VectorTileLayer(theme: style.theme, tileProviders: style.providers, rasterSources: style.rasterSources, sprites: style.sprites);
+      },
+    );
+  }
+}
+
 Widget _attribution() => Positioned(
       right: 4,
       bottom: 2,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
         color: Colors.white70,
-        child: const Text('© OpenStreetMap', style: TextStyle(fontSize: 9, color: Colors.black87)),
+        child: const Text(_olaKey == '' ? '© OpenStreetMap' : '© Ola Maps · © OpenStreetMap', style: TextStyle(fontSize: 9, color: Colors.black87)),
       ),
     );
 
@@ -124,7 +169,7 @@ class _SendLocationScreenState extends State<SendLocationScreen> {
                 },
               ),
               children: [
-                _tileLayer(),
+                const _BaseMap(),
                 if (me != null)
                   MarkerLayer(markers: [
                     Marker(
@@ -202,7 +247,7 @@ class LocationContent extends StatelessWidget {
                   FlutterMap(
                     key: ValueKey('${p.latitude},${p.longitude}'),
                     options: MapOptions(initialCenter: p, initialZoom: 15, interactionOptions: const InteractionOptions(flags: InteractiveFlag.none)),
-                    children: [_tileLayer(), MarkerLayer(markers: [_pin(p, live: active)])],
+                    children: [const _BaseMap(), MarkerLayer(markers: [_pin(p, live: active)])],
                   ),
                   _attribution(),
                 ]),
@@ -250,7 +295,7 @@ class LocationViewScreen extends StatelessWidget {
             FlutterMap(
               key: ValueKey('${p.latitude},${p.longitude}'),
               options: MapOptions(initialCenter: p, initialZoom: 16),
-              children: [_tileLayer(), MarkerLayer(markers: [_pin(p, live: md['live'] == true)])],
+              children: [const _BaseMap(), MarkerLayer(markers: [_pin(p, live: md['live'] == true)])],
             ),
             _attribution(),
             Positioned(

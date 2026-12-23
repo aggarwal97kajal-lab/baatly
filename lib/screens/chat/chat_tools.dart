@@ -22,15 +22,19 @@ class ChatSearchScreen extends StatefulWidget {
 
 class _ChatSearchScreenState extends State<ChatSearchScreen> {
   String _q = '';
+  DateTime? _day;
+
   @override
   Widget build(BuildContext context) {
     final bc = context.bc;
+    final chat = widget.chat;
     final q = _q.toLowerCase();
-    final hits = q.isEmpty
-        ? <Message>[]
-        : widget.chat.messages.reversed
-            .where((m) => !m.deleted && (m.text.toLowerCase().contains(q) || ((m.media?['name'] as String?) ?? '').toLowerCase().contains(q)))
-            .toList();
+    // Newest first, for the reversed list.
+    final list = chat.messages.reversed.where((m) {
+      if (m.deleted) return false;
+      if (_day != null && !DateUtils.isSameDay(m.time, _day)) return false;
+      return q.isEmpty || m.text.toLowerCase().contains(q) || ((m.media?['name'] as String?) ?? '').toLowerCase().contains(q);
+    }).toList();
     return Scaffold(
       appBar: AppBar(
         title: TextField(
@@ -38,36 +42,57 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
           onChanged: (v) => setState(() => _q = v.trim()),
           decoration: const InputDecoration(hintText: 'Search…', border: InputBorder.none),
         ),
+        actions: [
+          IconButton(
+            tooltip: _day == null ? 'Go to date' : 'Clear date',
+            icon: Icon(_day == null ? Icons.event_rounded : Icons.event_busy_rounded),
+            onPressed: () async {
+              if (_day != null) return setState(() => _day = null);
+              final d = await showDatePicker(context: context, initialDate: DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime.now());
+              if (d != null && mounted) setState(() => _day = d);
+            },
+          ),
+        ],
       ),
-      body: q.isEmpty
-          ? Center(child: Text('Search messages in ${widget.chat.name}', style: TextStyle(color: bc.muted)))
-          : hits.isEmpty
-              ? Center(child: Text('No messages found', style: TextStyle(color: bc.muted)))
-              : ListView.separated(
-                  itemCount: hits.length,
-                  separatorBuilder: (_, __) => Divider(height: 1, color: bc.line),
-                  itemBuilder: (_, i) {
-                    final m = hits[i];
-                    final who = m.fromMe ? 'You' : (m.from != null ? Messenger.instance.nameFor(m.from!) : widget.chat.name);
-                    final text = m.text.isNotEmpty ? m.text : ((m.media?['name'] as String?) ?? '');
-                    final idx = text.toLowerCase().indexOf(q);
-                    return ListTile(
-                      title: Text(who, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
-                      subtitle: idx < 0
-                          ? Text(text, maxLines: 2, overflow: TextOverflow.ellipsis)
-                          : Text.rich(
-                              TextSpan(children: [
-                                TextSpan(text: text.substring(0, idx)),
-                                TextSpan(text: text.substring(idx, idx + q.length), style: TextStyle(backgroundColor: context.primary.withOpacity(0.25), fontWeight: FontWeight.w700)),
-                                TextSpan(text: text.substring(idx + q.length)),
-                              ]),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                      trailing: Text(chatTime(m.time), style: TextStyle(fontSize: 11.5, color: bc.muted)),
-                    );
-                  },
-                ),
+      body: ChatBackground(
+        photoPath: chat.themePhoto,
+        wallpaper: chat.themeWallpaper == null ? null : Wallpaper.values[chat.themeWallpaper!.clamp(0, Wallpaper.values.length - 1)],
+        child: list.isEmpty
+            ? Center(child: Text('No messages found', style: TextStyle(color: bc.muted)))
+            : ListView.builder(
+                reverse: true,
+                padding: const EdgeInsets.all(12),
+                itemCount: list.length,
+                itemBuilder: (_, i) {
+                  final m = list[i];
+                  final text = m.text.isNotEmpty ? m.text : ((m.media?['name'] as String?) ?? 'Media');
+                  final at = q.isEmpty ? -1 : text.toLowerCase().indexOf(q);
+                  final fg = m.fromMe ? Colors.white : bc.text;
+                  return Align(
+                    alignment: m.fromMe ? Alignment.centerRight : Alignment.centerLeft,
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 290),
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      padding: const EdgeInsets.fromLTRB(14, 9, 14, 7),
+                      decoration: BoxDecoration(color: m.fromMe ? context.primary : bc.surface, borderRadius: BorderRadius.circular(18)),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                        Text.rich(
+                          TextSpan(children: [
+                            if (at < 0) TextSpan(text: text) else ...[
+                              TextSpan(text: text.substring(0, at)),
+                              TextSpan(text: text.substring(at, at + q.length), style: const TextStyle(backgroundColor: Color(0xFFD69E2E), color: Colors.black)),
+                              TextSpan(text: text.substring(at + q.length)),
+                            ],
+                          ]),
+                          style: TextStyle(color: fg, fontSize: 15),
+                        ),
+                        Text('${m.time.day}/${m.time.month} · ${chatTime(m.time)}', style: TextStyle(fontSize: 10.5, color: fg.withOpacity(0.7))),
+                      ]),
+                    ),
+                  );
+                },
+              ),
+      ),
     );
   }
 }

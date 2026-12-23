@@ -142,36 +142,32 @@ class ScheduledScreen extends StatelessWidget {
             const Text('Scheduled messages'),
             Text(chat.name, style: TextStyle(fontSize: 12.5, color: bc.muted, fontWeight: FontWeight.w400)),
           ])),
-          body: list.isEmpty
-              ? Center(child: Text('No scheduled messages', style: TextStyle(color: bc.muted)))
-              : ListView(padding: const EdgeInsets.all(14), children: [
-                  for (final m in list)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(color: bc.surface, borderRadius: BorderRadius.circular(16)),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(_dayTime(m.time), style: TextStyle(color: context.primary, fontSize: 13, fontWeight: FontWeight.w600)),
-                        const SizedBox(height: 4),
-                        Text(m.text, style: TextStyle(color: bc.text, fontSize: 15)),
-                        const SizedBox(height: 6),
-                        Row(children: [
-                          TextButton(onPressed: () => Messenger.instance.sendScheduledNow(chat, m), child: const Text('Send now')),
-                          TextButton(
-                            onPressed: () async {
-                              final at = await pickWhen(context, title: 'Change time', quick: _scheduleQuick());
-                              if (at != null) await Messenger.instance.reschedule(chat, m, at);
-                            },
-                            child: const Text('Change time'),
+          body: ChatBackground(
+            photoPath: chat.themePhoto,
+            wallpaper: chat.themeWallpaper == null ? null : Wallpaper.values[chat.themeWallpaper!.clamp(0, Wallpaper.values.length - 1)],
+            child: list.isEmpty
+                ? Center(child: Text('No scheduled messages', style: TextStyle(color: bc.muted)))
+                : ListView(padding: const EdgeInsets.all(14), children: [
+                    for (final m in list) ...[
+                      Center(child: Chip(label: Text('Scheduled for ${_dayTime(m.time)}', style: TextStyle(fontSize: 12.5, color: bc.muted)))),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: GestureDetector(
+                          onTap: () => scheduledOptions(context, chat, m),
+                          onLongPress: () => scheduledOptions(context, chat, m),
+                          child: Container(
+                            constraints: const BoxConstraints(maxWidth: 290),
+                            margin: const EdgeInsets.only(bottom: 14, top: 4),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            decoration: BoxDecoration(color: context.primary, borderRadius: BorderRadius.circular(18)),
+                            child: Text(m.text.isEmpty ? 'Attachment' : m.text, style: const TextStyle(color: Colors.white, fontSize: 15)),
                           ),
-                          TextButton(
-                            onPressed: () => Messenger.instance.cancelScheduled(chat, m),
-                            child: const Text('Delete', style: TextStyle(color: Color(0xFFE5484D))),
-                          ),
-                        ]),
-                      ]),
-                    ),
-                ]),
+                        ),
+                      ),
+                    ],
+                    Center(child: Text('Tap a message to send now, change time or delete', style: TextStyle(fontSize: 12, color: bc.muted))),
+                  ]),
+          ),
         );
       },
     );
