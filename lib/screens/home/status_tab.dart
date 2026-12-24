@@ -145,7 +145,7 @@ class StatusTab extends StatelessWidget {
                 for (final st in seen)
                   ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-                    leading: _Ring(segments: st.slides.length, active: false, child: Avatar(initials: st.initials, colorIndex: st.colorIndex, size: 44, photo: ownerPhoto(st))),
+                    leading: _Ring(seen: [for (final x in st.slides) x.seen], segments: st.slides.length, active: false, child: Avatar(initials: st.initials, colorIndex: st.colorIndex, size: 44, photo: ownerPhoto(st))),
                     title: Text(st.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                     subtitle: Text(st.when),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StatusViewer(item: st))),
@@ -275,8 +275,7 @@ class _StoryCard extends StatelessWidget {
               : null,
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _Ring(
-            segments: item.slides.length,
+          _Ring(seen: [for (final x in item.slides) x.seen], segments: item.slides.length,
             active: true,
             color: Colors.white,
             child: Avatar(initials: item.initials, colorIndex: item.colorIndex, size: 30, photo: ownerPhoto(item)),
@@ -296,12 +295,14 @@ class _Ring extends StatelessWidget {
   final bool active;
   final Widget child;
   final Color? color;
-  const _Ring({required this.segments, required this.active, required this.child, this.color});
+  /// Per slide: already seen (drawn grey).
+  final List<bool>? seen;
+  const _Ring({this.seen, required this.segments, required this.active, required this.child, this.color});
   @override
   Widget build(BuildContext context) {
     final c = color ?? (active ? context.primary : const Color(0xFFCDBBA8));
     return CustomPaint(
-      painter: _RingPainter(segments, c),
+      painter: _RingPainter(segments, c, seen),
       child: Padding(padding: const EdgeInsets.all(4), child: child),
     );
   }
@@ -310,7 +311,8 @@ class _Ring extends StatelessWidget {
 class _RingPainter extends CustomPainter {
   final int n;
   final Color color;
-  _RingPainter(this.n, this.color);
+  final List<bool>? seen;
+  _RingPainter(this.n, this.color, this.seen);
   @override
   void paint(Canvas canvas, Size size) {
     final p = Paint()
@@ -322,12 +324,13 @@ class _RingPainter extends CustomPainter {
     final gap = n > 1 ? 0.18 : 0.0;
     final sweep = 2 * math.pi / n;
     for (var i = 0; i < n; i++) {
+      p.color = seen != null && i < seen!.length && seen![i] ? const Color(0xFF6E625B) : color;
       canvas.drawArc(rect, -math.pi / 2 + i * sweep + gap / 2, sweep - gap, false, p);
     }
   }
 
   @override
-  bool shouldRepaint(covariant _RingPainter old) => old.n != n || old.color != color;
+  bool shouldRepaint(covariant _RingPainter old) => true;
 }
 
 /// Full-screen status viewer with progress bars, tap to skip, hold to pause.
@@ -353,6 +356,10 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
     _c.addStatusListener((s) {
       if (s == AnimationStatus.completed) _next();
     });
+    if (!widget.mine) {
+      final first = widget.item.slides.indexWhere((x) => !x.seen);
+      if (first > 0) _i = first;
+    }
     _restart();
     _markSeen();
   }
@@ -816,6 +823,15 @@ Future<void> pickPhotoStatus(BuildContext context) async {
   if (source == null) return;
   XFile? file;
   try {
+    if (source == ImageSource.gallery) {
+      // Several photos: each becomes its own status, captioned one by one.
+      final many = await ImagePicker().pickMultiImage(maxWidth: 1600, imageQuality: 82, limit: 10);
+      for (final f in many) {
+        if (!context.mounted) return;
+        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => PhotoStatusScreen(path: f.path)));
+      }
+      return;
+    }
     file = await ImagePicker().pickImage(source: source, maxWidth: 1600, imageQuality: 82);
   } catch (_) {
     if (context.mounted) showComingSoon(context, 'Camera permission needed');
@@ -1124,4 +1140,33 @@ class MentionChips extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Opens the status a chat reply was about.
+Future<void> openRepliedStatus(BuildContext context, String id) async {
+  StatusViewer? find() {
+    final s = AppState.instance;
+    for (final x in s.myStatuses) {
+      if (x.remoteId == id) return StatusViewer(item: StatusItem('My status', 'M', 2, '', [x], seen: true), mine: true);
+    }
+    for (final i in s.statuses) {
+      for (final x in i.slides) {
+        if (x.remoteId == id) return StatusViewer(item: StatusItem(i.name, i.initials, i.colorIndex, i.when, [x], seen: x.seen, ownerId: i.ownerId));
+      }
+    }
+    return null;
+  }
+
+  var page = find();
+  if (page == null) {
+    await StatusService.instance.refresh();
+    page = find();
+  }
+  if (!context.mounted) return;
+  if (page == null) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Status no longer available')));
+    return;
+  }
+  final found = page;
+  Navigator.of(context).push(MaterialPageRoute(builder: (_) => found));
 }

@@ -34,6 +34,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _tab = 0;
   final _pages = PageController();
+  int _page = 0;
 
   void _go(int i) {
     setState(() => _tab = i);
@@ -120,7 +121,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       id = rest;
     }
     if (id.isEmpty || id == 'test') return;
+    // Leave Updates (or any other tab) at once; the chat opens on top of Chats.
+    if (mounted && _tab != 0) _go(0);
     Chat? chat = id.startsWith('u:') ? await Messenger.instance.chatForUser(id.substring(2)) : Messenger.instance.chatById(id);
+    try {
+      chat ??= await Messenger.instance.chatForUser(id);
+    } catch (_) {}
     // Their first message may still be coming in: wait a moment, then make the chat.
     for (var t = 0; chat == null && t < 8; t++) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -204,7 +210,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         controller: _pages,
         onPageChanged: (i) {
           setState(() => _tab = i);
-          if (i == 1) StatusService.instance.refresh();
+          // Opening or leaving Updates clears its dot.
+          if (i == 1 || _page == 1) StatusService.instance.noticeAll();
+          _page = i;
+          if (i == 1) StatusService.instance.refresh().then((_) => StatusService.instance.noticeAll());
         },
         children: pages,
       ),
@@ -228,6 +237,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 final it = _items[i];
                 final icon = Stack(clipBehavior: Clip.none, children: [
                   Icon(on ? it.$2 : it.$1, color: on ? Colors.white : bc.muted, size: on ? 20 : 23),
+                  if (i == 1 && !on)
+                    ListenableBuilder(
+                      listenable: AppState.instance,
+                      builder: (context, _) => StatusService.instance.hasNew
+                          ? const Positioned(top: -3, right: -5, child: CircleAvatar(radius: 5, backgroundColor: Color(0xFF40D07C)))
+                          : const SizedBox.shrink(),
+                    ),
                   if (i == 0 && !on)
                     ListenableBuilder(
                       listenable: AppState.instance,
