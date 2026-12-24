@@ -254,7 +254,7 @@ class StatusService {
   Set<String> _noticed = {};
 
   /// The dot on Updates: an unseen status that arrived since the tab was last open.
-  bool get hasNew => _s.statuses.any((i) => i.slides.any((x) => !x.seen && !_noticed.contains(x.remoteId)));
+  bool get hasNew => _s.statuses.any((i) => !_s.hiddenStatus.contains(i.ownerId) && i.slides.any((x) => !x.seen && !_noticed.contains(x.remoteId)));
 
   Future<void> noticeAll() async {
     _noticed = {for (final i in _s.statuses) for (final x in i.slides) if (x.remoteId != null) x.remoteId!};
