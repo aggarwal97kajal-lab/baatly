@@ -1,3 +1,4 @@
+import '../home/status_tab.dart';
 import '../settings/wallpaper_screen.dart';
 import '../../widgets/photo_viewer.dart';
 import 'shared_cards.dart';
@@ -1662,7 +1663,11 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
             ),
             child: Text(lines.first.substring(2), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: fg.withOpacity(0.85))),
           ),
-        if (m.media?['sr'] is Map) _StatusQuote(sr: (m.media!['sr'] as Map).cast<String, dynamic>(), me: me, fg: fg),
+        if (m.media?['sr'] is Map)
+          GestureDetector(
+            onTap: () => openRepliedStatus(context, '${(m.media!['sr'] as Map)['id']}'),
+            child: _StatusQuote(sr: (m.media!['sr'] as Map).cast<String, dynamic>(), me: me, fg: fg),
+          ),
         if (m.media?['mention'] is Map) _MentionCard(md: (m.media!['mention'] as Map).cast<String, dynamic>(), fg: fg, me: me),
         if (m.media?['lp'] is Map)
           ConstrainedBox(
