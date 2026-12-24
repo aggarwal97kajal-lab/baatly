@@ -80,7 +80,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _onLongPress(Message m, BuildContext bubble) {
     if (m.kind == MsgKind.system || m.kind == MsgKind.call) return;
-    HapticFeedback.mediumImpact();
+    HapticFeedback.vibrate(); // a real buzz; the "impact" kind is barely felt
     setState(() => _sel.add(m.id));
     _hideReactBar();
     if (_sel.length == 1 && !m.deleted) _showReactBar(m, bubble);
@@ -174,6 +174,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _deleteSelected() async {
     final ms = _selMsgs;
     if (ms.isEmpty) return;
+    _hideReactBar(); // the emoji row goes before the question is asked
     final everyone = ms.every((m) => m.fromMe && !m.deleted && DateTime.now().difference(m.time).inMinutes < 5);
     final r = await showDialog<String>(
       context: context,
@@ -186,7 +187,10 @@ class _ChatScreenState extends State<ChatScreen> {
         ],
       ),
     );
-    if (r == null) return;
+    if (r == null) {
+      _clearSel(); // Cancel also ends the selection
+      return;
+    }
     for (final m in ms) {
       if (r == 'all') {
         Messenger.instance.deleteForEveryone(chat, m);
@@ -1785,14 +1789,17 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
               bottom: 0,
               left: me ? null : 12,
               right: me ? 12 : null,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: bc.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: bc.line),
+              child: GestureDetector(
+                onTap: () => _showReaction(context, m),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: bc.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: bc.line),
+                  ),
+                  child: Text(m.reaction!, style: const TextStyle(fontSize: 13)),
                 ),
-                child: Text(m.reaction!, style: const TextStyle(fontSize: 13)),
               ),
             ),
           ]);
@@ -2613,4 +2620,59 @@ class _SwipeToReplyState extends State<_SwipeToReply> with SingleTickerProviderS
       ]),
     );
   }
+}
+
+/// The "1 reaction" sheet: change it, or tap your row to remove it.
+void _showReaction(BuildContext context, Message m) {
+  final emoji = m.reaction;
+  if (emoji == null) return;
+  final bc = context.bc;
+  final s = AppState.instance;
+  showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('1 reaction', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+          child: Wrap(spacing: 8, children: [
+            ActionChip(
+              label: Icon(Icons.add_reaction_outlined, size: 20, color: bc.muted),
+              onPressed: () async {
+                final picked = await showModalBottomSheet<String>(
+                  context: sheet,
+                  builder: (p) => SafeArea(
+                    child: SizedBox(
+                      height: 320,
+                      child: EmojiPicker(
+                        onEmojiSelected: (_, em) => Navigator.pop(p, em.emoji),
+                        config: const Config(height: 320, bottomActionBarConfig: BottomActionBarConfig(enabled: false)),
+                      ),
+                    ),
+                  ),
+                );
+                if (picked == null) return;
+                if (picked != m.reaction) s.react(m, picked);
+                if (sheet.mounted) Navigator.pop(sheet);
+              },
+            ),
+            Chip(label: Text('$emoji 1'), backgroundColor: context.primary.withOpacity(0.18)),
+          ]),
+        ),
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          leading: Avatar(initials: s.name.isEmpty ? 'Y' : s.name[0].toUpperCase(), colorIndex: 2, size: 42, photo: s.myPhoto),
+          title: const Text('You', style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: const Text('Tap to remove'),
+          trailing: Text(emoji, style: const TextStyle(fontSize: 26)),
+          onTap: () {
+            if (m.reaction != null) s.react(m, m.reaction!);
+            Navigator.pop(sheet);
+          },
+        ),
+        const SizedBox(height: 12),
+      ]),
+    ),
+  );
 }
