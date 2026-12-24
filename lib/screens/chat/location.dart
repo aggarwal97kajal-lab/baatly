@@ -27,7 +27,7 @@ const _olaKey = String.fromEnvironment('OLA_MAPS_API_KEY');
 class _OlaClient extends http.BaseClient {
   final _inner = http.Client();
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) {
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final url = request.url;
     if (!url.host.endsWith('olamaps.io')) return _inner.send(request);
     final keyed = url.replace(queryParameters: {...url.queryParameters, 'api_key': _olaKey});
