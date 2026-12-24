@@ -155,9 +155,11 @@ class CallService {
   }
 
   AudioPlayer? _tone;
+  int _toneTurn = 0; // bumped by every stop
 
   /// The "tring... tring" the caller hears: 400+450 Hz, made here so no sound file is needed.
   Future<void> _ringback() async {
+    final turn = _toneTurn;
     try {
       const rate = 8000, n = rate * 3;
       final d = ByteData(44 + n * 2);
@@ -175,6 +177,7 @@ class CallService {
       }
       final file = File('${Directory.systemTemp.path}/ringback.wav');
       await file.writeAsBytes(d.buffer.asUint8List());
+      if (turn != _toneTurn) return;
       // WebRTC owns the audio session during a call: don't take it over, and
       // play on the call's own stream (earpiece/speaker), not as media.
       final p = _tone = AudioPlayer(handleAudioSessionActivation: false);
@@ -184,11 +187,12 @@ class CallService {
       ));
       await p.setFilePath(file.path);
       await p.setLoopMode(LoopMode.one);
-      if (_tone == p) unawaited(p.play());
+      if (turn == _toneTurn) unawaited(p.play());
     } catch (_) {}
   }
 
   void _stopTone() {
+    _toneTurn++;
     _tone?.dispose();
     _tone = null;
   }

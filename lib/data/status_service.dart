@@ -136,6 +136,7 @@ class StatusService {
     if (_seenLoaded) return;
     final p = await SharedPreferences.getInstance();
     _seen = (p.getStringList('status_seen') ?? []).toSet();
+    _noticed = (p.getStringList('status_noticed') ?? []).toSet();
     _seenLoaded = true;
   }
 
@@ -146,7 +147,11 @@ class StatusService {
 
   /// Fetches my updates and everyone else's.
   Future<void> refresh() async {
-    if (_loading || !Messenger.instance.active) return;
+    if (!Messenger.instance.active) return;
+    if (_loading) {
+      _again = true; // something new arrived meanwhile
+      return;
+    }
     _loading = true;
     try {
       await _loadSeen();
@@ -171,6 +176,15 @@ class StatusService {
       final feed = await Api.instance.request('GET', '/v1/status/feed');
       final oldSlides = {for (final it in _s.statuses) for (final sl in it.slides) if (sl.remoteId != null) sl.remoteId!: sl};
       final byOwner = <String, List<StatusSlide>>{};
+      // Download all new ones together, not one after another.
+      final opened = <String, StatusSlide?>{};
+      await Future.wait([
+        for (final m in (feed['statuses'] as List? ?? []).cast<Map<String, dynamic>>())
+          if (m['owner_id'] != me && m['x25519'] != null && oldSlides[m['id']] == null)
+            _open(m['id'] as String, m['sealed'] as String, m['x25519'] as String, DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int))
+                .then((v) => opened[m['id'] as String] = v)
+                .catchError((_) => null),
+      ]);
       final owners = <String, Map<String, dynamic>>{};
       for (final r in (feed['statuses'] as List? ?? [])) {
         final m = r as Map<String, dynamic>;
@@ -179,7 +193,7 @@ class StatusService {
         final ownerKey = m['x25519'] as String?;
         if (owner == me || ownerKey == null) continue;
         final at = DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int);
-        final st = oldSlides[id] ?? await _open(id, m['sealed'] as String, ownerKey, at);
+        final st = oldSlides[id] ?? opened[id];
         if (st == null) continue;
         st.seen = _seen.contains(id) || m['viewed'] == 1;
         byOwner.putIfAbsent(owner, () => []).add(st);
@@ -211,6 +225,10 @@ class StatusService {
     } catch (_) {
     } finally {
       _loading = false;
+      if (_again) {
+        _again = false;
+        refreshSoon();
+      }
     }
   }
 
@@ -230,6 +248,20 @@ class StatusService {
     } catch (_) {
       return null;
     }
+  }
+
+  bool _again = false;
+  Set<String> _noticed = {};
+
+  /// The dot on Updates: an unseen status that arrived since the tab was last open.
+  bool get hasNew => _s.statuses.any((i) => i.slides.any((x) => !x.seen && !_noticed.contains(x.remoteId)));
+
+  Future<void> noticeAll() async {
+    _noticed = {for (final i in _s.statuses) for (final x in i.slides) if (x.remoteId != null) x.remoteId!};
+    _s.changed();
+    try {
+      await (await SharedPreferences.getInstance()).setStringList('status_noticed', _noticed.toList());
+    } catch (_) {} // no storage in widget tests
   }
 
   /// Marks an update as seen (tells the owner once).
