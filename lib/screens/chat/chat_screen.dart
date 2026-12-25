@@ -1766,11 +1766,11 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
           if (Messenger.instance.reminders.containsKey(m.id)) ...[Icon(Icons.notifications_active_outlined, size: 12, color: c.withOpacity(0.85)), const SizedBox(width: 3)],
           if (m.media?['sched'] != null) ...[Icon(Icons.schedule_rounded, size: 12, color: c.withOpacity(0.85)), const SizedBox(width: 3)],
           Text(m.media?['sched'] != null ? dayTime(m.time) : hhmm(m.time), style: TextStyle(fontSize: 10.5, color: c.withOpacity(0.85))),
-          if (me) ...[const SizedBox(width: 4), Ticks(status: m.status, color: bare ? bc.muted : Colors.white, readColor: kReadBlueOnBubble)],
+          if (me && !m.deleted) ...[const SizedBox(width: 4), Ticks(status: m.status, color: bare ? bc.muted : Colors.white, readColor: kReadBlueOnBubble)],
         ]);
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
-      margin: EdgeInsets.only(top: 4, bottom: m.reaction != null ? 14 : 4),
+      margin: EdgeInsets.only(top: 4, bottom: m.reacted ? 14 : 4),
       padding: bare
           ? const EdgeInsets.fromLTRB(4, 2, 4, 2)
           : (!m.deleted && (m.kind == MsgKind.image || m.kind == MsgKind.video) && m.media?['once'] != true)
@@ -1840,7 +1840,7 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
       ]),
     );
 
-    final withReaction = m.reaction == null
+    final withReaction = !m.reacted
         ? bubble
         : Stack(clipBehavior: Clip.none, children: [
             bubble,
@@ -1857,7 +1857,7 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: bc.line),
                   ),
-                  child: Text(m.reaction!, style: const TextStyle(fontSize: 13)),
+                  child: Text(m.reactionLine, style: TextStyle(fontSize: 13, color: bc.text)),
                 ),
               ),
             ),
@@ -2744,10 +2744,15 @@ class _SwipeToReplyState extends State<_SwipeToReply> with SingleTickerProviderS
   }
 }
 
-/// The "1 reaction" sheet: change it, or tap your row to remove it.
+/// Who reacted: add or change yours, or tap your row to remove it.
 void _showReaction(BuildContext context, Message m) {
-  final emoji = m.reaction;
-  if (emoji == null) return;
+  if (!m.reacted) return;
+  final mine = m.reaction;
+  final n = m.reactions.length + (mine == null ? 0 : 1);
+  final counts = <String, int>{};
+  for (final e in [if (mine != null) mine, ...m.reactions.values]) {
+    counts[e] = (counts[e] ?? 0) + 1;
+  }
   final bc = context.bc;
   final s = AppState.instance;
   showModalBottomSheet<void>(
@@ -2755,7 +2760,7 @@ void _showReaction(BuildContext context, Message m) {
     showDragHandle: true,
     builder: (sheet) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('1 reaction', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Text(n == 1 ? '1 reaction' : '$n reactions', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
           child: Wrap(spacing: 8, children: [
@@ -2779,20 +2784,32 @@ void _showReaction(BuildContext context, Message m) {
                 if (sheet.mounted) Navigator.pop(sheet);
               },
             ),
-            Chip(label: Text('$emoji 1'), backgroundColor: context.primary.withOpacity(0.18)),
+            for (final e in counts.entries) Chip(label: Text('${e.key} ${e.value}'), backgroundColor: context.primary.withOpacity(0.18)),
           ]),
         ),
-        ListTile(
+        if (mine != null)
+          ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 20),
           leading: Avatar(initials: s.name.isEmpty ? 'Y' : s.name[0].toUpperCase(), colorIndex: 2, size: 42, photo: s.myPhoto),
           title: const Text('You', style: TextStyle(fontWeight: FontWeight.w700)),
           subtitle: const Text('Tap to remove'),
-          trailing: Text(emoji, style: const TextStyle(fontSize: 26)),
+          trailing: Text(mine, style: const TextStyle(fontSize: 26)),
           onTap: () {
             if (m.reaction != null) s.react(m, m.reaction!);
             Navigator.pop(sheet);
           },
         ),
+        for (final r in m.reactions.entries)
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+            leading: Builder(builder: (_) {
+              final name = Messenger.instance.nameFor(r.key);
+              final c = s.chats.where((c) => c.peerId == r.key).firstOrNull;
+              return Avatar(initials: c?.initials ?? (name.isEmpty ? '?' : name[0].toUpperCase()), colorIndex: c?.colorIndex ?? 0, size: 42, photo: c?.photo);
+            }),
+            title: Text(Messenger.instance.nameFor(r.key), style: const TextStyle(fontWeight: FontWeight.w700)),
+            trailing: Text(r.value, style: const TextStyle(fontSize: 26)),
+          ),
         const SizedBox(height: 12),
       ]),
     ),

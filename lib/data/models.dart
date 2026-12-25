@@ -22,7 +22,18 @@ class Message {
   /// Message info: when it was delivered / read ('d', 'r' for 1:1; 'd:<uid>', 'r:<uid>' in groups), ms.
   final Map<String, int> receiptAt = {};
   final int voiceSeconds;
+  /// My reaction.
   String? reaction;
+  /// Other people's reactions: BAATLY id -> emoji.
+  final Map<String, String> reactions = {};
+  bool get reacted => !deleted && (reaction != null || reactions.isNotEmpty);
+
+  /// Under the bubble: up to three different emoji, plus the count when more than one person reacted.
+  String get reactionLine {
+    final all = [if (reaction != null) reaction!, ...reactions.values];
+    return '${all.toSet().take(3).join()}${all.length > 1 ? ' ${all.length}' : ''}';
+  }
+
   /// Real chats: we already told the sender this message was read.
   bool readSent;
   /// Disappearing messages: deleted from this phone after this time.
@@ -60,6 +71,7 @@ class Message {
         'at': time.millisecondsSinceEpoch,
         's': status.index,
         if (reaction != null) 'r': reaction,
+        if (reactions.isNotEmpty) 'rx': reactions,
         if (readSent) 'rs': true,
         if (expiresAt != null) 'x': expiresAt!.millisecondsSinceEpoch,
         if (starred) 'st': true,
@@ -78,6 +90,7 @@ class Message {
   factory Message.fromJson(Map<String, dynamic> j) => _fromJson(j)
     ..from = j['f'] as String?
     ..deleted = j['dl'] == true
+    ..reactions.addAll({for (final e in ((j['rx'] as Map?) ?? {}).entries) e.key.toString(): e.value.toString()})
     ..opened = j['op'] == true
     ..deliveredBy.addAll([for (final x in (j['db'] as List? ?? [])) x.toString()])
     ..readBy.addAll([for (final x in (j['rb'] as List? ?? [])) x.toString()])

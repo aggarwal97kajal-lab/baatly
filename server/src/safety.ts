@@ -20,6 +20,15 @@ export async function limit(env: Env, what: string, user: string, max: number, w
   if ((r?.n ?? 0) > max) throw new HttpError(429, 'SLOW_DOWN', "You're sending too fast. Please wait a moment.");
 }
 
+/** Both people's hubs remember whether they may message each other: make them ask again. */
+async function forgetGate(env: Env, a: string, b: string) {
+  await Promise.all(
+    [[a, b], [b, a]].map(([u, other]) =>
+      env.HUB.get(env.HUB.idFromName(u)).fetch('https://hub/gate-reset', { method: 'POST', body: JSON.stringify({ other }) }).then(() => {}, () => {}),
+    ),
+  );
+}
+
 export async function cleanupRateLimits(env: Env) {
   await env.DB.prepare('DELETE FROM rate_limits WHERE expires < ?').bind(now()).run();
 }
@@ -34,10 +43,12 @@ export async function safetyRoute(c: Ctx, me: Me, m: string, p: string): Promise
   if (b && m === 'PUT') {
     if (b[1] === me.id) throw new HttpError(400, 'BAD_USER');
     await env.DB.prepare('INSERT OR IGNORE INTO blocks (user_id, blocked_id, created_at) VALUES (?,?,?)').bind(me.id, b[1], now()).run();
+    await forgetGate(env, me.id, b[1]);
     return json({ ok: true });
   }
   if (b && m === 'DELETE') {
     await env.DB.prepare('DELETE FROM blocks WHERE user_id = ? AND blocked_id = ?').bind(me.id, b[1]).run();
+    await forgetGate(env, me.id, b[1]);
     return json({ ok: true });
   }
   if (m === 'POST' && p === '/v1/reports') {
@@ -49,7 +60,10 @@ export async function safetyRoute(c: Ctx, me: Me, m: string, p: string): Promise
     await env.DB.prepare('INSERT INTO reports (id, reporter, reported, reason, evidence, created_at) VALUES (?,?,?,?,?,?)')
       .bind(randomId(), me.id, user, String(r.reason ?? 'spam').slice(0, 100), evidence, now())
       .run();
-    if (r.block) await env.DB.prepare('INSERT OR IGNORE INTO blocks (user_id, blocked_id, created_at) VALUES (?,?,?)').bind(me.id, user, now()).run();
+    if (r.block) {
+      await env.DB.prepare('INSERT OR IGNORE INTO blocks (user_id, blocked_id, created_at) VALUES (?,?,?)').bind(me.id, user, now()).run();
+      await forgetGate(env, me.id, user);
+    }
     return json({ ok: true });
   }
   return null;

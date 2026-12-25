@@ -320,14 +320,21 @@ class GroupCallService {
 
   /// Opened from the incoming-call notification.
   Future<void> openIncoming(String callId) async {
-    if (busy) return;
+    final answer = Notifier.instance.answerCall == callId;
+    if (answer) Notifier.instance.answerCall = null;
+    if (busy) {
+      if (answer && current?.id == callId) await accept();
+      return;
+    }
     try {
       final d = await Api.instance.request('GET', '/v1/gcalls/$callId');
       final c = (d['call'] as Map).cast<String, dynamic>();
       if (c['ended'] == true || (c['people'] as List? ?? []).isEmpty) return;
       final gid = c['groupId'] as String;
       final chat = Messenger.instance.chatById(gid);
+      if (busy) return;
       _incoming(callId, gid, chat?.name ?? 'Group call', c['video'] == true, c['creator'] as String?);
+      if (answer) await accept();
     } catch (_) {}
   }
 

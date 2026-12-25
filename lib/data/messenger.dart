@@ -632,6 +632,14 @@ class Messenger {
           }
         }
       }
+      for (final id in _unsentReactions.toList()) {
+        final m = _find(id);
+        if (m == null) {
+          _unsentReactions.remove(id);
+        } else {
+          await sendReaction(m);
+        }
+      }
     } catch (_) {
     } finally {
       _syncing = false;
@@ -700,18 +708,47 @@ class Messenger {
   // ------------------------------------------------------------------ peers & chats
   final _keyChecked = <String, DateTime>{};
 
-  /// The person to encrypt for, with a key checked in the last minute. A stale
-  /// key makes the message unreadable for them. Offline: use the saved one.
-  Future<Peer> _peerToSeal(String id) async {
+  final _keyChecks = <String, Future<Peer?>>{};
+
+  /// The person to encrypt for. Uses the key saved on this phone so sending
+  /// never waits; [_fixKey] checks it right after.
+  Future<Peer> _peerToSeal(String id) => _peer(id);
+
+  /// This person's key as the server has it now (asked at most once a minute). Null: offline.
+  Future<Peer?> _freshKey(String id) {
     final last = _keyChecked[id];
-    if (last == null || DateTime.now().difference(last) > const Duration(minutes: 1)) {
-      try {
-        final p = await _peer(id, refresh: true);
-        _keyChecked[id] = DateTime.now();
-        return p;
-      } catch (_) {}
+    if (last != null && DateTime.now().difference(last) < const Duration(minutes: 1)) return Future.value(_peers[id]);
+    return _keyChecks[id] ??= _checkKey(id).whenComplete(() {
+      _keyChecks.remove(id);
+    });
+  }
+
+  Future<Peer?> _checkKey(String id) async {
+    try {
+      final p = await _peer(id, refresh: true);
+      _keyChecked[id] = DateTime.now();
+      return p;
+    } catch (_) {
+      return null;
     }
-    return _peer(id);
+  }
+
+  /// The key used was out of date (they reinstalled): send it again with the
+  /// new one, or they'd only see "couldn't be decrypted". Same message id, so it shows once.
+  Future<void> _fixKey(Chat chat, String msgId, Map<String, dynamic> payload, Map<String, String?> used, {bool silent = false, String? onlyTo}) async {
+    final stale = <String>[];
+    await Future.wait(used.entries.map((e) async {
+      final now = (await _freshKey(e.key))?.key;
+      if (now != null && now != e.value) stale.add(e.key);
+    }));
+    if (stale.isEmpty) return;
+    try {
+      final r = await _seal(chat, msgId, payload, silent: silent, onlyTo: onlyTo);
+      if (r == null) return;
+      final bodies = r.$2['bodies'];
+      if (bodies is Map) bodies.removeWhere((k, _) => !stale.contains(k));
+      await _post(r.$1, r.$2);
+    } catch (_) {}
   }
 
   Future<Peer> _peer(String id, {bool refresh = false}) async {
@@ -901,7 +938,7 @@ class Messenger {
       if (ts is int) at = DateTime.fromMillisecondsSinceEpoch(ts);
       ttl = (plain['ttl'] as int?) ?? 0;
       md = (plain['md'] as Map?)?.cast<String, dynamic>();
-      for (final k in const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz']) {
+      for (final k in const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'rx']) {
         if (plain.containsKey(k)) control = {k: plain[k]};
       }
     } catch (_) {
@@ -1178,9 +1215,14 @@ class Messenger {
   /// Encrypts [payload] for the chat (each group member separately) and sends it.
   Future<bool> _sendPayload(Chat chat, String msgId, Map<String, dynamic> payload, {bool silent = false, String? onlyTo}) async {
     if (chat.isNotes || chat.isBroadcast) return true;
+    final to = chat.groupId != null && onlyTo == null ? chat.members.where((u) => u != _uid) : [onlyTo ?? chat.peerId!];
+    final used = {for (final u in to) u: _peers[u]?.key};
     final r = await _seal(chat, msgId, payload, silent: silent, onlyTo: onlyTo);
     if (r == null) return false;
     await _post(r.$1, r.$2);
+    // No key saved = it was just fetched, nothing to check.
+    used.removeWhere((_, k) => k == null);
+    unawaited(_fixKey(chat, msgId, payload, used, silent: silent, onlyTo: onlyTo));
     return true;
   }
 
@@ -1233,6 +1275,7 @@ class Messenger {
   Future<void> scheduleText(Chat chat, String text, DateTime at) async {
     final m = Message(id: _newId(), text: text, fromMe: true, time: at, status: MsgStatus.sent, media: {'sched': at.millisecondsSinceEpoch});
     final ttl = chat.disappear;
+    if (chat.peerId != null) await _freshKey(chat.peerId!); // sent later, so it can't be fixed afterwards
     final r = await _seal(chat, m.id, {'t': text, 'ts': at.millisecondsSinceEpoch, if (ttl > 0) 'ttl': ttl});
     if (r == null) throw ApiException(0, 'NO_KEY', "Couldn't schedule this message");
     await Api.instance.request('POST', '/v1/scheduled', {'id': m.id, 'at': at.millisecondsSinceEpoch, 'path': r.$1, 'body': r.$2, 'chat': chat.id});
@@ -1460,8 +1503,41 @@ class Messenger {
     return null;
   }
 
+  /// Reactions that couldn't be sent (offline): sent again on the next sync.
+  final _unsentReactions = <String>{};
+
+  /// Tells the others about my reaction on [m] (or that I removed it).
+  Future<void> sendReaction(Message m) async {
+    Chat? chat;
+    for (final c in _s.chats) {
+      if (c.messages.contains(m)) chat = c;
+    }
+    if (chat == null || !chat.isReal || chat.isNotes || chat.isBroadcast) return;
+    final e = m.reaction ?? '';
+    try {
+      // 1:1: a new reaction may show a notification, removing one never does.
+      final quiet = chat.isGroup || e.isEmpty;
+      final sent = await _sendPayload(chat, _newId(), {'rx': {'m': m.id, 'e': e}, 'ts': DateTime.now().millisecondsSinceEpoch}, silent: quiet);
+      if (!sent) throw StateError('not sent');
+      _unsentReactions.remove(m.id);
+    } catch (_) {
+      _unsentReactions.add(m.id);
+    }
+  }
+
   void _onControl(String from, Map<String, dynamic> c) {
-    if (c['del'] is String) {
+    if (c['rx'] is Map) {
+      final v = (c['rx'] as Map).cast<String, dynamic>();
+      final m = _find(v['m'] as String? ?? '');
+      final e = v['e'] as String? ?? '';
+      if (m != null && !m.deleted) {
+        if (e.isEmpty || e.length > 16) {
+          m.reactions.remove(from);
+        } else {
+          m.reactions[from] = e;
+        }
+      }
+    } else if (c['del'] is String) {
       final m = _find(c['del'] as String);
       // Only the sender can delete it, and only for a short while.
       if (m != null && !m.fromMe && (m.from == null || m.from == from) && DateTime.now().difference(m.time).inMinutes < 10) {
@@ -1517,6 +1593,8 @@ class Messenger {
 
   void _wipe(Message m) {
     m.deleted = true;
+    m.reaction = null;
+    m.reactions.clear();
     m.text = '';
     m.kind = MsgKind.text;
     m.media = null;

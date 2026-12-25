@@ -566,7 +566,7 @@ class _ChatRow extends StatelessWidget {
                 ])
               else
               Row(children: [
-                if (m != null && m.fromMe) ...[Ticks(status: m.status, color: bc.muted), const SizedBox(width: 3)],
+                if (m != null && m.fromMe && !m.deleted) ...[Ticks(status: m.status, color: bc.muted), const SizedBox(width: 3)],
                 if (pIcon != null) ...[Icon(pIcon, size: 15, color: context.primary), const SizedBox(width: 3)],
                 Expanded(
                   child: Text(preview,

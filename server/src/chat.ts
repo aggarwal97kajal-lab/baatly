@@ -4,7 +4,9 @@ import { blocked, limit } from './safety';
 import { Env, HttpError, fromB64url, json, now, randomId, readJson } from './util';
 
 type Me = { id: string; phone: string; name: string; username: string | null; about: string };
-type Ctx = { req: Request; env: Env; url: URL; later?: (p: Promise<unknown>) => void };
+type Ctx = { req: Request; env: Env; url: URL; later?: (p: Promise<unknown>) => void; gate?: Gate };
+/** May this message go to `to`? The sender's hub remembers the answer, so sending doesn't wait for the database. */
+export type Gate = (to: string) => Promise<{ exists: boolean; blocked: boolean }>;
 
 const MAX_BODY = 64 * 1024;
 
@@ -45,7 +47,7 @@ export async function deliver(env: Env, to: string, event: Record<string, unknow
   return { ...ev, live };
 }
 
-async function userExists(env: Env, id: string) {
+export async function userExists(env: Env, id: string) {
   return !!(await env.DB.prepare('SELECT id FROM users WHERE id = ?').bind(id).first());
 }
 
@@ -90,6 +92,8 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
       throw new HttpError(400, 'INVALID_KEY');
     }
     if (raw.length !== 32) throw new HttpError(400, 'INVALID_KEY');
+    const old = await env.DB.prepare('SELECT x25519 FROM user_keys WHERE user_id = ?').bind(me.id).first<{ x25519: string }>();
+    if (old?.x25519 === b.x25519) return json({ ok: true }); // sent on every app start: nothing to tell anyone
     await env.DB.prepare(
       'INSERT INTO user_keys (user_id, x25519, updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET x25519 = excluded.x25519, updated_at = excluded.updated_at',
     )
@@ -227,7 +231,10 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     if (!msgId || !body) throw new HttpError(400, 'BAD_MESSAGE');
     if (body.length > MAX_BODY) throw new HttpError(413, 'MESSAGE_TOO_LARGE');
     // These checks run together to keep sending fast.
-    const [exists, isBlocked] = await Promise.all([to === me.id ? false : userExists(env, to), blocked(env, me.id, to), limit(env, 'msg', me.id, 120, 60)]);
+    let exists = false;
+    let isBlocked = false;
+    if (to !== me.id && c.gate) ({ exists, blocked: isBlocked } = await c.gate(to));
+    else [exists, isBlocked] = await Promise.all([to === me.id ? false : userExists(env, to), blocked(env, me.id, to), limit(env, 'msg', me.id, 120, 60)]);
     if (!exists) throw new HttpError(404, 'USER_NOT_FOUND');
     // Blocked: pretend it was sent (like WhatsApp: one tick, never delivered).
     if (isBlocked) return json({ ok: true, at: now() });

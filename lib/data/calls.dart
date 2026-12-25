@@ -114,10 +114,18 @@ class CallService {
   Future<void> _setupMedia(CallSession s) async {
     await s.localView.initialize();
     await s.remoteView.initialize();
-    s.local = await navigator.mediaDevices.getUserMedia({
-      'audio': true,
-      'video': s.video ? {'facingMode': 'user', 'width': 640, 'height': 480} : false,
-    });
+    Future<MediaStream> media(bool video) => navigator.mediaDevices.getUserMedia({
+          'audio': true,
+          'video': video ? {'facingMode': 'user', 'width': 640, 'height': 480} : false,
+        });
+    try {
+      s.local = await media(s.video);
+    } catch (_) {
+      if (!s.video) rethrow;
+      // Camera busy or refused: join with sound only rather than losing the call.
+      s.local = await media(false);
+      s.cameraOff = true;
+    }
     s.localView.srcObject = s.local;
     s.pc = await createPeerConnection({'iceServers': await _ice(), 'sdpSemantics': 'unified-plan'});
     for (final t in s.local!.getTracks()) {
@@ -250,6 +258,7 @@ class CallService {
     final action = ev['action'] as String?;
     final callId = ev['callId'] as String?;
     if (action == 'offer') {
+      if (current?.id == callId) return; // already open from its notification
       if (current != null || GroupCallService.instance.current != null) {
         unawaited(Api.instance.request('POST', '/v1/calls/$callId/signal', {'action': 'busy'}).then((_) {}, onError: (_) {}));
         return;
@@ -303,25 +312,41 @@ class CallService {
     }
   }
 
-  /// Opened from the incoming-call notification.
+  final _opening = <String, Future<void>>{};
+
+  /// Opened from the incoming-call notification, or answered on it.
   Future<void> openIncoming(String callId) async {
     if (callId.startsWith('grp-')) return GroupCallService.instance.openIncoming(callId);
-    if (current != null) {
-      if (current!.id == callId && Notifier.instance.answerCall == callId) {
-        Notifier.instance.answerCall = null;
-        await accept();
-      }
-      return;
+    // Opening the notification and tapping Answer can both land here within a
+    // second: share one lookup, or a second call screen covers the answered one.
+    await (_opening[callId] ??= _lookUp(callId).whenComplete(() {
+      _opening.remove(callId);
+    }));
+    if (current?.id == callId && Notifier.instance.answerCall == callId) {
+      Notifier.instance.answerCall = null;
+      await accept();
     }
-    try {
-      final d = await Api.instance.request('GET', '/v1/calls/$callId');
-      final c = (d['call'] as Map).cast<String, dynamic>();
-      if (c['status'] != 'ringing' || c['offer'] == null) return;
-      _incoming(callId, c['caller'] as String, c['video'] == true, c['offer'] as String);
-    } catch (_) {}
+  }
+
+  Future<void> _lookUp(String callId) async {
+    // The network is often not back yet when the phone has just woken up.
+    for (var i = 0; i < 5 && current == null; i++) {
+      try {
+        final d = await Api.instance.request('GET', '/v1/calls/$callId');
+        final c = (d['call'] as Map).cast<String, dynamic>();
+        if (c['status'] == 'ringing' && c['offer'] != null) {
+          _incoming(callId, c['caller'] as String, c['video'] == true, c['offer'] as String);
+        }
+        return;
+      } on ApiException catch (e) {
+        if (e.status == 404) return;
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+    }
   }
 
   void _incoming(String id, String from, bool video, String offer) {
+    if (current != null) return;
     final name = Messenger.instance.nameFor(from);
     final s = CallSession(id: id, peerId: from, peerName: name, outgoing: false, video: video, state: CallState.incoming)..remoteOffer = offer;
     current = s;
@@ -347,6 +372,13 @@ class CallService {
     s.state = CallState.connecting;
     s.changed();
     try {
+      // Answered on the notification: Android gives no camera or mic until the app is on screen.
+      for (var i = 0; i < 40; i++) {
+        final st = WidgetsBinding.instance.lifecycleState;
+        if (st == null || st == AppLifecycleState.resumed) break;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (current != s || s.state != CallState.connecting) return;
       await _setupMedia(s);
       final o = jsonDecode(s.remoteOffer!) as Map<String, dynamic>;
       await s.pc!.setRemoteDescription(RTCSessionDescription(o['sdp'] as String, o['type'] as String));

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -75,7 +76,10 @@ class Notifier {
         final j = jsonDecode(p) as Map;
         pendingChat = j['chat'] as String?;
         pendingCall = j['call'] as String?;
-        if (launch?.notificationResponse?.actionId == 'answer_call') answerCall = pendingCall;
+        if (launch?.notificationResponse?.actionId == 'answer_call' && pendingCall != null) {
+          answerCall = pendingCall;
+          _answered.add(pendingCall!);
+        }
         if (j['cb'] != null && launch?.notificationResponse?.actionId == 'call_back') {
           pendingCallBack = (peer: j['chat'] as String, video: j['cb'] == 'v');
           pendingChat = null;
@@ -99,6 +103,7 @@ class Notifier {
 
   static String _preview(Map<String, dynamic> plain) {
     if (plain['vm'] == 1) return 'New message'; // vanish mode
+    if (plain['rx'] is Map) return 'Reacted ${(plain['rx'] as Map)['e']} to a message';
     if ((plain['md'] as Map?)?['mention'] != null) return 'Mentioned you in their status';
     final md = (plain['md'] as Map?)?.cast<String, dynamic>();
     final t = (plain['t'] as String? ?? '').trim();
@@ -134,6 +139,24 @@ class Notifier {
   /// Call whose "Answer" button was tapped: pick it up without asking again.
   String? answerCall;
   void Function(String callId)? onOpenCall;
+
+  /// "Answer" taps already passed on, so each one is handled once.
+  final _answered = <String>{};
+
+  /// Android sometimes brings the app up without passing the tap on. The tap is
+  /// still in the launch details, so read it from there when the app opens.
+  Future<void> recheckAnswer() async {
+    try {
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      final r = launch?.notificationResponse;
+      if (launch?.didNotificationLaunchApp != true || r?.actionId != 'answer_call' || r?.payload == null) return;
+      final call = (jsonDecode(r!.payload!) as Map)['call'] as String?;
+      if (call == null || !_answered.add(call)) return;
+      pendingCall = call;
+      answerCall = call;
+      onOpenCall?.call(call);
+    } catch (_) {}
+  }
 
   static const _callChannel = AndroidNotificationChannel(
     'calls_ring', // new id: Android never changes an existing channel's sound
@@ -429,7 +452,7 @@ class Notifier {
         if (key != null) {
           final plain = await E2E.instance.open(body, key);
           // Delete / view-once / poll votes: nothing to show.
-          if (const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs'].any(plain.containsKey)) return;
+          if (const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz'].any(plain.containsKey)) return;
           text = _preview(plain);
         }
         final name = (peer?['name'] as String?)?.isNotEmpty == true
@@ -493,7 +516,7 @@ class Notifier {
             final e = E2E.detached();
             await e.load(acct);
             final plain = await e.open(body, key);
-            if (const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs'].any(plain.containsKey)) return;
+            if (const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz'].any(plain.containsKey)) return;
             text = _preview(plain);
           }
           final name = (peer?['name'] as String?)?.isNotEmpty == true ? peer!['name'] as String : (data['sender'] as String? ?? title);
@@ -563,7 +586,7 @@ class Notifier {
     final chat = p['chat'] as String? ?? '';
     final call = p['call'] as String?;
     if (call != null) {
-      await _plugin.cancel(_idFor('call'));
+      unawaited(stopRing());
       if (r.actionId == 'decline_call') {
         if (call.startsWith('grp-')) return; // others may still be in it
         try {
@@ -573,7 +596,10 @@ class Notifier {
         return;
       }
       pendingCall = call;
-      if (r.actionId == 'answer_call') answerCall = call;
+      if (r.actionId == 'answer_call') {
+        answerCall = call;
+        _answered.add(call);
+      }
       onOpenCall?.call(call);
       return;
     }

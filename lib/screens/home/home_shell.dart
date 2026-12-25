@@ -54,6 +54,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     };
     if (kHasBackend && Api.instance.loggedIn) {
       Messenger.instance.start().then((_) async {
+        // A call can't wait for anything else.
+        final call = Notifier.instance.pendingCall;
+        if (call != null) {
+          Notifier.instance.pendingCall = null;
+          unawaited(CallService.instance.openIncoming(call));
+        }
         await BackupService.instance.load();
         unawaited(BackupService.instance.maybeAuto());
         _listenLinks();
@@ -68,11 +74,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         // One after another, so the tour never sits under another screen.
         unawaited(restored.catchError((_) {}).then((_) => _birthdays()).then((_) => Notifier.instance.askPermission()).then((_) => _tour()));
         unawaited(Accounts.instance.ensurePush());
-        final call = Notifier.instance.pendingCall;
-        if (call != null) {
-          Notifier.instance.pendingCall = null;
-          CallService.instance.openIncoming(call);
-        }
       });
     } else {
       AppState.instance.startDemoActivity();
@@ -154,6 +155,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused) Messenger.instance.pause();
     if (state == AppLifecycleState.resumed) {
       Messenger.instance.resume();
+      unawaited(Notifier.instance.recheckAnswer());
       unawaited(BackupService.instance.maybeAuto());
       unawaited(CallService.instance.syncRecent());
     }

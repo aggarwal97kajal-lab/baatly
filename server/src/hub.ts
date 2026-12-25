@@ -1,12 +1,14 @@
 import { DurableObject } from 'cloudflare:workers';
-import { chatRoute } from './chat';
+import { chatRoute, userExists } from './chat';
 import { notify, pushConfigured } from './fcm';
 import { groupRoute } from './groups';
 import { presenceFor } from './privacy';
+import { blocked } from './safety';
 import { HttpError } from './util';
 import type { Env } from './util';
 
 const WATCH_MS = 150_000;
+const GATE_MS = 10 * 60_000;
 
 /**
  * One instance per user. Holds that user's live WebSocket(s), pushes events
@@ -75,6 +77,11 @@ export class UserHub extends DurableObject<Env> {
         } catch {}
       }
       return Response.json({ live: n });
+    }
+    if (url.pathname === '/gate-reset') {
+      const { other } = (await req.json()) as { other: string };
+      await this.ctx.storage.delete('g:' + other);
+      return Response.json({ ok: true });
     }
     if (url.pathname === '/presence') {
       const online = this.openSockets().length > 0;
@@ -227,6 +234,24 @@ export class UserHub extends DurableObject<Env> {
     this.ctx.waitUntil(this.run(key));
   }
 
+  private sent: number[] = [];
+
+  /** Is `to` a real user who hasn't blocked me (or I them)? Kept here for 10 minutes; blocking clears it at once. */
+  private async gate(me: string, to: string) {
+    // Same limit as before (120 a minute), counted in memory.
+    const t = Date.now();
+    this.sent = this.sent.filter((x) => t - x < 60_000);
+    if (this.sent.length >= 120) throw new HttpError(429, 'SLOW_DOWN', "You're sending too fast. Please wait a moment.");
+    this.sent.push(t);
+    const k = 'g:' + to;
+    const saved = await this.ctx.storage.get<{ at: number; exists: boolean; blocked: boolean }>(k);
+    if (saved && t - saved.at < GATE_MS) return saved;
+    const [exists, isBlocked] = await Promise.all([userExists(this.env, to), blocked(this.env, me, to)]);
+    const v = { at: t, exists, blocked: isBlocked };
+    if (exists) await this.ctx.storage.put(k, v);
+    return v;
+  }
+
   private async run(key: string) {
     const item = await this.ctx.storage.get<{ rid: string; path: string; body: unknown; tries: number }>(key);
     const me = await this.ctx.storage.get<{ id: string; phone: string; name: string; username: string | null; about: string }>('me');
@@ -237,6 +262,7 @@ export class UserHub extends DurableObject<Env> {
       env: this.env,
       url,
       later: (p: Promise<unknown>) => this.ctx.waitUntil(p.catch(() => {})),
+      gate: (to: string) => this.gate(me.id, to),
     };
     try {
       if (item.path === '/v1/messages') await chatRoute(c, me, 'POST', item.path, '');

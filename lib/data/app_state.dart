@@ -503,6 +503,7 @@ class AppState extends ChangeNotifier {
   void react(Message m, String emoji) {
     m.reaction = m.reaction == emoji ? null : emoji;
     notifyListeners();
+    unawaited(Messenger.instance.sendReaction(m));
   }
 
   /// Removes a chat (and its messages) from this phone.
