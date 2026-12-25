@@ -11,9 +11,8 @@ class WebLinkScreen extends StatefulWidget {
 }
 
 class _WebLinkScreenState extends State<WebLinkScreen> {
-  final selected = <String>{};
   bool busy = true;
-  DateTime? expires;
+  bool linked = false;
   String? error;
 
   @override
@@ -26,7 +25,8 @@ class _WebLinkScreenState extends State<WebLinkScreen> {
     setState(() { busy = true; error = null; });
     try {
       final data = await Api.instance.request(disconnect ? 'DELETE' : 'GET','/v1/web/link');
-      expires = data['expires'] is int ? DateTime.fromMillisecondsSinceEpoch(data['expires'] as int) : null;
+      linked = data['device'] is String;
+      if (!linked) await Messenger.instance.clearWebLink();
     } catch (_) { error = 'Could not check your browser. Check your connection and retry.'; }
     if (mounted) setState(() => busy = false);
   }
@@ -35,9 +35,9 @@ class _WebLinkScreenState extends State<WebLinkScreen> {
     final qr = await Navigator.push<String>(context,MaterialPageRoute(builder: (_) => const _Scanner()));
     if (!mounted || qr == null) return;
     final ok = await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-      title:const Text('Link this browser for 8 hours?'),
+      title:const Text('Stay signed in on this browser?'),
       content:Text('Only approve a code you opened yourself at $kApiBase/web. '
-        'The browser can read recent texts and send messages as you in ${selected.length} selected chats, even while your phone is off. '
+        'All eligible chats, including archived and future chats, will be shared until logout. The browser can send direct texts even while your phone is off. '
         'Later edits, deletions and chat locks do not remove copies. Disconnect before changing privacy settings.'),
       actions:[
         TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
@@ -47,8 +47,7 @@ class _WebLinkScreenState extends State<WebLinkScreen> {
     if (ok != true || !mounted) return;
     setState(() {busy = true; error = null;});
     try {
-      await Messenger.instance.linkWeb(qr,selected);
-      selected.clear();
+      await Messenger.instance.linkWeb(qr);
       if (mounted) await _refresh();
     } catch (_) {
       if (mounted) setState(() {busy=false;error='Link failed. Refresh the browser QR code and retry.';});
@@ -57,25 +56,28 @@ class _WebLinkScreenState extends State<WebLinkScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final chats = Messenger.instance.webChats;
+
     return Scaffold(appBar:AppBar(title:const Text('BAATLY Web')),body:SafeArea(child:
       busy ? const Center(child:CircularProgressIndicator()) : ListView(padding:const EdgeInsets.all(18),children:[
         if (error != null) ...[
           Text(error!),OutlinedButton(onPressed:()=>_refresh(),child:const Text('Retry')),
-        ] else if (expires != null) ...[
-          Text('Browser linked until $expires. You can close BAATLY now.'),
+        ] else if (linked) ...[
+          const Text('Browser linked until you log out. You can close BAATLY now.'),
           FilledButton(onPressed:()=>_refresh(disconnect:true),child:const Text('Disconnect browser')),
-          TextButton(onPressed:()=>_refresh(),child:const Text('Refresh')),
+          TextButton(onPressed:() async {
+            setState(()=>busy=true);
+            try { await Messenger.instance.refreshWeb(); } catch (_) {
+              if (mounted) setState(() {busy=false;error='Sync interrupted. Retry when online.';});
+              return;
+            }
+            if (mounted) await _refresh();
+          },child:const Text('Sync chats')),
         ] else ...[
           const Text('Open this address on your computer'),
           const SelectableText('$kApiBase/web'),
           const SizedBox(height:16),
-          const Text('Choose up to 20 direct chats. Up to 30 recent plain texts per chat will be shared. Both people need the updated app.'),
-          if (chats.isEmpty) const Text('No eligible chats available.'),
-          FilledButton(onPressed:selected.isEmpty ? null : _scan,child:Text('Scan QR code · ${selected.length}/20')),
-          for (final chat in chats) CheckboxListTile(title:Text(chat.name),value:selected.contains(chat.peerId),
-            onChanged:selected.length>=20 && !selected.contains(chat.peerId) ? null :
-              (v)=>setState(() {if(v==true){selected.add(chat.peerId!);}else{selected.remove(chat.peerId);}})),
+          const Text('All eligible chats sync automatically, including archived chats. Groups and broadcasts are read-only. Up to 30 recent texts per chat. Locked, disappearing and private Notes chats stay on the phone.'),
+          FilledButton(onPressed:_scan,child:const Text('Scan QR code')),
         ],
       ])));
   }
@@ -93,7 +95,7 @@ class _ScannerState extends State<_Scanner> {
     body:MobileScanner(onDetect:(capture){
       if (!mounted || done || capture.barcodes.isEmpty) return;
       final raw=capture.barcodes.first.rawValue;
-      if (raw!=null && raw.startsWith('BAATLY2:')) {
+      if (raw!=null && raw.startsWith('BAATLY3:')) {
         done=true;
         Navigator.pop(context,raw);
       }

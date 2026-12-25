@@ -29,11 +29,11 @@ input{background:#f7f3ef}form input{flex:1}button{cursor:pointer;background:#a43
 @media(max-width:680px){#link{flex-direction:column;overflow:auto;margin:0}#room{display:flex}aside,article{width:100%}
 #room:not(.open) article,.open aside{display:none}#back{display:block!important}header{font-size:14px}}
 </style>
-<main><header><strong>BAATLY</strong><span>Web</span><button id="end">Disconnect</button></header>
+<main><header><strong>BAATLY</strong><span>Web</span><button id="end">Log out</button></header>
 <section id="link"><div><h1>Link your phone</h1>
 <ol><li>Open BAATLY on your phone.</li><li>Go to Chats → ⋮ → BAATLY Web.</li><li>Scan this code and approve the link.</li></ol>
-<small>After linking, you can close the phone app. Keep this tab open for up to 8 hours. Never share this QR code.</small></div>
-<div><canvas id="code" aria-label="Pairing QR"></canvas><div id="status" role="status">Connecting…</div><button id="retry" hidden>New QR code</button></div></section>
+<small>After linking, you can close the phone app. Stay signed in until you log out. Only use a trusted browser. Never share this QR code.</small></div>
+<div><canvas id="code" aria-label="Pairing QR"></canvas><div id="status" role="status">Connecting…</div><button id="retry" hidden>Try again</button></div></section>
 <section id="room" hidden><aside><input id="search" placeholder="Search chats" aria-label="Search chats"><div id="list"></div></aside>
 <article><nav><button id="back">Back</button><b id="title">Choose a chat</b></nav>
 <div id="log"></div><form hidden><input autocomplete="off" placeholder="Message" aria-label="Message" maxlength="2000" required><button>Send</button></form></article></section></main>
@@ -68,30 +68,81 @@ async function openBox(body,from){
  const plain=await subtle.decrypt({name:'AES-GCM',iv:raw(box.n)},k,new Uint8Array([...raw(box.c),...raw(box.m)]));
  return JSON.parse(new TextDecoder().decode(plain));
 }
-let token=hex(random(32)), identity,device,me,phone,expires,after=0,ended=false,active='',rows=[],pending=false;
+let token=hex(random(32)), identity,device,me,phone,after=0,ended=false,active='',rows=[],pending=false;
 async function api(path,method='GET',data){
  const r=await fetch('/web/'+path,{method,headers:{Authorization:'Web '+token,'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store',keepalive:method==='DELETE',redirect:'error',signal:AbortSignal.timeout(12000)});
  if(!r.ok)throw Error(String(r.status));
  return r.json();
 }
-function stop(message='Link ended'){
+// Store the non-exportable CryptoKey via structured clone, never as text.
+// Only credentials are persisted locally. Rebuild the view from encrypted data.
+async function credentials(action='read'){
+ const db=await new Promise((resolve,reject)=>{
+  const request=indexedDB.open('baatly-web-v3',1);
+  request.onupgradeneeded=()=>request.result.createObjectStore('sessions');
+  request.onsuccess=()=>resolve(request.result);
+  request.onerror=()=>reject(request.error);
+ });
+ try{
+  return await new Promise((resolve,reject)=>{
+   const tx=db.transaction('sessions',action==='read'?'readonly':'readwrite');
+   const store=tx.objectStore('sessions');
+   const req=store.get('current');
+   let result;
+   req.onsuccess=()=>{
+    result=req.result;
+    if(action==='save')store.put({token,identity},'current');
+    if(action==='remove'&&result?.token===token)store.delete('current');
+   };
+   tx.oncomplete=()=>resolve(result);
+   tx.onabort=()=>reject(tx.error);
+  });
+ }finally{db.close()}
+}
+function stop(message='Logged out'){
  if(ended)return;
  ended=true;
- if(me)api('session','DELETE').catch(()=>{});
  identity=null;token='';rows=[];room.hidden=true;$('#link').hidden=false;
  $('#code').width=0;$('#code').hidden=true;$('#status').textContent=message;
  $('#retry').hidden=false;$('#end').hidden=true;
  $('#log').replaceChildren();$('#list').replaceChildren();$('#title').textContent='';
  field.value=$('#search').value='';
 }
-$('#retry').onclick=()=>location.reload();$('#end').onclick=()=>stop();
-addEventListener('pagehide',()=>stop());
+async function logout(revoked=false){
+ if(ended)return;
+ let message='Logged out';
+ if(!revoked&&me){
+  try{await api('session','DELETE')}
+  catch(e){if(e.message!=='401')message='Signed out here. Disconnect this browser on your phone too.'}
+ }
+ try{await credentials('remove')}catch{message='Clear site data on this browser.'}
+ stop(message);
+}
+$('#retry').onclick=()=>location.reload();$('#end').onclick=()=>logout();
+addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+async function connected(d,save){
+ phone=d.x25519;
+ const snap=await openBox(d.snapshot,phone);
+ if(ended||snap.device!==device||snap.version!==3)throw Error();
+ me=snap.me;
+ if(save)await credentials('save');
+ $('#link').hidden=true;room.hidden=false;$('#code').width=0;
+ $('header span').textContent='Syncing chats…';
+ return poll();
+}
 async function start(){
+ const saved=await credentials();
+ if(saved){
+  token=saved.token;identity=saved.identity;device=await pub(identity);
+  $('#status').textContent='Restoring your chats…';
+  try{return await connected(await api('session'),false)}
+  catch(e){if(e.message==='401')return logout(true);throw e}
+ }
  identity=await pair();device=await pub(identity);
  const hash=hex(await subtle.digest('SHA-256',enc.encode(token)));
  const qr=new QRCode(0,0);
  const until=Date.now()+120000;
- qr.addData('BAATLY2:'+hash+':'+device+':'+until);qr.make();
+ qr.addData('BAATLY3:'+hash+':'+device+':'+until);qr.make();
  const c=$('#code'), g=c.getContext('2d'), n=qr.getModuleCount();
  c.width=c.height=(n+8)*8;g.fillStyle='white';g.fillRect(0,0,c.width,c.height);
  g.fillStyle='#261c18';
@@ -102,51 +153,74 @@ async function start(){
   if(ended)return;
   let d;
   try{d=await api('session')}catch(e){if(e.message==='401')continue;throw e}
-  phone=d.x25519;
-  const snap=await openBox(d.snapshot,phone);
-  if(ended||snap.device!==device||snap.expires!==d.expires)throw Error();
-  me=snap.me;rows=snap.rows;expires=d.expires;
-  $('#link').hidden=true;room.hidden=false;$('#code').width=0;
-  $('header span').textContent='Web · until '+new Date(expires).toLocaleTimeString();
-  setTimeout(()=>stop(),Math.max(0,expires-Date.now()));
-  list();return poll();
+  return connected(d,true);
  }
  stop('QR expired');
 }
+let chatSeq=0;
+async function loadChats(){
+ while(!ended){
+  const page=await api('chats?after='+chatSeq);
+  for(const item of page){
+   const row=await openBox(item.box,phone);
+   if(ended||row.device!==device)throw Error();
+   const index=rows.findIndex(r=>r.id===row.id);
+   if(row.removed){
+    if(index>=0)rows.splice(index,1);
+    if(active===row.id){active='';field.value='';form.hidden=true;$('#log').replaceChildren();$('#title').textContent='Choose a chat';room.classList.toggle('open',false)}
+   }else{
+    if(index>=0){
+     const previous=rows[index];
+     const ids=new Set(row.messages.map(m=>m.id));
+     row.messages.push(...previous.messages.filter(m=>m.live&&!ids.has(m.id)));
+     row.unread=previous.unread;
+     rows[index]=row;
+    }else rows.push(row);
+    if(active===row.id)render();
+   }
+   chatSeq=item.seq;
+  }
+  if(page.length||!rows.length)list();
+  if(page.length<12)return;
+ }
+}
 async function poll(){
  while(!ended){
-  if(Date.now()>=expires)return stop();
+
   let events;
-  try { events=await api('events?after='+after); }
+  try { await loadChats();events=await api('events?after='+after); }
   catch(e){
-   if(ended||e.message==='401')throw e;
+   if(ended)return;
+   if(e.message==='401')return logout(true);
    $('header span').textContent='Reconnecting…';
    await new Promise(resolve=>setTimeout(resolve,5000));
    continue;
   }
-  $('header span').textContent='Web · until '+new Date(expires).toLocaleTimeString();
+  $('header span').textContent='Web';
   if(ended)return;
   for(const event of events){
    after=event.seq;
-   const mine=event.author===me;
-   const author=mine?phone:rows.find(r=>r.id===event.author)?.key;
+   const web=event.author==='@web', mine=web||event.author===me;
+   const author=web?device:mine?phone:rows.find(r=>r.id===event.author)?.key;
    if(!author)continue;
    try{
     const m=await openBox(event.box,author);
     const row=rows.find(r=>r.id===(mine?m.to:event.author));
-    if(ended||!row||m.from!==event.author||(!mine&&m.to!==me)||m.device!==device||typeof m.text!=='string')continue;
+    if(ended||!row||m.from!==(mine?me:event.author)||(!mine&&m.to!==me)||m.device!==device||typeof m.text!=='string')continue;
     if(row.messages.some(x=>x.id===m.id))continue;
-    row.messages.push({...m,mine,status:'sent'});
-    if(active===row.id)render();else{row.unread=true;list()}
+    row.messages.push({...m,mine,live:true,status:'sent'});
+    if(active===row.id)render();else row.unread=true;
    }catch{}
   }
-  await new Promise(resolve=>setTimeout(resolve,3000));
+  if(events.length)list();
+  if(events.length<40)await new Promise(resolve=>setTimeout(resolve,3000));
  }
 }
 function list(){
+ rows.sort((a,b)=>Number(a.archived)-Number(b.archived)||(b.messages.at(-1)?.time||0)-(a.messages.at(-1)?.time||0));
  const items=rows.filter(r=>r.name.toLowerCase().includes($('#search').value.toLowerCase()));
  $('#list').replaceChildren(...items.map(r=>{
-  const b=document.createElement('button');b.textContent=(r.unread?"● ":"")+r.name;b.className=r.id===active?'selected':'';
+  const b=document.createElement('button');b.textContent=(r.unread?"● ":"")+r.name+(r.archived?' · Archived':'')+(r.kind==='Chat'?'':' · '+r.kind);b.className=r.id===active?'selected':'';
   b.onclick=()=>select(r.id);return b;
  }));
  if(!items.length)$('#list').textContent='No matching chats';
@@ -163,15 +237,16 @@ $('#search').oninput=list;$('#back').onclick=()=>select('');
 form.onsubmit=async e=>{
  e.preventDefault();const text=field.value.trim();
  const row=rows.find(r=>r.id===active);
- if(!row||!text||pending||ended)return;
+ if(!row?.key||!text||pending||ended)return;
  pending=field.disabled=true;
  const msgId=hex(random(16)), time=Date.now();
  try{
   const plain={id:msgId,t:text,from:me,to:active,ts:time};
   const body=await seal(plain,row.key),self=await seal(plain,phone);
-  await api('send','POST',{to:active,msgId,body,self});
+  const history=await seal({id:msgId,time,text,device,from:me,to:row.id},device);
+  await api('send','POST',{to:row.id,msgId,body,self,history});
   if(ended)return;
-  row.messages.push({id:msgId,text,time,mine:true,status:'sent'});
+  if(!row.messages.some(m=>m.id===msgId))row.messages.push({id:msgId,text,time,mine:true,live:true,status:'sent'});
   field.value='';render(true);
  }catch{if(!ended)$('#title').textContent='Send unconfirmed. Check your phone before retrying.'}
  finally{pending=field.disabled=false;field.focus()}
@@ -179,15 +254,17 @@ form.onsubmit=async e=>{
 function render(force=false){
  const current=rows.find(r=>r.id===active);
  if(!current)return;
- $('#title').textContent=current.name;
+ form.hidden=!current.key;
+ $('#title').textContent=current.name+(current.key?'':' · Read only');
+ current.messages.sort((a,b)=>a.time-b.time);
  const log=$('#log'),bottom=log.scrollHeight-log.scrollTop-log.clientHeight<70;
  log.replaceChildren(...current.messages.map(m=>{
-  const p=document.createElement('p');p.textContent=m.text;if(m.mine)p.className='mine';
+  const p=document.createElement('p');p.textContent=(m.sender?m.sender+String.fromCharCode(10):'')+m.text;if(m.mine)p.className='mine';
   const s=document.createElement('small');s.textContent=new Date(m.time).toLocaleString()+(m.mine?' · '+m.status:'');p.append(s);return p;
  }));
  if(bottom||force)log.scrollTop=log.scrollHeight;
 }
-start().catch(e=>stop(e.message==='401'?'Link ended':'Connection failed. Use a current browser with X25519 support.'));
+start().catch(e=>stop(e.message==='401'?'Link ended':'Unable to connect. Check your network and browser storage, then retry.'));
 </script></html>`;
   return new Response(html,{headers:{
     'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',

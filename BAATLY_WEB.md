@@ -1,13 +1,17 @@
 # BAATLY Web preview
 
-Use a staging Worker and D1 database with the web migration applied. Install this branch's Flutter build on both phones with API_BASE pointing to that Worker. Visit its HTTPS /web page in a browser that supports Web Crypto X25519. On the phone choose Chats → ⋮ → BAATLY Web, select direct chats and scan the code. Check the address and approve only your own screen.
+Use a staging Worker with D1 migrations 9990 and 9991 and the corresponding Flutter build on both phones. An older selected-chat link needs fresh approval. Open the Worker's HTTPS /web page in a trusted, regular browser profile with Web Crypto X25519 and IndexedDB support. Go to Chats → ⋮ → BAATLY Web on the phone, scan the QR and approve. The two-minute QR deadline applies only to pairing.
 
-The phone can now be closed or powered off. Keep the tab open. Refreshing or closing it discards its in-memory key. Disconnect in the browser or from BAATLY Web on the phone. One browser per account, two-minute QR, eight-hour maximum link. Phone session deletion cascades to its link and queued browser copies. The browser checks for changes every three seconds while active. Network loss can delay revocation on the screen.
+## Session and chat access
 
-## Scope and verification
+The link has no automatic time limit. A non-exportable browser private key and a device token are saved in IndexedDB. Reloading or closing the tab leaves the link intact. The phone identity stays on the phone. Each browser load authenticates with the Worker before rebuilding the view from encrypted records.
 
-- A browser creates its own X25519 key pair. The QR contains its public key, a hash of the session token and the QR deadline. Approval encrypts recent history to the browser and creates per-contact grants using the phone identity. The browser cannot use the normal phone API or acknowledge the phone inbox.
-- Up to 20 selected chats, 30 recent plain texts each, subject to an overall size limit. Notes, locked, archived, blocked, disappearing and vanish chats are excluded during selection. Later edits, deletions and changes to chat locks do not retract browser copies. Revoke before changing privacy settings.
-- Test with two updated users. Confirm that incoming mobile text appears in the browser with its paired phone powered off. Send a reply and reopen the phone to check its sent copy. Confirm a second unselected chat stays excluded. Revoke from the phone and check that the tab clears. Test session deletion and expiry.
-- Browser copies of mobile sends are best effort. Missed copies have no backfill until relinking. Web sends target the other phone and sync to the sender phone. Direct web-to-web delivery, media, groups, calls, edit/delete sync and receipt updates are outside this preview. Older builds cannot read browser messages.
-- Run server typecheck and tests, Flutter analysis and a real two-device staging test before release. Review the device-grant protocol, revocation and privacy behavior before production. The existing main workflows deploy production resources, so keep staging separate.
+Log out on the web or use Disconnect browser on the phone. Deleting the approving phone session also revokes the link. One browser profile per account is supported. Clearing site data, private browsing, storage eviction or replacing device keys can require pairing again. If the site is offline during logout, revoke on the phone as well.
+
+All eligible personal, archived, group and broadcast conversations sync in batches, with no conversation count cap. Each phone snapshot contains up to 30 recent text messages per conversation within the encrypted payload budget. Group and broadcast views are read-only. Conversations missing a peer key are read-only until a key is available. Locked, blocked, disappearing, vanish-mode and private Notes conversations are excluded. Turning on global screenshot blocking excludes all conversations.
+
+The paired phone can be off during direct texting. Both users need updated clients. New conversations, changes to privacy settings, and group snapshots require the phone to sync. Mobile copies are best effort. Recent snapshots refresh on phone saves. Use Sync chats on the phone to retry. Previously shared copies can survive edits and deletion. Disconnect before changing sensitive settings. Direct browser-to-browser delivery, calls, attachments and complete history are outside this preview.
+
+## Release checks
+
+Run server typecheck, tests and Flutter analysis in a configured environment. Use an isolated staging database. Verify large chat lists, relaunch, offline paired phone, both logout paths, read-only conversations and account switching on actual devices. Review device grants, privacy and data retention before production. The main workflows target production resources.

@@ -566,7 +566,7 @@ export { UserHub } from './hub';
 
 export default {
   async scheduled(_ev: ScheduledController, env: Env): Promise<void> {
-    await env.DB.prepare('DELETE FROM web_links WHERE expires<=?').bind(now()).run();
+    await env.DB.prepare('DELETE FROM web_links WHERE expires>0 AND expires<=?').bind(now()).run();
     await expireStatuses(env);
     await expireMedia(env);
     await cleanupRateLimits(env);

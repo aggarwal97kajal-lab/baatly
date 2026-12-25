@@ -195,6 +195,8 @@ class Messenger {
       }
     }
     if (_uid != uid) {
+      _webDevice = null;
+      _webVersions.clear();
       _uid = uid;
       await E2E.instance.load(uid);
       await _loadLocal(uid);
@@ -212,7 +214,10 @@ class Messenger {
     unawaited(StatusService.instance.refresh());
     unawaited(_pullPrivacy());
     _resumeLive();
-    unawaited(_loadBlocks());
+    final webUid = _uid;
+    unawaited(_loadBlocks().then((_) async {
+      if (webUid != null) await _restoreWeb(webUid);
+    }));
     unawaited(CallService.instance.loadLog());
     unawaited(_loadReminders());
     _ensureNotes();
@@ -438,6 +443,8 @@ class Messenger {
     SideLinks.instance.stop();
     _closeSocket();
     _retry?.cancel();
+    _webDevice=null;
+    _webVersions.clear();
     _uid = null;
     _purgeTimer?.cancel();
     _presenceTimer?.cancel();
@@ -514,6 +521,7 @@ class Messenger {
   Future<void> _saveNow() async {
     final uid = _uid;
     if (uid == null || !_s.realChats) return;
+    unawaited(_syncWeb());
     if (_syncNotesProfile()) _s.changed();
     _saveTimer?.cancel();
     try {
@@ -881,63 +889,161 @@ class Messenger {
 
   // Browser access is granted separately per conversation. The account
   // identity stays on this phone. Proofs are encrypted for each peer.
-  bool _webEligible(Chat c) => !_s.shotBlockAll && c.peerId != null &&
-      !c.isGroup && !c.isNotes && !c.isBroadcast && !c.locked && !c.archived &&
-      !c.left && c.disappear == 0 && c.vanishKeep == null && !isBlocked(c.peerId);
+  bool _webEligible(Chat c) => !_s.shotBlockAll && c.isReal && !c.isNotes &&
+      !c.locked && c.disappear == 0 && c.vanishKeep == null && !isBlocked(c.peerId);
 
-  List<Chat> get webChats => _s.chats.where(_webEligible).toList();
+  String? _webDevice;
+  final _webVersions = <String,String>{};
+  bool _webBusy = false, _webAgain = false;
 
-  Future<void> linkWeb(String qr, Set<String> selected) async {
+  Future<void> clearWebLink() async {
+    final uid = _uid;
+    _webDevice = null;
+    _webVersions.clear();
+    if (uid == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('web_device_$uid');
+    await prefs.remove('web_chats_$uid');
+  }
+
+  Future<void> _restoreWeb(String uid) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_uid != uid || _webDevice != null) return;
+    _webDevice = prefs.getString('web_device_$uid');
+    if (_webDevice == null) return;
+    for (final id in prefs.getStringList('web_chats_$uid') ?? <String>[]) {
+      _webVersions[id] = '';
+    }
+    await _syncWeb();
+  }
+
+  Future<String> _webGrant(String me,String peer,String device,String key) =>
+      E2E.instance.seal({'web':device,'owner':me,'peer':peer,'persistent':true},key);
+
+  Future<void> linkWeb(String qr) async {
     final parts = qr.split(':');
     final me = _uid;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (me == null || me != Api.instance.userId || parts.length != 4 ||
-        parts.first != 'BAATLY2' || !RegExp(r'^[0-9a-f]{64}$').hasMatch(parts[1]) ||
-        !RegExp(r'^[\w-]{43}$').hasMatch(parts[2]) || selected.isEmpty ||
-        selected.length > 20) throw const FormatException();
+        parts.first != 'BAATLY3' || !RegExp(r'^[0-9a-f]{64}$').hasMatch(parts[1]) ||
+        !RegExp(r'^[\w-]{43}$').hasMatch(parts[2])) throw const FormatException();
     final until = int.parse(parts.last);
     if (until < now || until > now + 180000) throw const FormatException();
-    final device = parts[2], expires = now + 28800000;
-    final keys = {me:E2E.instance.publicKey};
-    final rows = <Map<String,dynamic>>[];
-    var budget = 260000;
-    for (final chat in webChats.where((c) => selected.contains(c.peerId))) {
-      final id = chat.peerId!;
-      final key = (await _peerToSeal(id)).key;
-      if (key == null || !_webEligible(chat)) throw StateError('Chat unavailable');
-      keys[id] = key;
-      final messages = <Map<String,dynamic>>[];
-      for (final m in chat.messages.reversed) {
-        if (m.kind != MsgKind.text || m.deleted || m.expiresAt != null ||
-            m.media != null || m.text.isEmpty || m.status == MsgStatus.sending) continue;
-        final size = utf8.encode(jsonEncode(m.text)).length;
-        if (size > budget) break;
-        budget -= size;
-        messages.add({'id':m.id,'text':m.text,'time':m.time.millisecondsSinceEpoch,
-          'mine':m.fromMe,'status':m.status.name});
-        if (messages.length == 30) break;
-      }
-      rows.add({'id':id,'key':key,'name':chat.name,'messages':messages.reversed.toList()});
-    }
-    if (rows.length != selected.length) throw StateError('Invalid chats');
-    final proofs = <String,String>{};
-    for (final entry in keys.entries) {
-      proofs[entry.key] = await E2E.instance.seal(
-        {'web':device,'owner':me,'peer':entry.key,'until':expires},entry.value);
-    }
-    final snapshot = await E2E.instance.seal(
-      {'me':me,'device':device,'expires':expires,'rows':rows},device);
-    if (_uid != me || me != Api.instance.userId || DateTime.now().millisecondsSinceEpoch > until) {
-      throw StateError('Link expired');
-    }
+    final device = parts[2];
+    final self = await _webGrant(me,me,device,E2E.instance.publicKey);
+    final snapshot = await E2E.instance.seal({'me':me,'device':device,'version':3},device);
+    if (_uid != me || me != Api.instance.userId) throw StateError('Account changed');
     await Api.instance.request('POST','/v1/web/link',
-      {'hash':parts[1],'device':device,'expires':expires,'proofs':proofs,'snapshot':snapshot});
+      {'hash':parts[1],'device':device,'self':self,'snapshot':snapshot});
+    if (_uid != me) return;
+    _webVersions.clear();
+    _webDevice = device;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('web_device_$me',device);
+    await _syncWeb(report:true);
+  }
+
+  Future<void> refreshWeb() => _syncWeb(report:true);
+
+  Future<void> _syncWeb({bool report=false}) async {
+    if (_webDevice == null || _uid == null || !_s.realChats) return;
+    if (_webBusy) { _webAgain = true; return; }
+    _webBusy = true;
+    final device = _webDevice!;
+    try {
+      await _uploadWeb(_uid!,device);
+    } on ApiException catch (e) {
+      if (e.status == 409 && device==_webDevice) await clearWebLink();
+      if (report) rethrow;
+    } catch (_) {
+      if (report) rethrow;
+    } finally {
+      _webBusy = false;
+      if (_webAgain) { _webAgain=false; unawaited(_syncWeb()); }
+    }
+  }
+
+  Future<void> _uploadWeb(String me,String device) async {
+    bool current() => _uid==me && Api.instance.userId==me && device==_webDevice;
+    final chats = <String,Chat>{
+      for (final c in _s.chats.where(_webEligible))
+        (c.isGroup || c.isBroadcast || c.peerId==null ? 'list:${c.id}' : c.peerId!) : c,
+    };
+    final batch = <Map<String,dynamic>>[];
+    final versions = <String,String>{};
+    var bytes = 0;
+    bool changed = false;
+    Future<void> flush() async {
+      if (batch.isEmpty || !current()) return;
+      await Api.instance.request('POST','/v1/web/chats',{'device':device,'rows':batch});
+      if (!current()) return;
+      changed = true;
+      for (final entry in versions.entries) {
+        if (entry.value.isEmpty) {
+          _webVersions.remove(entry.key);
+        } else {
+          _webVersions[entry.key] = entry.value;
+        }
+      }
+      batch.clear();
+      versions.clear();
+      bytes=0;
+    }
+    final ids = {..._webVersions.keys.where((id)=>!chats.containsKey(id)),...chats.keys};
+    for (final id in ids) {
+      if (!current()) return;
+      final c = chats[id];
+      String? key;
+      final row = <String,dynamic>{'id':id,'device':device};
+      var version = '';
+      if (c==null || !_webEligible(c)) {
+        row['removed']=true;
+      } else {
+        if (!c.isGroup && !c.isBroadcast && c.peerId!=null && !c.left) {
+          key = _peers[id]?.key;
+          if (key==null) {
+            try { key=(await _peer(id)).key; } catch (_) {}
+          }
+        }
+        final messages = <Map<String,dynamic>>[];
+        var budget = 200000;
+        for (final m in c.messages.reversed) {
+          if (m.kind!=MsgKind.text || m.deleted || m.expiresAt!=null ||
+              m.media?['once']==true || m.media?['sched']!=null ||
+              m.text.isEmpty || m.status==MsgStatus.sending) continue;
+          final size = utf8.encode(jsonEncode(m.text)).length;
+          if (size>budget) continue;
+          budget-=size;
+          messages.add({'id':m.id,'text':m.text,'time':m.time.millisecondsSinceEpoch,
+            'mine':m.fromMe,'status':m.status.name,
+            if(c.isGroup && !m.fromMe) 'sender':_peers[m.from]?.name ?? m.from});
+          if (messages.length==30) break;
+        }
+        row.addAll({'name':c.name,'archived':c.archived,'key':key,
+          'kind':c.isBroadcast?'Broadcast':c.isGroup?'Group':'Chat',
+          'messages':messages.reversed.toList()});
+        version=jsonEncode(row);
+        if (_webVersions[id]==version) continue;
+      }
+      if (!current()) return;
+      final box=await E2E.instance.seal(row,device);
+      final proof=key==null?null:await _webGrant(me,id,device,key);
+      if (batch.length>=24 || bytes+box.length>700000) await flush();
+      batch.add({'peer':id,'box':box,if(proof!=null)'proof':proof});
+      versions[id]=version;
+      bytes+=box.length;
+    }
+    await flush();
+    if (changed && current()) {
+      final prefs=await SharedPreferences.getInstance();
+      await prefs.setStringList('web_chats_$me',_webVersions.keys.toList());
+    }
   }
 
   Future<String> _approvedDevice(String owner, String proof, int at) async {
     final key = owner == _uid ? E2E.instance.publicKey : (await _peerToSeal(owner)).key!;
     final grant = await E2E.instance.open(proof,key);
-    if (grant['owner'] != owner || grant['peer'] != _uid || (grant['until'] as int) < at) {
+    if (grant['owner'] != owner || grant['peer'] != _uid || (grant['persistent'] != true && (grant['until'] as int) < at)) {
       throw const FormatException();
     }
     return grant['web'] as String;
