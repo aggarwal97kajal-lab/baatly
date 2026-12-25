@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: baatly-web-checks
+  group: baatly-web-checks-v2
   cancel-in-progress: true
 jobs:
   server:
@@ -24,7 +24,19 @@ jobs:
       - run: npm test
       - run: npx wrangler d1 migrations apply baatly-db --local
       - run: npx wrangler deploy --dry-run
+      - name: Chrome pairing, persistence and logout on local D1
+        run: |
+          npm install --prefix ../tooling --no-save --ignore-scripts playwright-core@1.56.1 jsqr@1.4.0
+          npx wrangler dev --local --ip 127.0.0.1 --port 8787 > /tmp/worker.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" || true' EXIT
+          for i in {1..60}; do
+            if curl --silent --fail http://127.0.0.1:8787/ >/dev/null; then break; fi
+            sleep 1
+          done
+          node ../tooling/web-smoke.mjs || { tail -40 /tmp/worker.log; exit 1; }
   apk:
+    if: "!startsWith(github.event.head_commit.message, 'test(server)')"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
