@@ -654,7 +654,9 @@ class Messenger {
     bool ok;
     switch (ev['type']) {
       case 'msg':
-        ok = await _onMessage(ev);
+        ok = ev['webProof'] == null ? await _onMessage(ev) : await _webMessage(ev, false);
+      case 'webSent':
+        ok = await _webMessage(ev, true);
       case 'receipt':
         _onReceipt(ev);
         ok = true;
@@ -877,7 +879,119 @@ class Messenger {
   // ------------------------------------------------------------------ incoming
   static const _undecrypted = "🔒 This message couldn't be decrypted. Ask them to send it again.";
 
-  Future<bool> _onMessage(Map<String, dynamic> ev) async {
+  // Browser access is granted separately per conversation. The account
+  // identity stays on this phone. Proofs are encrypted for each peer.
+  bool _webEligible(Chat c) => !_s.shotBlockAll && c.peerId != null &&
+      !c.isGroup && !c.isNotes && !c.isBroadcast && !c.locked && !c.archived &&
+      !c.left && c.disappear == 0 && c.vanishKeep == null && !isBlocked(c.peerId);
+
+  List<Chat> get webChats => _s.chats.where(_webEligible).toList();
+
+  Future<void> linkWeb(String qr, Set<String> selected) async {
+    final parts = qr.split(':');
+    final me = _uid;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (me == null || me != Api.instance.userId || parts.length != 4 ||
+        parts.first != 'BAATLY2' || !RegExp(r'^[0-9a-f]{64}$').hasMatch(parts[1]) ||
+        !RegExp(r'^[\w-]{43}$').hasMatch(parts[2]) || selected.isEmpty ||
+        selected.length > 20) throw const FormatException();
+    final until = int.parse(parts.last);
+    if (until < now || until > now + 180000) throw const FormatException();
+    final device = parts[2], expires = now + 28800000;
+    final keys = {me:E2E.instance.publicKey};
+    final rows = <Map<String,dynamic>>[];
+    var budget = 260000;
+    for (final chat in webChats.where((c) => selected.contains(c.peerId))) {
+      final id = chat.peerId!;
+      final key = (await _peerToSeal(id)).key;
+      if (key == null || !_webEligible(chat)) throw StateError('Chat unavailable');
+      keys[id] = key;
+      final messages = <Map<String,dynamic>>[];
+      for (final m in chat.messages.reversed) {
+        if (m.kind != MsgKind.text || m.deleted || m.expiresAt != null ||
+            m.media != null || m.text.isEmpty || m.status == MsgStatus.sending) continue;
+        final size = utf8.encode(jsonEncode(m.text)).length;
+        if (size > budget) break;
+        budget -= size;
+        messages.add({'id':m.id,'text':m.text,'time':m.time.millisecondsSinceEpoch,
+          'mine':m.fromMe,'status':m.status.name});
+        if (messages.length == 30) break;
+      }
+      rows.add({'id':id,'key':key,'name':chat.name,'messages':messages.reversed.toList()});
+    }
+    if (rows.length != selected.length) throw StateError('Invalid chats');
+    final proofs = <String,String>{};
+    for (final entry in keys.entries) {
+      proofs[entry.key] = await E2E.instance.seal(
+        {'web':device,'owner':me,'peer':entry.key,'until':expires},entry.value);
+    }
+    final snapshot = await E2E.instance.seal(
+      {'me':me,'device':device,'expires':expires,'rows':rows},device);
+    if (_uid != me || me != Api.instance.userId || DateTime.now().millisecondsSinceEpoch > until) {
+      throw StateError('Link expired');
+    }
+    await Api.instance.request('POST','/v1/web/link',
+      {'hash':parts[1],'device':device,'expires':expires,'proofs':proofs,'snapshot':snapshot});
+  }
+
+  Future<String> _approvedDevice(String owner, String proof, int at) async {
+    final key = owner == _uid ? E2E.instance.publicKey : (await _peerToSeal(owner)).key!;
+    final grant = await E2E.instance.open(proof,key);
+    if (grant['owner'] != owner || grant['peer'] != _uid || (grant['until'] as int) < at) {
+      throw const FormatException();
+    }
+    return grant['web'] as String;
+  }
+
+  Future<void> _copyToWeb(Chat chat, Message m) async {
+    final me = _uid, peer = chat.peerId;
+    if (me == null || peer == null || !_webEligible(chat) || m.media != null ||
+        m.kind != MsgKind.text || m.expiresAt != null || m.deleted) return;
+    try {
+      final data = await Api.instance.request('POST','/v1/web/copies',{'peer':peer});
+      final copies = <Map<String,String>>[];
+      for (final link in data['links'] as List) {
+        final owner = link['owner'] as String;
+        if (owner != me && owner != peer) continue;
+        final device = await _approvedDevice(owner,link['proof'] as String,DateTime.now().millisecondsSinceEpoch);
+        if (device != link['device']) continue;
+        final box = await E2E.instance.seal({'from':me,'to':peer,'device':device,
+          'id':m.id,'time':m.time.millisecondsSinceEpoch,'text':m.text},device);
+        copies.add({'owner':owner,'device':device,'box':box});
+      }
+      if (copies.isNotEmpty && _uid == me && _webEligible(chat) && !m.deleted) {
+        await Api.instance.request('POST','/v1/web/copies',{'peer':peer,'copies':copies});
+      }
+    } catch (_) { /* Browser delivery is best effort. */ }
+  }
+
+  Future<bool> _webMessage(Map<String,dynamic> ev, bool mine) async {
+    final me = _uid;
+    if (me == null) return false;
+    final other = (mine ? ev['peer'] : ev['from']) as String;
+    final at = ev['at'] as int;
+    if (isBlocked(other)) return true;
+    try {
+      final device = await _approvedDevice(mine ? me : other,ev['webProof'] as String,at);
+      final plain = await E2E.instance.open(ev['body'] as String,device);
+      if (plain['from'] != (mine ? me : other) || plain['to'] != (mine ? other : me) ||
+          plain['id'] != ev['msgId'] || plain['t'] is! String || (plain['t'] as String).length > 2000) return true;
+      if (_uid != me) return false;
+      if (!mine) return _onMessage(ev,webText:plain['t'] as String);
+      final chat = chatById(other);
+      if (chat == null || chat.messages.any((m) => m.id == ev['msgId'])) return true;
+      chat.messages.add(Message(id:ev['msgId'] as String,text:plain['t'] as String,
+        fromMe:true,status:MsgStatus.sent,time:DateTime.fromMillisecondsSinceEpoch(at)));
+      chat.messages.sort((a,b)=>a.time.compareTo(b.time));
+      _s.changed();
+      await _saveNow();
+      return true;
+    } on FormatException {
+      return true;
+    } catch (_) { return false; }
+  }
+
+  Future<bool> _onMessage(Map<String, dynamic> ev, {String? webText}) async {
     final from = ev['from'] as String;
     final msgId = ev['msgId'] as String;
     final body = ev['body'] as String;
@@ -895,7 +1009,7 @@ class Messenger {
     var failed = false;
     var replaced = false;
     try {
-      final plain = await _open(body, peer);
+      final plain = webText == null ? await _open(body, peer) : <String,dynamic>{'t':webText};
       text = plain['t'] as String? ?? '';
       final ts = plain['ts'];
       if (ts is int) at = DateTime.fromMillisecondsSinceEpoch(ts);
@@ -938,6 +1052,7 @@ class Messenger {
       chat.typingName = null;
     } else {
       chat = _chatFor(peer);
+      if (webText != null) ttl = chat.disappear;
       chat.disappear = ttl; // follow the sender's disappearing-messages setting
     }
     chat.typing = false;
@@ -1168,6 +1283,7 @@ class Messenger {
         if (m.media != null) 'md': ({...m.media!}..removeWhere((k, _) => const {'orig', 'tr', 'tx', 'sched', 'paused'}.contains(k))),
       });
       if (!ok) return;
+      unawaited(_copyToWeb(chat, m));
       if (m.status == MsgStatus.sending) m.status = MsgStatus.sent;
       _s.changed();
     } catch (_) {
@@ -2292,3 +2408,4 @@ class Messenger {
     return '${t.day}/${t.month} at $time';
   }
 }
+

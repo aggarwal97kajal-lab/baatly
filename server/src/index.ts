@@ -1,3 +1,5 @@
+import { mobileWeb, browserWeb } from './web';
+import { webPage } from './webPage';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -431,6 +433,12 @@ async function route(c: Ctx): Promise<Response> {
   const { req, url } = c;
   const p = url.pathname.replace(/\/+$/, '') || '/';
   const m = req.method;
+  if (m === 'GET' && p === '/web') return webPage();
+  if (p.startsWith('/web/')) return browserWeb(c,p);
+  if (p.startsWith('/v1/web/')) {
+    const {user,sessionId} = await requireUser(c);
+    return mobileWeb(c,user.id,sessionId,p);
+  }
   if (m === 'GET' && p === '/.well-known/assetlinks.json') return assetLinks(c.env);
   if (m === 'GET' && p === '/') {
     return json({ name: 'baatly-api', ok: true, otp: otpConfigured(c.env) ? 'messagecentral' : demoMode(c.env) ? 'demo' : 'not-configured', push: pushConfigured(c.env), media: mediaConfigured(c.env), rpId: url.hostname });
@@ -558,6 +566,7 @@ export { UserHub } from './hub';
 
 export default {
   async scheduled(_ev: ScheduledController, env: Env): Promise<void> {
+    await env.DB.prepare('DELETE FROM web_links WHERE expires<=?').bind(now()).run();
     await expireStatuses(env);
     await expireMedia(env);
     await cleanupRateLimits(env);
@@ -573,3 +582,4 @@ export default {
     }
   },
 };
+

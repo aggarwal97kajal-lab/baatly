@@ -1,0 +1,197 @@
+import { qrSource } from './webQR';
+
+export function webPage() {
+  const nonce = crypto.randomUUID();
+  const html = `<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BAATLY Web</title>
+<style nonce="${nonce}">
+*{box-sizing:border-box}body{margin:0;color:#392d26;background:#f7f2eb;font:16px/1.55 system-ui,sans-serif}
+main{margin:auto;max-width:1250px;height:100dvh;display:flex;flex-direction:column;padding:0 4vw 4vh}
+header,form,nav{display:flex;align-items:center;gap:12px;padding:16px 0}
+strong{letter-spacing:2px;color:#a43c1c}header span{margin-right:auto;color:#795b4d}
+section{background:white;border-radius:22px;box-shadow:0 10px 40px #5e32110c;overflow:hidden}
+#link{margin:auto;display:flex;align-items:center;padding:5vw;gap:4vw;max-width:880px}
+h1{font-size:clamp(25px,4vw,42px);line-height:1.1;margin:0 0 28px}
+ol{padding-left:22px}li{margin:12px 0}small{color:#786457}
+canvas{display:block;width:min(260px,70vw);image-rendering:pixelated}
+#room{display:grid;grid-template-columns:32% 1fr;min-height:0;flex:1}
+aside,article{display:flex;flex-direction:column;min-width:0;min-height:0}
+aside{padding:15px}article{background:#fff9f2}
+nav,form{padding:14px;background:white}#list,#log{overflow:auto;flex:1}
+#log{padding:20px}p{background:white;width:fit-content;max-width:85%;padding:10px 15px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:14px;margin:6px 0}
+.mine{background:#ffe1ca;margin-left:auto}p small{display:block;font-size:11px;text-align:right}
+input,button{border:0;font:inherit;border-radius:14px;padding:11px 14px;min-width:0}
+input{background:#f7f3ef}form input{flex:1}button{cursor:pointer;background:#a43c1c;color:white}
+#list button{background:white;color:inherit;text-align:left;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:5px}
+#list button:hover,#list .selected{background:#ffebdc}
+#back,[hidden]{display:none!important}#title{overflow-wrap:anywhere}
+@media(max-width:680px){#link{flex-direction:column;overflow:auto;margin:0}#room{display:flex}aside,article{width:100%}
+#room:not(.open) article,.open aside{display:none}#back{display:block!important}header{font-size:14px}}
+</style>
+<main><header><strong>BAATLY</strong><span>Web</span><button id="end">Disconnect</button></header>
+<section id="link"><div><h1>Link your phone</h1>
+<ol><li>Open BAATLY on your phone.</li><li>Go to Chats → ⋮ → BAATLY Web.</li><li>Scan this code and approve the link.</li></ol>
+<small>After linking, you can close the phone app. Keep this tab open for up to 8 hours. Never share this QR code.</small></div>
+<div><canvas id="code" aria-label="Pairing QR"></canvas><div id="status" role="status">Connecting…</div><button id="retry" hidden>New QR code</button></div></section>
+<section id="room" hidden><aside><input id="search" placeholder="Search chats" aria-label="Search chats"><div id="list"></div></aside>
+<article><nav><button id="back">Back</button><b id="title">Choose a chat</b></nav>
+<div id="log"></div><form hidden><input autocomplete="off" placeholder="Message" aria-label="Message" maxlength="2000" required><button>Send</button></form></article></section></main>
+<script nonce="${nonce}">
+${qrSource}
+const $=s=>document.querySelector(s), room=$('#room'), form=$('form'), field=$('form input');
+const enc=new TextEncoder(), random=n=>crypto.getRandomValues(new Uint8Array(n)), subtle=crypto.subtle;
+const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
+const b64=b=>btoa(Array.from(new Uint8Array(b),x=>String.fromCharCode(x)).join('')).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+const raw=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0));
+const pair=()=>subtle.generateKey('X25519',false,['deriveBits']);
+const pub=p=>subtle.exportKey('raw',p.publicKey).then(b64);
+async function dh(p,key){
+ const publicKey=await subtle.importKey('raw',raw(key),'X25519',false,[]);
+ return new Uint8Array(await subtle.deriveBits({name:'X25519',public:publicKey},p.privateKey,256));
+}
+async function derive(a,b,e,from,to){
+ const material=await subtle.importKey('raw',new Uint8Array([...a,...b]),'HKDF',false,['deriveKey']);
+ const salt=new Uint8Array([...raw(e),...raw(from),...raw(to)]);
+ return subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt,info:enc.encode('baatly-msg-v1')},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function seal(data,to){
+ const temp=await pair(),e=await pub(temp);
+ const k=await derive(await dh(temp,to),await dh(identity,to),e,device,to);
+ const iv=random(12), out=new Uint8Array(await subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(JSON.stringify(data))));
+ return JSON.stringify({v:1,e,n:b64(iv),c:b64(out.slice(0,-16)),m:b64(out.slice(-16))});
+}
+async function openBox(body,from){
+ const box=JSON.parse(body);
+ if(box.v!==1)throw Error();
+ const k=await derive(await dh(identity,box.e),await dh(identity,from),box.e,from,device);
+ const plain=await subtle.decrypt({name:'AES-GCM',iv:raw(box.n)},k,new Uint8Array([...raw(box.c),...raw(box.m)]));
+ return JSON.parse(new TextDecoder().decode(plain));
+}
+let token=hex(random(32)), identity,device,me,phone,expires,after=0,ended=false,active='',rows=[],pending=false;
+async function api(path,method='GET',data){
+ const r=await fetch('/web/'+path,{method,headers:{Authorization:'Web '+token,'Content-Type':'application/json'},body:JSON.stringify(data),cache:'no-store',keepalive:method==='DELETE',redirect:'error',signal:AbortSignal.timeout(12000)});
+ if(!r.ok)throw Error(String(r.status));
+ return r.json();
+}
+function stop(message='Link ended'){
+ if(ended)return;
+ ended=true;
+ if(me)api('session','DELETE').catch(()=>{});
+ identity=null;token='';rows=[];room.hidden=true;$('#link').hidden=false;
+ $('#code').width=0;$('#code').hidden=true;$('#status').textContent=message;
+ $('#retry').hidden=false;$('#end').hidden=true;
+ $('#log').replaceChildren();$('#list').replaceChildren();$('#title').textContent='';
+ field.value=$('#search').value='';
+}
+$('#retry').onclick=()=>location.reload();$('#end').onclick=()=>stop();
+addEventListener('pagehide',()=>stop());
+async function start(){
+ identity=await pair();device=await pub(identity);
+ const hash=hex(await subtle.digest('SHA-256',enc.encode(token)));
+ const qr=new QRCode(0,0);
+ const until=Date.now()+120000;
+ qr.addData('BAATLY2:'+hash+':'+device+':'+until);qr.make();
+ const c=$('#code'), g=c.getContext('2d'), n=qr.getModuleCount();
+ c.width=c.height=(n+8)*8;g.fillStyle='white';g.fillRect(0,0,c.width,c.height);
+ g.fillStyle='#261c18';
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.isDark(y,x))g.fillRect((x+4)*8,(y+4)*8,8,8);
+ $('#status').textContent='QR expires in 2 minutes';
+ while(!ended&&Date.now()<until){
+  await new Promise(resolve=>setTimeout(resolve,2000));
+  if(ended)return;
+  let d;
+  try{d=await api('session')}catch(e){if(e.message==='401')continue;throw e}
+  phone=d.x25519;
+  const snap=await openBox(d.snapshot,phone);
+  if(ended||snap.device!==device||snap.expires!==d.expires)throw Error();
+  me=snap.me;rows=snap.rows;expires=d.expires;
+  $('#link').hidden=true;room.hidden=false;$('#code').width=0;
+  $('header span').textContent='Web · until '+new Date(expires).toLocaleTimeString();
+  setTimeout(()=>stop(),Math.max(0,expires-Date.now()));
+  list();return poll();
+ }
+ stop('QR expired');
+}
+async function poll(){
+ while(!ended){
+  if(Date.now()>=expires)return stop();
+  let events;
+  try { events=await api('events?after='+after); }
+  catch(e){
+   if(ended||e.message==='401')throw e;
+   $('header span').textContent='Reconnecting…';
+   await new Promise(resolve=>setTimeout(resolve,5000));
+   continue;
+  }
+  $('header span').textContent='Web · until '+new Date(expires).toLocaleTimeString();
+  if(ended)return;
+  for(const event of events){
+   after=event.seq;
+   const mine=event.author===me;
+   const author=mine?phone:rows.find(r=>r.id===event.author)?.key;
+   if(!author)continue;
+   try{
+    const m=await openBox(event.box,author);
+    const row=rows.find(r=>r.id===(mine?m.to:event.author));
+    if(ended||!row||m.from!==event.author||(!mine&&m.to!==me)||m.device!==device||typeof m.text!=='string')continue;
+    if(row.messages.some(x=>x.id===m.id))continue;
+    row.messages.push({...m,mine,status:'sent'});
+    if(active===row.id)render();else{row.unread=true;list()}
+   }catch{}
+  }
+  await new Promise(resolve=>setTimeout(resolve,3000));
+ }
+}
+function list(){
+ const items=rows.filter(r=>r.name.toLowerCase().includes($('#search').value.toLowerCase()));
+ $('#list').replaceChildren(...items.map(r=>{
+  const b=document.createElement('button');b.textContent=(r.unread?"● ":"")+r.name;b.className=r.id===active?'selected':'';
+  b.onclick=()=>select(r.id);return b;
+ }));
+ if(!items.length)$('#list').textContent='No matching chats';
+}
+function select(chat){
+ if(pending||ended)return;
+ active=chat;field.value='';form.hidden=!chat;$('#log').replaceChildren();
+ room.classList.toggle('open',!!active);
+ const row=rows.find(r=>r.id===chat);
+ if(row)row.unread=false;
+ list();render();
+}
+$('#search').oninput=list;$('#back').onclick=()=>select('');
+form.onsubmit=async e=>{
+ e.preventDefault();const text=field.value.trim();
+ const row=rows.find(r=>r.id===active);
+ if(!row||!text||pending||ended)return;
+ pending=field.disabled=true;
+ const msgId=hex(random(16)), time=Date.now();
+ try{
+  const plain={id:msgId,t:text,from:me,to:active,ts:time};
+  const body=await seal(plain,row.key),self=await seal(plain,phone);
+  await api('send','POST',{to:active,msgId,body,self});
+  if(ended)return;
+  row.messages.push({id:msgId,text,time,mine:true,status:'sent'});
+  field.value='';render(true);
+ }catch{if(!ended)$('#title').textContent='Send unconfirmed. Check your phone before retrying.'}
+ finally{pending=field.disabled=false;field.focus()}
+};
+function render(force=false){
+ const current=rows.find(r=>r.id===active);
+ if(!current)return;
+ $('#title').textContent=current.name;
+ const log=$('#log'),bottom=log.scrollHeight-log.scrollTop-log.clientHeight<70;
+ log.replaceChildren(...current.messages.map(m=>{
+  const p=document.createElement('p');p.textContent=m.text;if(m.mine)p.className='mine';
+  const s=document.createElement('small');s.textContent=new Date(m.time).toLocaleString()+(m.mine?' · '+m.status:'');p.append(s);return p;
+ }));
+ if(bottom||force)log.scrollTop=log.scrollHeight;
+}
+start().catch(e=>stop(e.message==='401'?'Link ended':'Connection failed. Use a current browser with X25519 support.'));
+</script></html>`;
+  return new Response(html,{headers:{
+    'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',
+    'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
+    'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`
+  }});
+}

@@ -1,3 +1,4 @@
+import '../settings/web_link.dart';
 import 'package:flutter/material.dart';
 import '../settings/you_tab.dart';
 import '../settings/busy_mode.dart';
@@ -108,7 +109,9 @@ class _ChatsTabState extends State<ChatsTab> {
                       icon: RoundIconChrome(icon: Icons.more_vert_rounded),
                       padding: EdgeInsets.zero,
                       onSelected: (v) async {
-                        if (v == 'bc') {
+                        if (v == 'web') {
+                          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WebLinkScreen()));
+                        } else if (v == 'bc') {
                           await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BroadcastEditor()));
                         } else if (v == 'qr') {
                           await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QrScreen(scan: true)));
@@ -122,6 +125,7 @@ class _ChatsTabState extends State<ChatsTab> {
                       itemBuilder: (_) => const [
                         PopupMenuItem(value: 'bc', child: Text('New broadcast')),
                         PopupMenuItem(value: 'list', child: Text('New list')),
+                        PopupMenuItem(value: 'web', child: Text('BAATLY Web')),
                         PopupMenuItem(value: 'qr', child: Text('Scan QR code')),
                         PopupMenuItem(value: 'settings', child: Text('Settings')),
                       ],
@@ -636,3 +640,4 @@ class LockedChatsScreen extends StatelessWidget {
     );
   }
 }
+

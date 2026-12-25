@@ -78,7 +78,7 @@ function e164(raw: string): string | null {
   return null;
 }
 
-export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId: string): Promise<Response | null> {
+export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId: string, webProof?: string): Promise<Response | null> {
   const env = c.env;
 
   if (m === 'PUT' && p === '/v1/keys') {
@@ -231,7 +231,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     if (!exists) throw new HttpError(404, 'USER_NOT_FOUND');
     // Blocked: pretend it was sent (like WhatsApp: one tick, never delivered).
     if (isBlocked) return json({ ok: true, at: now() });
-    const ev = await deliver(env, to, { type: 'msg', from: me.id, msgId, body, ...(b.silent ? { silent: true } : {}) });
+    const ev = await deliver(env, to, { type: 'msg', from: me.id, msgId, body, ...(webProof ? { webProof } : {}), ...(b.silent ? { silent: true } : {}) });
     if (!b.silent && pushConfigured(env)) {
       const job = (async () => {
         if (!(await needsPush(env, ev))) return;
@@ -242,7 +242,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
           msgId,
           phone: me.phone,
           // FCM data is limited to 4 KB; big ones (photos with previews) just say "New message".
-          body: body.length < 3000 ? body : '',
+          body: !webProof && body.length < 3000 ? body : '',
         });
       })().catch((e) => console.error('notify failed', e));
       // Reply first; the push notification goes out right after.
@@ -328,3 +328,4 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
 
   return null;
 }
+
