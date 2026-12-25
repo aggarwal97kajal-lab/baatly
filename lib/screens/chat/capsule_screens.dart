@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
 
-import '../../data/api.dart';
 import '../../data/app_state.dart';
 import '../../data/capsules.dart';
 import '../../data/media.dart';
@@ -50,7 +49,6 @@ class _CapsuleCreateScreenState extends State<CapsuleCreateScreen> {
   DateTime? _recSince;
   Timer? _tick;
   bool _busy = false;
-  double _progress = 0;
 
   @override
   void dispose() {
@@ -143,25 +141,18 @@ class _CapsuleCreateScreenState extends State<CapsuleCreateScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    setState(() {
-      _busy = true;
-      _progress = 0;
-    });
+    setState(() => _busy = true);
     try {
       final md = await Capsules.create(
         title: _title.text.trim(),
         note: _note.text.trim(),
         items: _items,
         openAt: _at!,
-        onProgress: (p) {
-          if (mounted) setState(() => _progress = p);
-        },
       );
-      if (mounted) Navigator.pop(context, md);
-    } on ApiException catch (e) {
-      _toast(e.message);
+      // The card goes into the chat now; locking and uploading carry on behind it.
+      if (mounted) return Navigator.pop(context, md);
     } catch (_) {
-      _toast("Couldn't lock the capsule. Check your internet and try again.");
+      _toast("Couldn't read one of these files. Remove it and try again.");
     }
     if (mounted) setState(() => _busy = false);
   }
@@ -253,12 +244,7 @@ class _CapsuleCreateScreenState extends State<CapsuleCreateScreen> {
               const SizedBox(height: 6),
               row(Icons.event_rounded, at == null ? 'Choose when it opens' : capsuleDate(at), sub: at == null ? null : 'Opens on', onTap: _date),
               const SizedBox(height: 10),
-              if (_busy) ...[
-                ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(value: _progress == 0 ? null : _progress, minHeight: 6)),
-                const SizedBox(height: 8),
-                Text('Locking… keep this page open', textAlign: TextAlign.center, style: TextStyle(color: bc.muted)),
-              ] else
-                FilledButton(onPressed: _ready ? _lock : null, child: const Text('Lock capsule')),
+              FilledButton(onPressed: _ready && !_busy ? _lock : null, child: const Text('Lock capsule')),
             ]),
           ),
         ),
@@ -284,6 +270,10 @@ class _CapsuleContentState extends State<CapsuleContent> {
     final m = widget.m;
     final messenger = ScaffoldMessenger.of(context);
     if (!Capsules.isOpen(m)) {
+      if (Capsules.needsSealing(m)) {
+        messenger.showSnackBar(const SnackBar(content: Text('This capsule is still being locked')));
+        return;
+      }
       final at = Capsules.opensAt(m);
       if (DateTime.now().isBefore(at)) {
         messenger.showSnackBar(SnackBar(content: Text('This capsule opens on ${capsuleDate(at)}')));
@@ -308,6 +298,8 @@ class _CapsuleContentState extends State<CapsuleContent> {
     final at = Capsules.opensAt(widget.m);
     final open = Capsules.isOpen(widget.m);
     final ready = !DateTime.now().isBefore(at);
+    final sealing = Capsules.needsSealing(widget.m);
+    final p = widget.m.progress;
     return InkWell(
       onTap: _tap,
       child: SizedBox(
@@ -321,7 +313,9 @@ class _CapsuleContentState extends State<CapsuleContent> {
             Text(_inside(md), textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: widget.fg.withOpacity(0.75))),
             const SizedBox(height: 8),
             Text(
-              _busy ? 'Opening…' : (open ? 'Tap to view' : (ready ? 'Tap to open' : 'Opens ${capsuleDate(at)}')),
+              sealing
+                  ? (widget.m.busy ? (p == null ? 'Locking…' : 'Locking… ${(p * 100).round()}%') : 'Waiting for internet to lock')
+                  : _busy ? 'Opening…' : (open ? 'Tap to view' : (ready ? 'Tap to open' : 'Opens ${capsuleDate(at)}')),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: widget.accent),
             ),
@@ -337,14 +331,17 @@ class CapsuleViewScreen extends StatelessWidget {
   final Message m;
   const CapsuleViewScreen({super.key, required this.m});
 
+  // Files appear as they unlock.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: AppState.instance, builder: (context, _) => _page(context));
+
+  Widget _page(BuildContext context) {
     final bc = context.bc;
     final title = (m.media?['title'] as String?) ?? 'Capsule';
     final open = (m.media?['open'] as Map?)?.cast<String, dynamic>() ?? {};
-    final items = [for (final x in (open['items'] as List? ?? [])) if (File((x as Map)['p'] as String).existsSync()) x.cast<String, dynamic>()];
+    final items = [for (final x in (open['items'] as List? ?? [])) if ((x as Map)['gone'] != true && (x['p'] == null || File(x['p'] as String).existsSync())) x.cast<String, dynamic>()];
     final note = open['note'] as String? ?? '';
-    final lost = (open['lost'] as num?)?.toInt() ?? 0;
+    final lost = (open['items'] as List? ?? []).where((x) => (x as Map)['gone'] == true).length + ((open['lost'] as num?)?.toInt() ?? 0);
     final seen = items.where((x) => x['t'] != 'voice').toList();
     return Scaffold(
       appBar: AppBar(title: Text(title)),
@@ -367,6 +364,9 @@ class CapsuleViewScreen extends StatelessWidget {
             physics: const NeverScrollableScrollPhysics(),
             children: [
               for (final x in seen)
+                if (x['p'] == null)
+                  ClipRRect(borderRadius: BorderRadius.circular(18), child: ColoredBox(color: bc.raised, child: const Center(child: CircularProgressIndicator())))
+                else
                 GestureDetector(
                   onTap: () => x['t'] == 'video'
                       ? Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VideoPlayerScreen(path: x['p'] as String)))
@@ -381,7 +381,7 @@ class CapsuleViewScreen extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          for (final (i, x) in items.where((x) => x['t'] == 'voice').indexed)
+          for (final (i, x) in items.where((x) => x['t'] == 'voice' && x['p'] != null).indexed)
             Container(
               padding: const EdgeInsets.all(12),
               margin: const EdgeInsets.only(bottom: 10),

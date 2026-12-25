@@ -1,3 +1,4 @@
+import 'package:baatly/data/e2e.dart';
 import 'package:baatly/data/capsules.dart';
 import 'package:baatly/data/messenger.dart';
 import 'package:baatly/data/models.dart';
@@ -42,5 +43,17 @@ void main() {
     m.media!['open'] = {'note': 'Happy Diwali!', 'items': <Map<String, dynamic>>[]};
     await tester.pumpWidget(app(CapsuleViewScreen(m: m)));
     expect(find.text('Happy Diwali!'), findsOneWidget);
+  });
+
+  test('A shared contact that lost its type is shown as a contact again', () {
+    final m = Message(id: 'k1', text: '', fromMe: false, time: DateTime(2026, 12, 25), media: {'name': 'Asha', 'phone': '+911234567890'});
+    expect(Message.fromJson(m.toJson()).kind, MsgKind.contact);
+  });
+
+  test('A box locked with a chosen key opens with that key only', () async {
+    final key = List<int>.filled(32, 7);
+    final box = await E2E.lockWith([1, 2, 3], key);
+    expect(await E2E.unlockInBackground(box, key), [1, 2, 3]);
+    await expectLater(E2E.unlockInBackground(box, List<int>.filled(32, 8)), throwsA(anything));
   });
 }

@@ -184,6 +184,38 @@ class BigFiles {
     await tmp.rename(out.path);
   }
 
+  /// Brings the locked pieces to this phone as they are, for a key that comes later.
+  static Future<void> fetchLocked(String id, int size, int cs, File out) async {
+    final pieces = (size + cs - 1) ~/ cs;
+    final tmp = File('${out.path}.part');
+    final sink = await tmp.open(mode: FileMode.write);
+    try {
+      for (var i = 0; i < pieces; i++) {
+        await sink.writeFrom(await _retry(() => Api.instance.getRangeStreamed(id, i * (cs + _tag), min(cs, size - i * cs) + _tag, (_) {})));
+      }
+    } finally {
+      await sink.close();
+    }
+    await tmp.rename(out.path);
+  }
+
+  /// Unlocks a file saved by [fetchLocked], piece by piece.
+  static Future<void> unlockFile(File locked, List<int> key, int size, int cs, File out) async {
+    final pieces = (size + cs - 1) ~/ cs;
+    final tmp = File('${out.path}.part');
+    final src = await locked.open();
+    final sink = await tmp.open(mode: FileMode.write);
+    try {
+      for (var i = 0; i < pieces; i++) {
+        await sink.writeFrom(await _dec(await src.read(min(cs, size - i * cs) + _tag), key, i));
+      }
+    } finally {
+      await src.close();
+      await sink.close();
+    }
+    await tmp.rename(out.path);
+  }
+
   static String _b64(List<int> b) => base64Encode(b);
   static List<int> _unb64(String s) => base64Decode(s);
 }

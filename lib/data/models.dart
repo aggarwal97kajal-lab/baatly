@@ -87,7 +87,7 @@ class Message {
         if (receiptAt.isNotEmpty) 'ra': receiptAt,
       };
 
-  factory Message.fromJson(Map<String, dynamic> j) => _fromJson(j)
+  factory Message.fromJson(Map<String, dynamic> j) => _heal(_fromJson(j))
     ..from = j['f'] as String?
     ..deleted = j['dl'] == true
     ..reactions.addAll({for (final e in ((j['rx'] as Map?) ?? {}).entries) e.key.toString(): e.value.toString()})
@@ -95,6 +95,12 @@ class Message {
     ..deliveredBy.addAll([for (final x in (j['db'] as List? ?? [])) x.toString()])
     ..readBy.addAll([for (final x in (j['rb'] as List? ?? [])) x.toString()])
     ..receiptAt.addAll({for (final e in ((j['ra'] as Map?) ?? {}).entries) e.key.toString(): (e.value as num).toInt()});
+
+  /// Contacts shared before 26 Dec 2026 arrived without their type and showed blank.
+  static Message _heal(Message m) {
+    if (m.kind == MsgKind.text && m.text.isEmpty && m.media?['phone'] is String && m.media?['name'] is String) m.kind = MsgKind.contact;
+    return m;
+  }
 
   static Message _fromJson(Map<String, dynamic> j) => Message(
         id: j['id'] as String,

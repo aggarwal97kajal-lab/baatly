@@ -474,6 +474,7 @@ class Messenger {
     _paused = false;
     unawaited(_connect());
     unawaited(SideLinks.instance.start());
+    unawaited(Capsules.keepAll());
     StatusService.instance.refreshSoon();
   }
 
@@ -1184,7 +1185,27 @@ class Messenger {
     unawaited(_deliver(chat, m));
   }
 
-  static const _fileKinds = {MsgKind.image, MsgKind.voice, MsgKind.doc, MsgKind.video};
+  static const _fileKinds = {MsgKind.image, MsgKind.voice, MsgKind.doc, MsgKind.video, MsgKind.capsule};
+
+  /// Locks and uploads a capsule while its card already sits in the chat.
+  Future<void> _sealCapsule(Chat chat, Message m) async {
+    if (!Capsules.needsSealing(m)) return;
+    if (m.busy) throw StateError('already sealing');
+    m.busy = true;
+    _s.changed();
+    try {
+      await Capsules.seal(m, onProgress: (p) {
+        m.progress = p;
+        _s.changed();
+      });
+      unawaited(Capsules.keep(chat, m));
+    } finally {
+      m.busy = false;
+      m.progress = null;
+      _s.changed();
+      await _saveNow();
+    }
+  }
 
   Future<void> _deliver(Chat chat, Message m) async {
     if (chat.isBroadcast) {
@@ -1194,10 +1215,12 @@ class Messenger {
     if (chat.isNotes) {
       m.status = MsgStatus.read;
       _s.changed();
+      if (m.kind == MsgKind.capsule) unawaited(_sealCapsule(chat, m).then((_) {}, onError: (_) {}));
       return;
     }
     try {
-      if (_fileKinds.contains(m.kind) && m.media?['id'] == null) {
+      if (m.kind == MsgKind.capsule) await _sealCapsule(chat, m);
+      if (m.kind != MsgKind.capsule && _fileKinds.contains(m.kind) && m.media?['id'] == null) {
         await _uploadMedia(m);
       }
       final ttl = m.expiresAt == null ? 0 : m.expiresAt!.difference(m.time).inSeconds;
@@ -1205,7 +1228,7 @@ class Messenger {
         't': m.text,
         'ts': m.time.millisecondsSinceEpoch,
         if (ttl > 0) 'ttl': ttl,
-        if (m.media != null) 'md': ({...m.media!}..removeWhere((k, _) => const {'orig', 'tr', 'tx', 'sched', 'paused', 'open', 'rem'}.contains(k))),
+        if (m.media != null) 'md': ({...m.media!}..removeWhere((k, _) => const {'orig', 'tr', 'tx', 'sched', 'paused'}.contains(k) || Capsules.localKeys.contains(k))),
       });
       if (!ok) return;
       if (m.status == MsgStatus.sending) m.status = MsgStatus.sent;
@@ -1740,6 +1763,12 @@ class Messenger {
   /// Location / contact / event / poll: no file, just details.
   void sendCard(Chat chat, MsgKind kind, Map<String, dynamic> md, {String text = '', bool forwarded = false}) {
     if (forwarded) md['fw'] = true;
+    // The other phone goes by this; without it the card arrives as a blank message.
+    if (kind != MsgKind.text) md['type'] ??= kind.name;
+    if (kind == MsgKind.capsule && forwarded) {
+      if (md['src'] != null) return; // not locked yet: nothing to pass on
+      md.removeWhere((k, _) => Capsules.localKeys.contains(k));
+    }
     final m = Message(
       id: _newId(),
       text: text,
@@ -1754,7 +1783,7 @@ class Messenger {
     if (chat.archived) chat.archived = false;
     _s.changed();
     if (chat.isReal) unawaited(_deliver(chat, m));
-    if (kind == MsgKind.capsule) unawaited(Capsules.keep(chat, m));
+    if (kind == MsgKind.capsule && forwarded) unawaited(Capsules.keep(chat, m));
   }
 
   String? get myId => _uid;

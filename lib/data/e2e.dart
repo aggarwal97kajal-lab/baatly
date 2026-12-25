@@ -130,6 +130,12 @@ class E2E {
   // so these run here.
   static Future<(List<int>, List<int>)> lockInBackground(List<int> data) => E2E.detached().lock(data);
 
+  /// Locks with a key chosen by the caller; [unlock] opens it.
+  static Future<List<int>> lockWith(List<int> data, List<int> key) async {
+    final box = await E2E.detached()._aead.encrypt(data, secretKey: SecretKey(key));
+    return [...box.nonce, ...box.cipherText, ...box.mac.bytes];
+  }
+
   static Future<List<int>> unlockInBackground(List<int> blob, List<int> key) => E2E.detached().unlock(blob, key);
 
   Future<List<int>> unlock(List<int> blob, List<int> key) {
