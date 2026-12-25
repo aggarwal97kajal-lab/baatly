@@ -1,6 +1,6 @@
 import { qrSource } from './webQR';
 
-export function webPage() {
+export function webPage(online=false) {
   const nonce = crypto.randomUUID();
   const html = `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -31,8 +31,8 @@ input{background:#f7f3ef}form input{flex:1}button{cursor:pointer;background:#a43
 </style>
 <main><header><strong>BAATLY</strong><span>Web</span><button id="end">Log out</button></header>
 <section id="link"><div><h1>Link your phone</h1>
-<ol><li>Open BAATLY on your phone.</li><li>Go to Chats → ⋮ → BAATLY Web.</li><li>Scan this code and approve the link.</li></ol>
-<small>After linking, you can close the phone app. Stay signed in until you log out. Only use a trusted browser. Never share this QR code.</small></div>
+${online ? '<ol><li>Scan with your phone camera.</li><li>Open the link and tap <b>Approve login</b>.</li><li>Keep the phone tab open to try two-way messaging.</li></ol><small>For the Android app, use BAATLY Online Test → Chats → ⋮ → BAATLY Web instead. Test accounts only.</small>' : '<ol><li>Open BAATLY on your phone.</li><li>Go to Chats → ⋮ → BAATLY Web.</li><li>Scan this code and approve the link.</li></ol>'}
+<small><br> Stay signed in until you log out. Only use a trusted browser. Never share this QR code.</small></div>
 <div><canvas id="code" aria-label="Pairing QR"></canvas><div id="status" role="status">Connecting…</div><button id="retry" hidden>Try again</button></div></section>
 <section id="room" hidden><aside><input id="search" placeholder="Search chats" aria-label="Search chats"><div id="list"></div></aside>
 <article><nav><button id="back">Back</button><b id="title">Choose a chat</b></nav>
@@ -142,7 +142,7 @@ async function start(){
  const hash=hex(await subtle.digest('SHA-256',enc.encode(token)));
  const qr=new QRCode(0,0);
  const until=Date.now()+120000;
- qr.addData('BAATLY3:'+hash+':'+device+':'+until);qr.make();
+ qr.addData((${online} ? location.origin+'/pair#':'')+'BAATLY3:'+hash+':'+device+':'+until);qr.make();
  const c=$('#code'), g=c.getContext('2d'), n=qr.getModuleCount();
  c.width=c.height=(n+8)*8;g.fillStyle='white';g.fillRect(0,0,c.width,c.height);
  g.fillStyle='#261c18';
@@ -264,7 +264,90 @@ function render(force=false){
  }));
  if(bottom||force)log.scrollTop=log.scrollHeight;
 }
-start().catch(e=>stop(e.message==='401'?'Link ended':'Unable to connect. Check your network and browser storage, then retry.'));
+// For the isolated online preview only, a normal phone camera can open
+// the approval screen. Only a new test identity can be paired this way.
+async function mobilePreview(){
+ const parts=location.hash.slice(1).split(':');
+ history.replaceState(null,'','/pair');
+ const [version,hash,target,deadline]=parts;
+ const noLink=()=>stop('QR expired. Open a fresh code on your computer.');
+ $('#code').hidden=true;$('#end').hidden=true;$('#retry').hidden=true;
+ const intro=$('#link div');
+ intro.replaceChildren();
+ const heading=document.createElement('h1'),note=document.createElement('div'),approve=document.createElement('button');
+ heading.textContent='Link a test account?';
+ note.textContent='Approve only a QR you opened on your own computer. This creates a new BAATLY test account with a private chat between these two screens. Use test messages only.';
+ approve.textContent='Approve login';
+ intro.append(heading,note);
+ $('#status').replaceChildren(approve);
+ if(version!=='BAATLY3'||parts.length!==4||!/^[a-f0-9]{64}$/.test(hash)||!/^[-_a-zA-Z0-9]{43}$/.test(target)||!Number.isSafeInteger(+deadline)||+deadline<Date.now()||+deadline>Date.now()+180000)return noLink();
+ let auth;
+ async function mobile(path,body,method='POST'){
+  const r=await fetch('/v1/'+path,{method,headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+auth.token}:{})},body:JSON.stringify(body),cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+  if(!r.ok)throw Error(String(r.status));
+  return r.json();
+ }
+ approve.onclick=async()=>{
+  if(+deadline<Date.now())return noLink();
+  approve.disabled=true;approve.textContent='Linking…';
+  try{
+   identity=await pair();device=await pub(identity);
+   auth=await mobile('preview/new',{});
+   await mobile('keys',{x25519:device},'PUT');
+   const owner=auth.user.id;
+   const snapshot=await seal({me:owner,device:target,version:3},target);
+   const self=await seal({web:target,owner,peer:owner,persistent:true},device);
+   await mobile('web/link',{hash,device:target,self,snapshot});
+   const welcome={id:hex(random(16)),text:'Connected! Send a test message between this computer and your phone.',time:Date.now(),mine:false};
+   const box=await seal({id:'@phone',name:'My phone',device:target,kind:'Chat',archived:false,key:device,messages:[welcome]},target);
+   await mobile('web/chats',{device:target,rows:[{peer:'@phone',box,proof:self}]});
+   rows=[{id:'computer',key:target,name:'My computer',messages:[]}];
+   $('#link').hidden=true;room.hidden=false;$('#end').hidden=false;
+   $('header span').textContent='Test · Keep this tab open';
+   select('computer');
+   $('#back').hidden=true;
+   $('#end').onclick=async()=>{
+    try{await mobile('web/link',undefined,'DELETE');stop('Logged out')}
+    catch{alert('Could not disconnect. Retry or log out on your computer.')}
+   };
+   form.onsubmit=async e=>{
+    e.preventDefault();
+    const text=field.value.trim();
+    if(!text||pending||ended)return;
+    pending=field.disabled=true;
+    try{
+     const id=hex(random(16)),time=Date.now();
+     const box=await seal({id,time,text,device:target,from:'@phone',to:owner},target);
+     await mobile('preview/message',{device:target,box});
+     if(ended)return;
+     rows[0].messages.push({id,time,text,mine:true,status:'sent'});field.value='';render(true);
+    }catch{$('#title').textContent='Message not sent. Check connection.'}
+    finally{pending=field.disabled=false;field.focus()}
+   };
+   while(!ended){
+    try{
+     const current=await mobile('web/link',undefined,'GET');
+     if(current.device!==target)return stop('Logged out');
+     const {events}=await mobile('inbox',undefined,'GET');
+     if(ended)return;
+     for(const event of events){
+      if(event.type!=='previewText')continue;
+      const data=await openBox(event.body,target);
+      if(ended)return;
+      if(data.from!==owner||data.to!=='@phone'||data.id!==event.msgId)continue;
+      if(!rows[0].messages.some(m=>m.id===data.id)){
+       rows[0].messages.push({id:data.id,time:data.ts,text:data.t,mine:false});render(true);
+      }
+     }
+     if(events.length)await mobile('inbox/ack',{ids:events.map(e=>e.id)});
+     $('header span').textContent='Test · Keep this tab open';
+    }catch{$('header span').textContent='Reconnecting…'}
+    await new Promise(resolve=>setTimeout(resolve,2500));
+   }
+  }catch(e){stop('Pairing failed. Scan a new QR in a recent Chrome or Safari browser.')}
+ };
+}
+(${online} && location.pathname==='/pair' ? mobilePreview() : start()).catch(e=>stop(e.message==='401'?'Link ended':'Unable to connect. Check your network and browser storage, then retry.'));
 </script></html>`;
   return new Response(html,{headers:{
     'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',

@@ -94,6 +94,12 @@ export async function browserWeb(c:Context,path:string) {
   const grant=await db.prepare('SELECT proof FROM web_chats WHERE link=? AND peer=?').bind(hash,b.to).first<{proof:string|null}>();
   check(grant?.proof);
   check([b.body,b.self,b.history].every(x=>typeof x==='string' && x.length>0 && x.length<32000));
+  if(c.env.WEB_PREVIEW==='online' && b.to==='@phone'){
+    await limit(c.env,'previewtext',link.owner,120,60);
+    await deliver(c.env,link.owner,{type:'previewText',msgId:b.msgId,body:b.body});
+    await db.prepare('INSERT INTO web_events(link,author,box) VALUES(?,?,?)').bind(hash,'@web',b.history).run();
+    return json({ok:true});
+  }
   const me=await db.prepare('SELECT id,phone,name,username,about FROM users WHERE id=?').bind(link.owner)
     .first<{id:string;phone:string;name:string;username:string|null;about:string}>();
   check(me);

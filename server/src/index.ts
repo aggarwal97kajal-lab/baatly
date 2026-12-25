@@ -447,9 +447,20 @@ async function route(c: Ctx): Promise<Response> {
       const token=await createSession(c.env,id,'guest','BAATLY Test');
       return json({token,user,isNew:true,hasPasskey:false});
     }
+    if (m==='GET' && p==='/pair') return webPage(true);
+    if (m==='POST' && p==='/v1/preview/message') {
+      const {user,sessionId}=await requireUser(c);
+      const b=await readJson<{device:string;box:string}>(req);
+      if(typeof b.box!=='string'||b.box.length>32000)throw new HttpError(400,'BAD_BOX');
+      await limit(c.env,'previewtext',user.id,120,60);
+      const r=await c.env.DB.prepare("INSERT INTO web_events(link,author,box) SELECT token_hash,'@phone',? FROM web_links WHERE owner=? AND parent=? AND device=?")
+        .bind(b.box,user.id,sessionId,b.device).run();
+      if(!r.meta.changes)throw new HttpError(409,'UNLINKED');
+      return json({ok:true});
+    }
     if (p === '/v1/contacts/match') return json({contacts:[],users:[]});
   }
-  if (m === 'GET' && p === '/web') return webPage();
+  if (m === 'GET' && p === '/web') return webPage(c.env.WEB_PREVIEW==='online');
   if (p.startsWith('/web/')) return browserWeb(c,p);
   if (p.startsWith('/v1/web/')) {
     const {user,sessionId} = await requireUser(c);

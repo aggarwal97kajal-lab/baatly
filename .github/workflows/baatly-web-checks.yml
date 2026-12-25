@@ -190,3 +190,7 @@ jobs:
           curl -fsS --retry 8 --retry-all-errors --retry-delay 5 "$URL/web" -o /tmp/page.html
           grep -q 'BAATLY Web' /tmp/page.html
           test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$URL/v1/auth/otp/send")" = 404
+      - name: Verify deployed QR login and two-way messaging using two Chrome profiles
+        run: |
+          npm install --prefix ../tooling --no-save --ignore-scripts playwright-core@1.56.1 jsqr@1.4.0
+          node ../tooling/online-smoke.mjs
