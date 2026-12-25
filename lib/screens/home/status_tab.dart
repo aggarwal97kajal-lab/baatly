@@ -270,6 +270,20 @@ class _StoryCard extends StatelessWidget {
   }
 }
 
+/// This person's current status, if they have one (hidden people excluded).
+StatusItem? statusOf(String? userId) {
+  final s = AppState.instance;
+  if (userId == null || s.hiddenStatus.contains(userId)) return null;
+  for (final i in s.statuses) {
+    if (i.ownerId == userId && i.slides.isNotEmpty) return i;
+  }
+  return null;
+}
+
+/// Ring with one piece per update: coloured = not seen, grey = seen.
+Widget statusRing(StatusItem item, Widget child) =>
+    _Ring(seen: [for (final x in item.slides) x.seen], segments: item.slides.length, active: true, child: child);
+
 class _Ring extends StatelessWidget {
   final int segments;
   final bool active;

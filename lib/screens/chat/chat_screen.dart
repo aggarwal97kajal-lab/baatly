@@ -964,6 +964,11 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(listenable: AppState.instance, builder: (context, _) => _themed(context));
 
+  Future<void> _setVanish(bool on) async {
+    final ok = await Messenger.instance.setVanish(chat, on);
+    if (!ok && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't change vanish mode. Check your internet.")));
+  }
+
   bool _shotHeld = false;
 
   /// Screenshots stay blocked while this chat is in vanish mode.
@@ -1158,21 +1163,6 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         actions: [
           if (!chat.isNotes && !chat.isBroadcast) ...[
-            if (chat.isReal && chat.peerId != null && !chat.isNotes)
-              Tooltip(
-                message: 'Vanish mode',
-                child: Transform.scale(
-                  scale: 0.75,
-                  child: Switch(
-                    value: chat.vanishKeep != null,
-                    thumbIcon: WidgetStateProperty.all(const Icon(Icons.local_fire_department_rounded)),
-                    onChanged: (on) async {
-                      final ok = await Messenger.instance.setVanish(chat, on);
-                      if (!ok && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't change vanish mode. Check your internet.")));
-                    },
-                  ),
-                ),
-              ),
             IconButton(
               onPressed: chat.peerId != null ? () => CallService.instance.start(chat, video: true) : () => GroupCallService.instance.start(chat, video: true),
               icon: const Icon(Icons.videocam_outlined),
@@ -1186,6 +1176,7 @@ class _ChatScreenState extends State<ChatScreen> {
             onSelected: (v) {
               if (v == 'search') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatSearchScreen(chat: chat)));
               if (v == 'media') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatMediaScreen(chat: chat)));
+              if (v == 'vanish') _setVanish(chat.vanishKeep == null);
               if (v == 'theme') _chatTheme();
               if (v == 'translate') translateSettings(context, chat).then((_) => _autoTranslate());
               if (v == 'info') {
@@ -1196,6 +1187,16 @@ class _ChatScreenState extends State<ChatScreen> {
               if (!chat.isNotes && !chat.isBroadcast) const PopupMenuItem(value: 'info', child: Text('View info')),
               const PopupMenuItem(value: 'search', child: Text('Search')),
               const PopupMenuItem(value: 'media', child: Text('Media, links and docs')),
+              if (chat.isReal && chat.peerId != null && !chat.isNotes)
+                PopupMenuItem(
+                  value: 'vanish',
+                  child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    const Text('Vanish mode'),
+                    const SizedBox(width: 16),
+                    // The whole row is the button; the switch only shows the state.
+                    IgnorePointer(child: Transform.scale(scale: 0.75, child: Switch(value: chat.vanishKeep != null, onChanged: (_) {}))),
+                  ]),
+                ),
               const PopupMenuItem(value: 'theme', child: Text('Chat theme')),
               if (chat.isReal && !chat.isNotes) const PopupMenuItem(value: 'translate', child: Text('Translate')),
             ],
@@ -1214,8 +1215,24 @@ class _ChatScreenState extends State<ChatScreen> {
             Container(
               width: double.infinity,
               color: context.primary.withOpacity(0.18),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: const Text('Vanish mode on · screenshots blocked · new messages disappear when you turn it off', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+              padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
+              child: Row(children: [
+                Icon(Icons.local_fire_department_rounded, color: context.primary),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Vanish mode is on', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                    Text('New messages disappear when turned off', style: TextStyle(fontSize: 11.5)),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  // The app's theme makes these full width, which a Row can't lay out.
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 36), padding: const EdgeInsets.symmetric(horizontal: 16)),
+                  onPressed: () => _setVanish(false),
+                  child: const Text('Turn off'),
+                ),
+              ]),
             ),
           if (chat.pinnedId != null)
             Builder(builder: (context) {
@@ -2454,19 +2471,82 @@ class CallRecordBubble extends StatelessWidget {
   }
 }
 
-/// Chat header line. Always the full text ("last seen yesterday at 11:30 pm"),
-/// shrunk to fit when the header is narrow.
-class _HeaderSubtitle extends StatelessWidget {
+/// Chat header line. "last seen today at 2:31 PM" is shown in full, then slides
+/// left until only "2:31 PM" is left. Another day stays: "yesterday at 11:30 PM".
+/// Anything else (online, typing…) is still, shrunk to fit.
+class _HeaderSubtitle extends StatefulWidget {
   final String text;
   final TextStyle style;
   const _HeaderSubtitle({super.key, required this.text, required this.style});
 
   @override
-  Widget build(BuildContext context) => FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Text(text, maxLines: 1, style: style),
-      );
+  State<_HeaderSubtitle> createState() => _HeaderSubtitleState();
+}
+
+class _HeaderSubtitleState extends State<_HeaderSubtitle> with SingleTickerProviderStateMixin {
+  late final AnimationController _slide;
+  Timer? _wait;
+
+  /// The part that slides away; empty when nothing should move.
+  String get _gone {
+    for (final p in const ['last seen today at ', 'last seen ']) {
+      if (widget.text.startsWith(p) && widget.text.contains(' at ')) return p;
+    }
+    return '';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _slide = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+    if (_gone.isNotEmpty) {
+      _wait = Timer(const Duration(milliseconds: 1600), () {
+        if (mounted) _slide.forward();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    _slide.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gone = _gone;
+    if (gone.isEmpty) {
+      return FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(widget.text, maxLines: 1, style: widget.style));
+    }
+    final curve = CurvedAnimation(parent: _slide, curve: Curves.easeInOut);
+    return LayoutBuilder(
+      builder: (context, box) => SizedBox(
+        width: box.maxWidth,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const NeverScrollableScrollPhysics(),
+          child: Row(children: [
+            ClipRect(
+              child: AnimatedBuilder(
+                animation: curve,
+                builder: (_, child) => Align(alignment: Alignment.centerRight, widthFactor: 1 - curve.value, child: child),
+                child: Text(gone, maxLines: 1, style: widget.style),
+              ),
+            ),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: box.maxWidth),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(widget.text.substring(gone.length), maxLines: 1, style: widget.style),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 /// Simple copy of a message for the Message info screen.

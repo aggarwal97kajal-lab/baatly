@@ -1,3 +1,9 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show ImageFilter;
+import 'package:flutter/services.dart';
+import '../../data/secure_screen.dart';
+import 'status_tab.dart';
 import 'package:flutter/material.dart';
 import '../settings/you_tab.dart';
 import '../settings/busy_mode.dart';
@@ -371,88 +377,128 @@ class _ChatRow extends StatelessWidget {
   const _ChatRow({required this.chat});
 
   void _menu(BuildContext context) {
-    final s = AppState.instance;
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
       builder: (_) => SafeArea(
         minimum: const EdgeInsets.only(bottom: 32),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(
-            leading: Icon(chat.favourite ? Icons.favorite_rounded : Icons.favorite_border_rounded),
-            title: Text(chat.favourite ? 'Remove from favourites' : 'Add to favourites'),
-            onTap: () {
-              Navigator.pop(context);
-              s.toggle(() => chat.favourite = !chat.favourite);
-            },
-          ),
-          ListTile(
-            leading: Icon(chat.pinned ? Icons.push_pin_outlined : Icons.push_pin_rounded),
-            title: Text(chat.pinned ? 'Unpin' : 'Pin'),
-            onTap: () {
-              s.toggle(() => chat.pinned = !chat.pinned);
-              Navigator.pop(context);
-            },
-          ),
-          ListTile(
-            leading: Icon(chat.muted ? Icons.volume_up_rounded : Icons.volume_off_rounded),
-            title: Text(chat.muted ? 'Unmute' : 'Mute'),
-            subtitle: chat.muted ? Text(muteLabel(chat)) : null,
-            onTap: () {
-              Navigator.pop(context);
-              showMuteDialog(context, chat);
-            },
-          ),
-          ListTile(
-            leading: Icon(chat.locked ? Icons.lock_open_rounded : Icons.lock_outline_rounded),
-            title: Text(chat.locked ? 'Unlock chat' : 'Lock chat'),
-            subtitle: chat.locked ? null : const Text('Hide it in Locked chats, open with fingerprint'),
-            onTap: () async {
-              Navigator.pop(context);
-              if (!await unlockWithFingerprint(chat.locked ? 'Unlock this chat' : 'Lock this chat')) return;
-              s.toggle(() => chat.locked = !chat.locked);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.archive_outlined),
-            title: Text(chat.archived ? 'Unarchive' : 'Archive'),
-            onTap: () {
-              s.toggle(() => chat.archived = !chat.archived);
-              Navigator.pop(context);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.mark_chat_unread_outlined),
-            title: const Text('Mark as unread'),
-            onTap: () {
-              s.toggle(() => chat.unread = chat.unread == 0 ? 1 : chat.unread);
-              Navigator.pop(context);
-            },
-          ),
-          if (!chat.isRealGroup || chat.left)
-            ListTile(
-              leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB3261E)),
-              title: Text(chat.isRealGroup ? 'Delete group' : 'Delete chat', style: const TextStyle(color: Color(0xFFB3261E))),
-              onTap: () async {
-                Navigator.pop(context);
-                final ok = await showDialog<bool>(
-                  context: context,
-                  builder: (d) => AlertDialog(
-                    title: Text(chat.isRealGroup ? 'Delete "${chat.name}"?' : 'Delete chat with ${chat.name}?'),
-                    content: const Text('Messages will be removed from this phone.'),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-                      TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Delete', style: TextStyle(color: Color(0xFFB3261E)))),
-                    ],
-                  ),
-                );
-                if (ok == true) s.deleteChat(chat);
-              },
-            ),
-        ]),
+        child: Column(mainAxisSize: MainAxisSize.min, children: _options(context)),
       ),
     );
+  }
+
+  /// Holding the photo: read the latest messages without marking them read,
+  /// with the same options as the menu underneath.
+  Future<void> _preview(BuildContext context) async {
+    HapticFeedback.vibrate();
+    final secure = chat.vanishKeep != null;
+    if (secure) unawaited(SecureScreen.hold());
+    await showGeneralDialog<void>(
+      context: context,
+      useRootNavigator: false,
+      barrierDismissible: true,
+      barrierLabel: 'Close preview',
+      barrierColor: const Color(0x73000000),
+      transitionDuration: const Duration(milliseconds: 180),
+      transitionBuilder: (_, a, __, child) => FadeTransition(
+        opacity: a,
+        child: ScaleTransition(scale: Tween(begin: 0.94, end: 1.0).animate(CurvedAnimation(parent: a, curve: Curves.easeOut)), child: child),
+      ),
+      pageBuilder: (page, _, __) => _ChatPreview(
+        chat: chat,
+        options: _options(context),
+        onOpen: () {
+          Navigator.pop(page);
+          _open(context);
+        },
+      ),
+    );
+    if (secure) unawaited(SecureScreen.release());
+  }
+
+  void _open(BuildContext context) {
+    AppState.instance.openChat(chat);
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(chat: chat)));
+  }
+
+  Widget _avatar(double size) => Hero(tag: 'av-${chat.id}', child: Avatar(initials: chat.initials, colorIndex: chat.colorIndex, photo: chat.photo, size: size, online: chat.online || chat.presence == 'online'));
+
+  List<Widget> _options(BuildContext context) {
+    final s = AppState.instance;
+    return [
+        ListTile(
+          leading: Icon(chat.favourite ? Icons.favorite_rounded : Icons.favorite_border_rounded),
+          title: Text(chat.favourite ? 'Remove from favourites' : 'Add to favourites'),
+          onTap: () {
+            Navigator.pop(context);
+            s.toggle(() => chat.favourite = !chat.favourite);
+          },
+        ),
+        ListTile(
+          leading: Icon(chat.pinned ? Icons.push_pin_outlined : Icons.push_pin_rounded),
+          title: Text(chat.pinned ? 'Unpin' : 'Pin'),
+          onTap: () {
+            s.toggle(() => chat.pinned = !chat.pinned);
+            Navigator.pop(context);
+          },
+        ),
+        ListTile(
+          leading: Icon(chat.muted ? Icons.volume_up_rounded : Icons.volume_off_rounded),
+          title: Text(chat.muted ? 'Unmute' : 'Mute'),
+          subtitle: chat.muted ? Text(muteLabel(chat)) : null,
+          onTap: () {
+            Navigator.pop(context);
+            showMuteDialog(context, chat);
+          },
+        ),
+        ListTile(
+          leading: Icon(chat.locked ? Icons.lock_open_rounded : Icons.lock_outline_rounded),
+          title: Text(chat.locked ? 'Unlock chat' : 'Lock chat'),
+          subtitle: chat.locked ? null : const Text('Hide it in Locked chats, open with fingerprint'),
+          onTap: () async {
+            Navigator.pop(context);
+            if (!await unlockWithFingerprint(chat.locked ? 'Unlock this chat' : 'Lock this chat')) return;
+            s.toggle(() => chat.locked = !chat.locked);
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.archive_outlined),
+          title: Text(chat.archived ? 'Unarchive' : 'Archive'),
+          onTap: () {
+            s.toggle(() => chat.archived = !chat.archived);
+            Navigator.pop(context);
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.mark_chat_unread_outlined),
+          title: const Text('Mark as unread'),
+          onTap: () {
+            s.toggle(() => chat.unread = chat.unread == 0 ? 1 : chat.unread);
+            Navigator.pop(context);
+          },
+        ),
+        if (!chat.isRealGroup || chat.left)
+          ListTile(
+            leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB3261E)),
+            title: Text(chat.isRealGroup ? 'Delete group' : 'Delete chat', style: const TextStyle(color: Color(0xFFB3261E))),
+            onTap: () async {
+              Navigator.pop(context);
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (d) => AlertDialog(
+                  title: Text(chat.isRealGroup ? 'Delete "${chat.name}"?' : 'Delete chat with ${chat.name}?'),
+                  content: const Text('Messages will be removed from this phone.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+                    TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Delete', style: TextStyle(color: Color(0xFFB3261E)))),
+                  ],
+                ),
+              );
+              if (ok == true) s.deleteChat(chat);
+            },
+          ),
+    ];
   }
 
   @override
@@ -460,84 +506,29 @@ class _ChatRow extends StatelessWidget {
     final bc = context.bc;
     final m = chat.last;
     final unread = chat.unread > 0;
-    String preview = '';
-    IconData? pIcon;
-    if (m != null && m.deleted) {
-      pIcon = Icons.block_rounded;
-      preview = m.fromMe ? 'You deleted this message' : 'This message was deleted';
-    } else if (m != null && m.kind == MsgKind.system) {
-      preview = m.text;
-    } else if (m != null && m.media?['mention'] is Map) {
-      pIcon = Icons.alternate_email_rounded;
-      preview = m.fromMe ? 'You mentioned them in your status' : 'Mentioned you in their status';
-    } else if (m != null && m.kind == MsgKind.call) {
-      final v = m.media?['v'] == true;
-      final missed = m.media?['missed'] == true;
-      pIcon = v ? Icons.videocam_rounded : Icons.call_rounded;
-      preview = !m.fromMe && missed ? (v ? 'Missed video call' : 'Missed voice call') : (v ? 'Video call' : 'Voice call');
-    } else if (m != null && m.kind == MsgKind.checklist) {
-      pIcon = Icons.checklist_rounded;
-      preview = (m.media?['title'] as String?) ?? 'Checklist';
-    } else if (m != null && m.kind == MsgKind.ledger) {
-      pIcon = Icons.currency_rupee_rounded;
-      preview = (m.media?['title'] as String?) ?? 'Hisaab';
-    } else if (m != null && m.kind == MsgKind.poll) {
-      pIcon = Icons.poll_rounded;
-      preview = (m.media?['q'] as String?) ?? 'Poll';
-    } else if (m != null && m.kind == MsgKind.location) {
-      pIcon = Icons.location_on_rounded;
-      preview = m.media?['live'] == true ? 'Live location' : 'Location';
-    } else if (m != null && m.kind == MsgKind.contact) {
-      pIcon = Icons.person_rounded;
-      preview = (m.media?['name'] as String?) ?? 'Contact';
-    } else if (m != null && m.kind == MsgKind.event) {
-      pIcon = Icons.event_rounded;
-      preview = (m.media?['title'] as String?) ?? 'Event';
-    } else if (m != null && m.kind == MsgKind.video) {
-      pIcon = Icons.videocam_rounded;
-      preview = m.text.trim().isEmpty ? 'Video' : m.text.replaceAll('\n', ' ');
-    } else if (m != null && m.kind == MsgKind.image && m.media?['once'] == true) {
-      pIcon = Icons.looks_one_outlined;
-      preview = 'Photo';
-    } else if (m != null) {
-      if (m.kind == MsgKind.image && m.media?['stk'] == true) {
-        pIcon = Icons.emoji_emotions_outlined;
-        preview = 'Sticker';
-      } else if (m.kind == MsgKind.image && m.media?['gif'] == true) {
-        pIcon = Icons.gif_box_outlined;
-        preview = 'GIF';
-      } else if (m.kind == MsgKind.image) {
-        pIcon = Icons.photo_camera_rounded;
-        preview = m.text.trim().isEmpty ? 'Photo' : m.text.replaceAll('\n', ' ');
-      } else if (m.kind == MsgKind.doc) {
-        pIcon = Icons.insert_drive_file_rounded;
-        preview = (m.media?['name'] as String?) ?? 'Document';
-      } else if (m.kind == MsgKind.voice && m.media?['audio'] == true) {
-        pIcon = Icons.headphones_rounded;
-        preview = (m.media?['name'] as String?) ?? 'Audio';
-      } else if (m.kind == MsgKind.voice) {
-        pIcon = Icons.mic_rounded;
-        preview = 'Voice message · ${MediaFiles.fmtDur(m.voiceSeconds)}';
-      } else {
-        preview = m.text.replaceAll('\n', ' ');
-      }
-    }
+    final status = chat.isGroup ? null : statusOf(chat.peerId);
+    var (pIcon, preview) = messagePreview(m);
     if (m != null && chat.isGroup && m.from != null && !m.fromMe && m.kind != MsgKind.system && !m.deleted) {
       preview = '${Messenger.instance.nameFor(m.from!)}: $preview';
     }
     return InkWell(
-      onTap: () {
-        AppState.instance.openChat(chat);
-        Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(chat: chat)));
-      },
+      onTap: () => _open(context),
       onLongPress: () => _menu(context),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
         child: Row(children: [
           GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => showProfilePeek(context, chat),
-            child: Hero(tag: 'av-${chat.id}', child: Avatar(initials: chat.initials, colorIndex: chat.colorIndex, photo: chat.photo, size: 54, online: chat.online || chat.presence == 'online')),
+            // Has a status: open it. Otherwise the photo, as before.
+            onTap: () {
+              if (status == null) {
+                showProfilePeek(context, chat);
+              } else {
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => StatusViewer(item: status)));
+              }
+            },
+            onLongPress: () => _preview(context),
+            child: status == null ? _avatar(54) : statusRing(status, _avatar(46)),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -633,6 +624,211 @@ class LockedChatsScreen extends StatelessWidget {
               : ListView.builder(itemCount: list.length, itemBuilder: (_, i) => _ChatRow(chat: list[i])),
         );
       },
+    );
+  }
+}
+
+/// One-line description of a message for the chat list: icon and text.
+(IconData?, String) messagePreview(Message? m) {
+  String preview = '';
+  IconData? pIcon;
+  if (m != null && m.deleted) {
+    pIcon = Icons.block_rounded;
+    preview = m.fromMe ? 'You deleted this message' : 'This message was deleted';
+  } else if (m != null && m.kind == MsgKind.system) {
+    preview = m.text;
+  } else if (m != null && m.media?['mention'] is Map) {
+    pIcon = Icons.alternate_email_rounded;
+    preview = m.fromMe ? 'You mentioned them in your status' : 'Mentioned you in their status';
+  } else if (m != null && m.kind == MsgKind.call) {
+    final v = m.media?['v'] == true;
+    final missed = m.media?['missed'] == true;
+    pIcon = v ? Icons.videocam_rounded : Icons.call_rounded;
+    preview = !m.fromMe && missed ? (v ? 'Missed video call' : 'Missed voice call') : (v ? 'Video call' : 'Voice call');
+  } else if (m != null && m.kind == MsgKind.checklist) {
+    pIcon = Icons.checklist_rounded;
+    preview = (m.media?['title'] as String?) ?? 'Checklist';
+  } else if (m != null && m.kind == MsgKind.ledger) {
+    pIcon = Icons.currency_rupee_rounded;
+    preview = (m.media?['title'] as String?) ?? 'Hisaab';
+  } else if (m != null && m.kind == MsgKind.poll) {
+    pIcon = Icons.poll_rounded;
+    preview = (m.media?['q'] as String?) ?? 'Poll';
+  } else if (m != null && m.kind == MsgKind.location) {
+    pIcon = Icons.location_on_rounded;
+    preview = m.media?['live'] == true ? 'Live location' : 'Location';
+  } else if (m != null && m.kind == MsgKind.contact) {
+    pIcon = Icons.person_rounded;
+    preview = (m.media?['name'] as String?) ?? 'Contact';
+  } else if (m != null && m.kind == MsgKind.event) {
+    pIcon = Icons.event_rounded;
+    preview = (m.media?['title'] as String?) ?? 'Event';
+  } else if (m != null && m.kind == MsgKind.video) {
+    pIcon = Icons.videocam_rounded;
+    preview = m.text.trim().isEmpty ? 'Video' : m.text.replaceAll('\n', ' ');
+  } else if (m != null && m.kind == MsgKind.image && m.media?['once'] == true) {
+    pIcon = Icons.looks_one_outlined;
+    preview = 'Photo';
+  } else if (m != null) {
+    if (m.kind == MsgKind.image && m.media?['stk'] == true) {
+      pIcon = Icons.emoji_emotions_outlined;
+      preview = 'Sticker';
+    } else if (m.kind == MsgKind.image && m.media?['gif'] == true) {
+      pIcon = Icons.gif_box_outlined;
+      preview = 'GIF';
+    } else if (m.kind == MsgKind.image) {
+      pIcon = Icons.photo_camera_rounded;
+      preview = m.text.trim().isEmpty ? 'Photo' : m.text.replaceAll('\n', ' ');
+    } else if (m.kind == MsgKind.doc) {
+      pIcon = Icons.insert_drive_file_rounded;
+      preview = (m.media?['name'] as String?) ?? 'Document';
+    } else if (m.kind == MsgKind.voice && m.media?['audio'] == true) {
+      pIcon = Icons.headphones_rounded;
+      preview = (m.media?['name'] as String?) ?? 'Audio';
+    } else if (m.kind == MsgKind.voice) {
+      pIcon = Icons.mic_rounded;
+      preview = 'Voice message · ${MediaFiles.fmtDur(m.voiceSeconds)}';
+    } else {
+      preview = m.text.replaceAll('\n', ' ');
+    }
+  }
+  return (pIcon, preview);
+}
+
+class _ChatPreview extends StatelessWidget {
+  final Chat chat;
+  final List<Widget> options;
+  final VoidCallback onOpen;
+  const _ChatPreview({required this.chat, required this.options, required this.onOpen});
+
+  @override
+  Widget build(BuildContext context) {
+    final bc = context.bc;
+    // Newest first, for the reversed list. Nothing here marks anything as read.
+    final list = [for (final m in chat.messages.reversed) if (m.media?['sched'] == null) m].take(40).toList();
+    // The "unread" line goes above the oldest unread message.
+    var left = chat.unread;
+    var line = -1;
+    for (var i = 0; i < list.length && left > 0; i++) {
+      if (!list[i].fromMe) {
+        left--;
+        line = i;
+      }
+    }
+    final sub = chat.isRealGroup ? Messenger.instance.memberLine(chat) : (chat.presence ?? '');
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => Navigator.pop(context),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: SafeArea(
+          minimum: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: GestureDetector(
+                onTap: onOpen,
+                child: Material(
+                  color: bc.bg,
+                  borderRadius: BorderRadius.circular(22),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(children: [
+                    Container(
+                      color: bc.surface,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Row(children: [
+                        Avatar(initials: chat.initials, colorIndex: chat.colorIndex, photo: chat.photo, size: 38),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(chat.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: bc.text)),
+                            if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: bc.muted)),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                    Expanded(
+                      child: ChatBackground(
+                        photoPath: chat.themePhoto,
+                        wallpaper: chat.themeWallpaper == null ? null : Wallpaper.values[chat.themeWallpaper!.clamp(0, Wallpaper.values.length - 1)],
+                        child: list.isEmpty
+                            ? Center(child: Text('No messages yet', style: TextStyle(color: bc.muted)))
+                            : ListView.builder(
+                                reverse: true,
+                                padding: const EdgeInsets.all(12),
+                                itemCount: list.length,
+                                itemBuilder: (context, i) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                                  if (i == line)
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(vertical: 8),
+                                      child: Text(
+                                        chat.unread == 1 ? '1 unread message' : '${chat.unread} unread messages',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.primary),
+                                      ),
+                                    ),
+                                  _bubble(context, list[i]),
+                                ]),
+                              ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: 280, maxHeight: MediaQuery.of(context).size.height * 0.5),
+              child: Material(
+                color: bc.surface,
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: ListTileTheme.merge(
+                    dense: true,
+                    child: Column(mainAxisSize: MainAxisSize.min, children: options),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _bubble(BuildContext context, Message m) {
+    final bc = context.bc;
+    final (icon, text) = messagePreview(m);
+    final plain = !m.deleted && m.kind == MsgKind.text && m.media?['mention'] == null;
+    final photo = !m.deleted && m.kind == MsgKind.image && m.media?['once'] != true && m.mediaPath != null && File(m.mediaPath!).existsSync();
+    final fg = m.fromMe ? Colors.white : bc.text;
+    return Align(
+      alignment: m.fromMe ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 250),
+        margin: const EdgeInsets.symmetric(vertical: 3),
+        padding: const EdgeInsets.fromLTRB(13, 8, 13, 6),
+        decoration: BoxDecoration(color: m.fromMe ? context.primary : bc.surface, borderRadius: BorderRadius.circular(16)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          if (chat.isGroup && !m.fromMe && m.from != null)
+            Text(Messenger.instance.nameFor(m.from!), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.primary)),
+          if (photo)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.file(File(m.mediaPath!), width: 200, height: 150, cacheWidth: 600, fit: BoxFit.cover),
+              ),
+            ),
+          if (!photo || m.text.trim().isNotEmpty)
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              if (icon != null) ...[Icon(icon, size: 16, color: fg.withOpacity(0.8)), const SizedBox(width: 5)],
+              Flexible(child: Text(plain ? m.text : text, style: TextStyle(fontSize: 14, color: fg))),
+            ]),
+          Text(hhmm(m.time), style: TextStyle(fontSize: 10.5, color: fg.withOpacity(0.7))),
+        ]),
+      ),
     );
   }
 }

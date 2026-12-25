@@ -38,7 +38,7 @@ class _TourState extends State<_Tour> {
     (tourNewChat, 'New chat', 'Start a chat or create a group.'),
     (tourCamera, 'Camera', 'Take a photo and send it to your chats.'),
     (tourMenu, 'Menu', 'Settings, new list, broadcast and QR scan. Change your chat wallpaper in Settings.'),
-    (tourNav[0], 'Chats', 'All your conversations.'),
+    (tourNav[0], 'Chats', 'All your conversations. Hold a photo to preview a chat without opening it.'),
     (tourNav[1], 'Status', 'Share and view status updates.'),
     (tourNav[2], 'Calls', 'Voice and video call history.'),
     (tourNav[3], 'Community', 'Keep related groups together.'),
