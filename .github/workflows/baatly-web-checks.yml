@@ -129,10 +129,13 @@ jobs:
           yes | $SDKM --install "ndk;29.0.13113456" > /dev/null || true
 
 
-      - run: flutter build apk --release --target-platform android-arm64 --dart-define=API_BASE=https://baatly-web-test.pitaragames.workers.dev --dart-define=WEB_PREVIEW=true
+      - run: flutter build apk --release --split-per-abi --target-platform android-arm64 --dart-define=API_BASE=https://baatly-web-test.pitaragames.workers.dev --dart-define=WEB_PREVIEW=true
       - name: Verify test build
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk baatly-online-test.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk baatly-online-test.apk
+          unzip -Z1 baatly-online-test.apk | grep "^lib/" | cut -d/ -f2 | sort -u > /tmp/abis
+          test "$(cat /tmp/abis)" = arm64-v8a
+          ls -lh baatly-online-test.apk
           BT=$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
           "$BT/apksigner" verify baatly-online-test.apk
           "$BT/aapt" dump badging baatly-online-test.apk > /tmp/metadata
