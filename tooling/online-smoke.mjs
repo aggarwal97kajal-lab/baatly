@@ -41,6 +41,7 @@ try{
  await desktop.locator('#emoji button').first().click();
  assert.ok(await desktop.locator('form input').inputValue());
  await desktop.locator('form input').fill('');
+ assert.ok(await desktop.evaluate(async()=> (await document.fonts.load('16px BaatlyDevanagari','हिंदी')).length>0));
  await desktop.screenshot({path:'/tmp/chat.png'});
  console.log('Both directions delivered');
  await desktop.reload();

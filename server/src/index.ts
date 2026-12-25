@@ -1,3 +1,4 @@
+import { devanagari } from './webFont';
 import { mobileWeb, browserWeb } from './web';
 import { webPage } from './webPage';
 import {
@@ -461,6 +462,11 @@ async function route(c: Ctx): Promise<Response> {
     if (p === '/v1/contacts/match') return json({contacts:[],users:[]});
   }
   if (m === 'GET' && p === '/web') return webPage(c.env.WEB_PREVIEW==='online');
+  if (m==='GET' && p==='/web/devanagari.woff2') {
+    return new Response(Uint8Array.from(atob(devanagari), c=>c.charCodeAt(0)), {
+      headers:{'Content-Type':'font/woff2','Cache-Control':'public, max-age=86400'}
+    });
+  }
   if (p.startsWith('/web/')) return browserWeb(c,p);
   if (p.startsWith('/v1/web/')) {
     const {user,sessionId} = await requireUser(c);
