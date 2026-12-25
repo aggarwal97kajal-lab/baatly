@@ -24,6 +24,10 @@ enum CallState { calling, ringing, incoming, connecting, connected, ended }
 
 /// One voice/video call. Media goes phone-to-phone (WebRTC, DTLS-SRTP).
 class CallSession extends ChangeNotifier {
+  /// Routes from the other side, kept until their answer is applied.
+  final earlyRoutes = <RTCIceCandidate>[];
+  bool remoteSet = false;
+
   final String id;
   final String peerId;
   final String peerName;
@@ -87,10 +91,19 @@ class CallService {
 
   String _newId() => base64Url.encode(List<int>.generate(12, (_) => _rnd.nextInt(256))).replaceAll('=', '');
 
+  List<dynamic>? _iceCache;
+  DateTime _iceAt = DateTime(0);
+
   Future<List<dynamic>> _ice() async {
+    if (_iceCache != null && DateTime.now().difference(_iceAt) < const Duration(hours: 1)) return _iceCache!;
     try {
       final d = await Api.instance.request('GET', '/v1/calls/ice');
-      return d['iceServers'] as List? ?? [];
+      final list = d['iceServers'] as List? ?? [];
+      if (list.isNotEmpty) {
+        _iceCache = list;
+        _iceAt = DateTime.now();
+      }
+      return list;
     } catch (_) {
       return [
         {'urls': ['stun:stun.l.google.com:19302']}
@@ -112,8 +125,13 @@ class CallService {
     }
     s.pc!.onTrack = (e) {
       if (e.streams.isNotEmpty) {
+        if (e.track.kind == 'video') {
+          // The audio track may have bound this same stream already; setting it
+          // again is ignored, so clear first or the picture stays blank.
+          s.remoteView.srcObject = null;
+          s.remoteVideo = true;
+        }
         s.remoteView.srcObject = e.streams.first;
-        if (e.track.kind == 'video') s.remoteVideo = true;
         s.changed();
       }
     };
@@ -251,7 +269,22 @@ class CallService {
         s.state = CallState.connecting;
         s.changed();
         final d = jsonDecode(ev['data'] as String) as Map<String, dynamic>;
-        unawaited(s.pc?.setRemoteDescription(RTCSessionDescription(d['sdp'] as String, d['type'] as String)));
+        unawaited(s.pc?.setRemoteDescription(RTCSessionDescription(d['sdp'] as String, d['type'] as String)).then((_) {
+          s.remoteSet = true;
+          for (final c in s.earlyRoutes) {
+            unawaited(s.pc?.addCandidate(c));
+          }
+          s.earlyRoutes.clear();
+        }));
+      case 'ice':
+        final j = jsonDecode(ev['data'] as String) as Map<String, dynamic>;
+        final c = RTCIceCandidate(j['candidate'] as String?, j['sdpMid'] as String?, j['sdpMLineIndex'] as int?);
+        // A route can overtake the answer itself: hold it until that is in.
+        if (s.remoteSet) {
+          unawaited(s.pc?.addCandidate(c));
+        } else {
+          s.earlyRoutes.add(c);
+        }
       case 'reoffer':
         unawaited(_onReoffer(s, ev['data'] as String));
       case 'reanswer':
@@ -273,7 +306,13 @@ class CallService {
   /// Opened from the incoming-call notification.
   Future<void> openIncoming(String callId) async {
     if (callId.startsWith('grp-')) return GroupCallService.instance.openIncoming(callId);
-    if (current != null) return;
+    if (current != null) {
+      if (current!.id == callId && Notifier.instance.answerCall == callId) {
+        Notifier.instance.answerCall = null;
+        await accept();
+      }
+      return;
+    }
     try {
       final d = await Api.instance.request('GET', '/v1/calls/$callId');
       final c = (d['call'] as Map).cast<String, dynamic>();
@@ -287,11 +326,17 @@ class CallService {
     final s = CallSession(id: id, peerId: from, peerName: name, outgoing: false, video: video, state: CallState.incoming)..remoteOffer = offer;
     current = s;
     unawaited(_signal(s, 'ringing'));
-    unawaited(Notifier.instance.ring(id, name, video));
+    final answerNow = Notifier.instance.answerCall == id;
+    if (answerNow) {
+      Notifier.instance.answerCall = null;
+    } else {
+      unawaited(Notifier.instance.ring(id, name, video));
+    }
     s._ringTimer = Timer(const Duration(seconds: 45), () {
       if (s.state == CallState.incoming) unawaited(hangUp(reason: 'Missed call', silent: true));
     });
     _open(s);
+    if (answerNow) unawaited(accept());
   }
 
   Future<void> accept() async {
@@ -306,8 +351,19 @@ class CallService {
       final o = jsonDecode(s.remoteOffer!) as Map<String, dynamic>;
       await s.pc!.setRemoteDescription(RTCSessionDescription(o['sdp'] as String, o['type'] as String));
       final answer = await s.pc!.createAnswer();
+      // Don't wait for the routes: send the answer now, each route as it appears.
+      final early = <RTCIceCandidate>[];
+      var answered = false;
+      Future<void> route(RTCIceCandidate c) => _signal(s, 'ice', jsonEncode({'candidate': c.candidate, 'sdpMid': c.sdpMid, 'sdpMLineIndex': c.sdpMLineIndex}));
+      s.pc!.onIceCandidate = (c) {
+        answered ? unawaited(route(c)) : early.add(c);
+      };
       await s.pc!.setLocalDescription(answer);
-      await _signal(s, 'answer', await _gathered(s.pc!));
+      await _signal(s, 'answer', jsonEncode({'sdp': answer.sdp, 'type': answer.type}));
+      answered = true;
+      for (final c in early) {
+        unawaited(route(c));
+      }
     } catch (_) {
       await hangUp(reason: "Couldn't connect");
     }

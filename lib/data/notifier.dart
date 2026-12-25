@@ -75,6 +75,7 @@ class Notifier {
         final j = jsonDecode(p) as Map;
         pendingChat = j['chat'] as String?;
         pendingCall = j['call'] as String?;
+        if (launch?.notificationResponse?.actionId == 'answer_call') answerCall = pendingCall;
         if (j['cb'] != null && launch?.notificationResponse?.actionId == 'call_back') {
           pendingCallBack = (peer: j['chat'] as String, video: j['cb'] == 'v');
           pendingChat = null;
@@ -97,6 +98,7 @@ class Notifier {
       e164.startsWith('+91') && e164.length == 13 ? '+91 ${e164.substring(3, 8)} ${e164.substring(8)}' : e164;
 
   static String _preview(Map<String, dynamic> plain) {
+    if (plain['vm'] == 1) return 'New message'; // vanish mode
     if ((plain['md'] as Map?)?['mention'] != null) return 'Mentioned you in their status';
     final md = (plain['md'] as Map?)?.cast<String, dynamic>();
     final t = (plain['t'] as String? ?? '').trim();
@@ -128,6 +130,9 @@ class Notifier {
   }
 
   String? pendingCall;
+
+  /// Call whose "Answer" button was tapped: pick it up without asking again.
+  String? answerCall;
   void Function(String callId)? onOpenCall;
 
   static const _callChannel = AndroidNotificationChannel(
@@ -568,6 +573,7 @@ class Notifier {
         return;
       }
       pendingCall = call;
+      if (r.actionId == 'answer_call') answerCall = call;
       onOpenCall?.call(call);
       return;
     }

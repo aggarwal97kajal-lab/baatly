@@ -901,7 +901,7 @@ class Messenger {
       if (ts is int) at = DateTime.fromMillisecondsSinceEpoch(ts);
       ttl = (plain['ttl'] as int?) ?? 0;
       md = (plain['md'] as Map?)?.cast<String, dynamic>();
-      for (final k in const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs']) {
+      for (final k in const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz']) {
         if (plain.containsKey(k)) control = {k: plain[k]};
       }
     } catch (_) {
@@ -922,6 +922,10 @@ class Messenger {
     if (ev['ctl'] == true && control == null && !failed) return true;
     // Control messages (delete for everyone, view-once opened, poll votes).
     if (control != null) {
+      if (control.containsKey('vz')) {
+        if (ev['group'] == null) _applyVanish(_chatFor(peer), control['vz'] == true);
+        return true;
+      }
       _onControl(from, control);
       return true;
     }
@@ -1182,6 +1186,8 @@ class Messenger {
 
   /// Builds the encrypted request (path + body) for a payload, without sending it.
   Future<(String, Map<String, dynamic>)?> _seal(Chat chat, String msgId, Map<String, dynamic> payload, {bool silent = false, String? onlyTo}) async {
+    // Tells the other phone to keep the text out of its notification.
+    if (!silent && chat.vanishKeep != null) payload = {...payload, 'vm': 1};
     if (chat.groupId != null && onlyTo == null) {
       if (chat.left) return null;
       final bodies = <String, String>{};
@@ -1199,6 +1205,27 @@ class Messenger {
     if (peer.key == null) return null; // they haven't opened the new app yet; retried on next sync
     final body = await E2E.instance.seal(payload, peer.key!);
     return ('/v1/messages', {'to': to, 'msgId': msgId, 'body': body, if (silent) 'silent': true});
+  }
+
+  // ------------------------------------------------------------------ vanish mode
+  /// Turns it on or off for both sides. False: couldn't tell the other phone.
+  Future<bool> setVanish(Chat chat, bool on) async {
+    if (!await _sendPayload(chat, _newId(), {'vz': on}, silent: true)) return false;
+    _applyVanish(chat, on);
+    return true;
+  }
+
+  void _applyVanish(Chat chat, bool on) {
+    if (on) {
+      chat.vanishKeep ??= [for (final m in chat.messages) m.id];
+    } else {
+      final keep = chat.vanishKeep?.toSet();
+      if (keep == null) return;
+      chat.messages.removeWhere((m) => !keep.contains(m.id) && m.media?['sched'] == null);
+      chat.vanishKeep = null;
+    }
+    _s.changed();
+    unawaited(_saveNow());
   }
 
   // ------------------------------------------------------------------ scheduled messages
