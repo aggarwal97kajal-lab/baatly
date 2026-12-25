@@ -11,6 +11,8 @@ try{
    page.on('response',r=>{if(r.status()>=400&&r.status()!==401)console.log(r.status(),new URL(r.url()).pathname)});
  }
  await desktop.goto(origin+'/web');
+ assert.equal(await desktop.locator('header strong').evaluate(e=>getComputedStyle(e).color),'rgb(200, 85, 61)');
+ assert.equal(await desktop.locator('body').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(251, 246, 239)');
  await desktop.locator('#help').click();
  await desktop.locator('#guide button').click();
  await desktop.setViewportSize({width:1440,height:760});
@@ -22,6 +24,7 @@ try{
  assert.ok(code?.data.startsWith(origin+'/pair#BAATLY3:'));
  await mobile.goto(code.data);
  await mobile.screenshot({path:'/tmp/mobile.png'});
+ assert.equal(await mobile.getByRole('button',{name:'Approve login'}).evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(200, 85, 61)');
  await mobile.getByRole('button',{name:'Approve login'}).click();
  await mobile.locator('form input').waitFor();
  await desktop.locator('#list button').first().click();
@@ -33,6 +36,7 @@ try{
  }
  await send(desktop,mobile,'Desktop test 1');
  await send(mobile,desktop,'फ़ोन से जवाब');
+ assert.equal(await desktop.locator('#log .mine').first().evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(200, 85, 61)');
  await desktop.locator('#findButton').click();
  await desktop.locator('#find').fill('Desktop');
  assert.equal(await desktop.locator('#log p').count(),1);

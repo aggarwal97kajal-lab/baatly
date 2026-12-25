@@ -118,12 +118,12 @@ async function start(){
  qr.addData((${online} ? location.origin+'/pair#':'')+'BAATLY3:'+hash+':'+device+':'+until);qr.make();
  const c=$('#code'), g=c.getContext('2d'), n=qr.getModuleCount();
  c.width=c.height=(n+8)*8;g.fillStyle='white';g.fillRect(0,0,c.width,c.height);
- g.fillStyle='#143132';
+ g.fillStyle='#2A211C';
  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.isDark(y,x))g.fillRect((x+4)*8,(y+4)*8,8,8);
  const mid=c.width/2;
  g.fillStyle='white';g.beginPath();g.arc(mid,mid,28,0,Math.PI*2);g.fill();
- g.strokeStyle='#123930';g.lineWidth=4;g.beginPath();g.arc(mid,mid,22,0,Math.PI*2);g.stroke();
- g.fillStyle='#123930';g.font='bold 32px sans-serif';g.textAlign='center';g.fillText('B',mid,mid+11);
+ g.strokeStyle='#2A211C';g.lineWidth=4;g.beginPath();g.arc(mid,mid,22,0,Math.PI*2);g.stroke();
+ g.fillStyle='#2A211C';g.font='bold 32px sans-serif';g.textAlign='center';g.fillText('B',mid,mid+11);
  $('#status').textContent='QR expires in 2 minutes';
  while(!ended&&Date.now()<until){
   await new Promise(resolve=>setTimeout(resolve,2000));
