@@ -15,3 +15,11 @@ The paired phone can be off during direct texting. Both users need updated clien
 ## Release checks
 
 Run server typecheck, tests and Flutter analysis in a configured environment. Use an isolated staging database. Verify large chat lists, relaunch, offline paired phone, both logout paths, read-only conversations and account switching on actual devices. Review device grants, privacy and data retention before production. The main workflows target production resources.
+
+## Windows branch APK test
+
+1. Use the ARM64 test artifact from the feature branch checks. Extract the ZIP and install baatly-web-test.apk on your test phone. The launcher label is BAATLY Test and the Android package ends in .webtest.
+2. Extract the BAATLY-Local-Test-Server ZIP (or the branch source ZIP) on your PC. Install Node.js 24 and Android platform-tools. Put adb on PATH or set ANDROID_HOME. Connect one phone to your own PC, turn on USB debugging and accept the PC on the test device.
+3. Run Start-BAATLY-Test.cmd from the extracted folder. It installs server packages on first launch, applies local migrations and connects the phone to the loopback Worker via adb reverse. Accept local database initialization if prompted. Keep the window and USB connection open. The test Worker requires no Cloudflare login.
+4. Use fictional data only. For example enter +1 2025550137 and local demo code 123456. Finish setup and open Chats → ⋮ → BAATLY Web. Scan the QR from http://127.0.0.1:8787/web on the PC. This isolated database starts empty. Close the phone app and restart the browser to check the link.
+5. Log out, stop the helper with Ctrl+C and turn off USB debugging when finished. Local test data stays in server/.wrangler/state. The test app only reaches a local server. It does not load production chats.

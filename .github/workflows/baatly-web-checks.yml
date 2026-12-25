@@ -35,6 +35,20 @@ jobs:
             sleep 1
           done
           node ../tooling/web-smoke.mjs || { tail -40 /tmp/worker.log; exit 1; }
+      - name: Check Windows helper syntax and package local test server
+        run: |
+          node --check ../tooling/start-web-test.mjs
+          test -f node_modules/wrangler/bin/wrangler.js
+          mkdir -p ../test-kit/server ../test-kit/tooling
+          cp ../Start-BAATLY-Test.cmd ../BAATLY_WEB.md ../test-kit/
+          cp ../tooling/start-web-test.mjs ../test-kit/tooling/
+          cp -r src migrations package.json package-lock.json tsconfig.json wrangler.toml ../test-kit/server/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BAATLY-Local-Test-Server
+          path: test-kit/
+          retention-days: 7
+          if-no-files-found: error
   apk:
     if: "!startsWith(github.event.head_commit.message, 'test(server)')"
     runs-on: ubuntu-latest
