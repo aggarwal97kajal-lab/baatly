@@ -1,3 +1,4 @@
+import { shell } from './webShell';
 import { qrSource } from './webQR';
 
 export function webPage(online=false) {
@@ -5,38 +6,7 @@ export function webPage(online=false) {
   const html = `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BAATLY Web</title>
-<style nonce="${nonce}">
-*{box-sizing:border-box}body{margin:0;color:#392d26;background:#f7f2eb;font:16px/1.55 system-ui,sans-serif}
-main{margin:auto;max-width:1250px;height:100dvh;display:flex;flex-direction:column;padding:0 4vw 4vh}
-header,form,nav{display:flex;align-items:center;gap:12px;padding:16px 0}
-strong{letter-spacing:2px;color:#a43c1c}header span{margin-right:auto;color:#795b4d}
-section{background:white;border-radius:22px;box-shadow:0 10px 40px #5e32110c;overflow:hidden}
-#link{margin:auto;display:flex;align-items:center;padding:5vw;gap:4vw;max-width:880px}
-h1{font-size:clamp(25px,4vw,42px);line-height:1.1;margin:0 0 28px}
-ol{padding-left:22px}li{margin:12px 0}small{color:#786457}
-canvas{display:block;width:min(260px,70vw);image-rendering:pixelated}
-#room{display:grid;grid-template-columns:32% 1fr;min-height:0;flex:1}
-aside,article{display:flex;flex-direction:column;min-width:0;min-height:0}
-aside{padding:15px}article{background:#fff9f2}
-nav,form{padding:14px;background:white}#list,#log{overflow:auto;flex:1}
-#log{padding:20px}p{background:white;width:fit-content;max-width:85%;padding:10px 15px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:14px;margin:6px 0}
-.mine{background:#ffe1ca;margin-left:auto}p small{display:block;font-size:11px;text-align:right}
-input,button{border:0;font:inherit;border-radius:14px;padding:11px 14px;min-width:0}
-input{background:#f7f3ef}form input{flex:1}button{cursor:pointer;background:#a43c1c;color:white}
-#list button{background:white;color:inherit;text-align:left;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:5px}
-#list button:hover,#list .selected{background:#ffebdc}
-#back,[hidden]{display:none!important}#title{overflow-wrap:anywhere}
-@media(max-width:680px){#link{flex-direction:column;overflow:auto;margin:0}#room{display:flex}aside,article{width:100%}
-#room:not(.open) article,.open aside{display:none}#back{display:block!important}header{font-size:14px}}
-</style>
-<main><header><strong>BAATLY</strong><span>Web</span><button id="end">Log out</button></header>
-<section id="link"><div><h1>Link your phone</h1>
-${online ? '<ol><li>Scan with your phone camera.</li><li>Open the link and tap <b>Approve login</b>.</li><li>Keep the phone tab open to try two-way messaging.</li></ol><small>For the Android app, use BAATLY Online Test → Chats → ⋮ → BAATLY Web instead. Test accounts only.</small>' : '<ol><li>Open BAATLY on your phone.</li><li>Go to Chats → ⋮ → BAATLY Web.</li><li>Scan this code and approve the link.</li></ol>'}
-<small><br> Stay signed in until you log out. Only use a trusted browser. Never share this QR code.</small></div>
-<div><canvas id="code" aria-label="Pairing QR"></canvas><div id="status" role="status">Connecting…</div><button id="retry" hidden>Try again</button></div></section>
-<section id="room" hidden><aside><input id="search" placeholder="Search chats" aria-label="Search chats"><div id="list"></div></aside>
-<article><nav><button id="back">Back</button><b id="title">Choose a chat</b></nav>
-<div id="log"></div><form hidden><input autocomplete="off" placeholder="Message" aria-label="Message" maxlength="2000" required><button>Send</button></form></article></section></main>
+${shell(nonce,online)}
 <script nonce="${nonce}">
 ${qrSource}
 const $=s=>document.querySelector(s), room=$('#room'), form=$('form'), field=$('form input');
@@ -103,8 +73,11 @@ function stop(message='Logged out'){
  if(ended)return;
  ended=true;
  identity=null;token='';rows=[];room.hidden=true;$('#link').hidden=false;
- $('#code').width=0;$('#code').hidden=true;$('#status').textContent=message;
- $('#retry').hidden=false;$('#end').hidden=true;
+ $('#refreshQR').hidden=true;$('#code').width=0;$('#code').hidden=true;$('#status').textContent=message;
+ $('#retry').hidden=document.body.classList.contains('mobilePair');$('#end').hidden=true;
+ if(document.body.classList.contains('mobilePair')){
+  $('.steps').replaceChildren();
+ }
  $('#log').replaceChildren();$('#list').replaceChildren();$('#title').textContent='';
  field.value=$('#search').value='';
 }
@@ -125,7 +98,7 @@ async function connected(d,save){
  const snap=await openBox(d.snapshot,phone);
  if(ended||snap.device!==device||snap.version!==3)throw Error();
  me=snap.me;
- if(save)await credentials('save');
+ if(save&&$('#keep').checked)await credentials('save');
  $('#link').hidden=true;room.hidden=false;$('#code').width=0;
  $('header span').textContent='Syncing chats…';
  return poll();
@@ -145,8 +118,12 @@ async function start(){
  qr.addData((${online} ? location.origin+'/pair#':'')+'BAATLY3:'+hash+':'+device+':'+until);qr.make();
  const c=$('#code'), g=c.getContext('2d'), n=qr.getModuleCount();
  c.width=c.height=(n+8)*8;g.fillStyle='white';g.fillRect(0,0,c.width,c.height);
- g.fillStyle='#261c18';
+ g.fillStyle='#143132';
  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.isDark(y,x))g.fillRect((x+4)*8,(y+4)*8,8,8);
+ const mid=c.width/2;
+ g.fillStyle='white';g.beginPath();g.arc(mid,mid,28,0,Math.PI*2);g.fill();
+ g.strokeStyle='#123930';g.lineWidth=4;g.beginPath();g.arc(mid,mid,22,0,Math.PI*2);g.stroke();
+ g.fillStyle='#123930';g.font='bold 32px sans-serif';g.textAlign='center';g.fillText('B',mid,mid+11);
  $('#status').textContent='QR expires in 2 minutes';
  while(!ended&&Date.now()<until){
   await new Promise(resolve=>setTimeout(resolve,2000));
@@ -196,7 +173,7 @@ async function poll(){
    await new Promise(resolve=>setTimeout(resolve,5000));
    continue;
   }
-  $('header span').textContent='Web';
+  $('header span').textContent='Web · Test account';
   if(ended)return;
   for(const event of events){
    after=event.seq;
@@ -216,17 +193,63 @@ async function poll(){
   if(events.length<40)await new Promise(resolve=>setTimeout(resolve,3000));
  }
 }
+const guide=$('#guide');
+function showGuide(title,body){
+ $('#guide h2').textContent=title;
+ $('#guide p').textContent=body;
+ guide.showModal();
+}
+$('#guide button').onclick=()=>guide.close();
+$('#appSteps').onclick=()=>showGuide('Link the Android test app','Open BAATLY Online Test and tap Start test account. In Chats, open ⋮ → BAATLY Web → Scan QR code. Scan the code on this computer and confirm the link. Only eligible test chats sync.');
+$('#help').onclick=()=>showGuide('Trouble linking?','Use an up-to-date Chrome or Safari browser. Get a new QR if the code has expired. Use your normal camera for a fresh test chat or the online test app for your test account. Never share this code.');
+$('#intro').onclick=()=>showGuide('Try a test conversation','Scan with your phone camera and approve only a code you opened yourself. Keep the phone tab open to try messages in both directions. Only test accounts are available here. Use fictional data.');
+$('#refreshQR').onclick=()=>location.reload();
+let mode='All';
+for(const button of document.querySelectorAll('#filters button')){
+ button.onclick=()=>{
+  mode=button.textContent;
+  for(const item of document.querySelectorAll('#filters button'))item.classList.toggle('on',item===button);
+  list();
+ };
+}
+$('#findButton').onclick=()=>{
+ const find=$('#find');find.hidden=!find.hidden;find.value='';
+ if(!find.hidden)find.focus();
+ render();
+};
+$('#find').oninput=()=>render();
+$('#smile').onclick=()=>{$('#emoji').hidden=!$('#emoji').hidden};
+for(const item of ['😀','😂','🥹','😍','❤️','👍','🙏','🎉','🤝','✨','🔥','😊']){
+ const button=document.createElement('button');button.textContent=item;
+ button.onclick=()=>{
+  if(field.value.length+item.length<=field.maxLength)field.setRangeText(item,field.selectionStart,field.selectionEnd,'end');
+  $('#emoji').hidden=true;field.focus();
+ };
+ $('#emoji').append(button);
+}
+function initials(name){return Array.from(name.trim())[0]?.toUpperCase()||'B'}
+function clock(t){return new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}
 function list(){
- rows.sort((a,b)=>Number(a.archived)-Number(b.archived)||(b.messages.at(-1)?.time||0)-(a.messages.at(-1)?.time||0));
- const items=rows.filter(r=>r.name.toLowerCase().includes($('#search').value.toLowerCase()));
+ rows.sort((a,b)=>Number(!!a.archived)-Number(!!b.archived)||(b.messages.at(-1)?.time||0)-(a.messages.at(-1)?.time||0));
+ const items=rows.filter(r=>r.name.toLowerCase().includes($('#search').value.trim().toLowerCase())&&
+   (mode==='All'||(mode==='Groups'&&r.kind==='Group')||(mode==='Unread'&&r.unread)||(mode==='Archived'&&r.archived)));
  $('#list').replaceChildren(...items.map(r=>{
-  const b=document.createElement('button');b.textContent=(r.unread?"● ":"")+r.name+(r.archived?' · Archived':'')+(r.kind==='Chat'?'':' · '+r.kind);b.className=r.id===active?'selected':'';
+  const b=document.createElement('button'),avatar=document.createElement('span'),info=document.createElement('span');
+  const title=document.createElement('b'),time=document.createElement('time'),subtitle=document.createElement('small');
+  const last=r.messages.at(-1);
+  avatar.className='avatar';avatar.textContent=initials(r.name);
+  info.className='rowtext';title.textContent=r.name;time.textContent=last?clock(last.time):'';
+  subtitle.textContent=(r.archived?'Archived · ':'')+(last?(last.mine?'You · ':'')+last.text:r.kind||'Test chat');
+  info.append(title,time,subtitle);
+  if(r.unread)info.append(document.createElement('i'));
+  b.append(avatar,info);b.className=r.id===active?'selected':'';
   b.onclick=()=>select(r.id);return b;
  }));
- if(!items.length)$('#list').textContent='No matching chats';
+ if(!items.length)$('#list').textContent=rows.length?'No matching chats':'No chats yet. New test chats will appear here.';
 }
 function select(chat){
  if(pending||ended)return;
+ $('#find').hidden=true;$('#find').value='';$('#emoji').hidden=true;
  active=chat;field.value='';form.hidden=!chat;$('#log').replaceChildren();
  room.classList.toggle('open',!!active);
  const row=rows.find(r=>r.id===chat);
@@ -247,7 +270,7 @@ form.onsubmit=async e=>{
   await api('send','POST',{to:row.id,msgId,body,self,history});
   if(ended)return;
   if(!row.messages.some(m=>m.id===msgId))row.messages.push({id:msgId,text,time,mine:true,live:true,status:'sent'});
-  field.value='';render(true);
+  field.value='';list();render(true);
  }catch{if(!ended)$('#title').textContent='Send unconfirmed. Check your phone before retrying.'}
  finally{pending=field.disabled=false;field.focus()}
 };
@@ -255,18 +278,29 @@ function render(force=false){
  const current=rows.find(r=>r.id===active);
  if(!current)return;
  form.hidden=!current.key;
+ $('#face').textContent=initials(current.name);
  $('#title').textContent=current.name+(current.key?'':' · Read only');
  current.messages.sort((a,b)=>a.time-b.time);
  const log=$('#log'),bottom=log.scrollHeight-log.scrollTop-log.clientHeight<70;
- log.replaceChildren(...current.messages.map(m=>{
+ const visible=current.messages.filter(m=>m.text.toLowerCase().includes($('#find').value.toLowerCase()));
+ let lastDay='';
+ const parts=[];
+ for(const m of visible){
+  const day=new Date(m.time).toLocaleDateString([],{day:'numeric',month:'short',year:'numeric'});
+  if(day!==lastDay){
+   const date=document.createElement('div');date.className='day';date.textContent=day;parts.push(date);lastDay=day;
+  }
   const p=document.createElement('p');p.textContent=(m.sender?m.sender+String.fromCharCode(10):'')+m.text;if(m.mine)p.className='mine';
-  const s=document.createElement('small');s.textContent=new Date(m.time).toLocaleString()+(m.mine?' · '+m.status:'');p.append(s);return p;
- }));
+  const s=document.createElement('small');s.textContent=clock(m.time)+(m.mine?' · '+m.status:'');p.append(s);parts.push(p);
+ }
+ log.replaceChildren(...parts);
+ if(!visible.length&&$('#find').value)log.textContent='No matching messages';
  if(bottom||force)log.scrollTop=log.scrollHeight;
 }
 // For the isolated online preview only, a normal phone camera can open
 // the approval screen. Only a new test identity can be paired this way.
 async function mobilePreview(){
+ document.body.classList.add('mobilePair');
  const parts=location.hash.slice(1).split(':');
  history.replaceState(null,'','/pair');
  const [version,hash,target,deadline]=parts;
@@ -320,7 +354,7 @@ async function mobilePreview(){
      const box=await seal({id,time,text,device:target,from:'@phone',to:owner},target);
      await mobile('preview/message',{device:target,box});
      if(ended)return;
-     rows[0].messages.push({id,time,text,mine:true,status:'sent'});field.value='';render(true);
+     rows[0].messages.push({id,time,text,mine:true,status:'sent'});field.value='';list();render(true);
     }catch{$('#title').textContent='Message not sent. Check connection.'}
     finally{pending=field.disabled=false;field.focus()}
    };
@@ -336,7 +370,7 @@ async function mobilePreview(){
       if(ended)return;
       if(data.from!==owner||data.to!=='@phone'||data.id!==event.msgId)continue;
       if(!rows[0].messages.some(m=>m.id===data.id)){
-       rows[0].messages.push({id:data.id,time:data.ts,text:data.t,mine:false});render(true);
+       rows[0].messages.push({id:data.id,time:data.ts,text:data.t,mine:false});list();render(true);
       }
      }
      if(events.length)await mobile('inbox/ack',{ids:events.map(e=>e.id)});

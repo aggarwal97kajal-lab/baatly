@@ -11,22 +11,37 @@ try{
    page.on('response',r=>{if(r.status()>=400&&r.status()!==401)console.log(r.status(),new URL(r.url()).pathname)});
  }
  await desktop.goto(origin+'/web');
+ await desktop.locator('#help').click();
+ await desktop.locator('#guide button').click();
+ await desktop.setViewportSize({width:1440,height:760});
+ await desktop.waitForFunction(()=>document.querySelector('#status').textContent.includes('QR expires'));
+ await desktop.screenshot({path:'/tmp/login.png'});
  await desktop.waitForFunction(()=>document.querySelector('#status').textContent.includes('QR expires'));
  const {pixels,width}=await desktop.locator('#code').evaluate(c=>({pixels:Array.from(c.getContext('2d').getImageData(0,0,c.width,c.height).data),width:c.width}));
  const code=jsQR(new Uint8ClampedArray(pixels),width,width);
  assert.ok(code?.data.startsWith(origin+'/pair#BAATLY3:'));
  await mobile.goto(code.data);
+ await mobile.screenshot({path:'/tmp/mobile.png'});
  await mobile.getByRole('button',{name:'Approve login'}).click();
  await mobile.locator('form input').waitFor();
  await desktop.locator('#list button').first().click();
  console.log('Live QR, phone approval and session connected');
  async function send(sender,receiver,body){
    await sender.locator('form input').fill(body);
-   await sender.locator('form button').click();
+   await sender.locator('#send').click();
    await receiver.locator('#log').getByText(body,{exact:false}).waitFor();
  }
  await send(desktop,mobile,'Desktop test 1');
  await send(mobile,desktop,'फ़ोन से जवाब');
+ await desktop.locator('#findButton').click();
+ await desktop.locator('#find').fill('Desktop');
+ assert.equal(await desktop.locator('#log p').count(),1);
+ await desktop.locator('#findButton').click();
+ await desktop.locator('#smile').click();
+ await desktop.locator('#emoji button').first().click();
+ assert.ok(await desktop.locator('form input').inputValue());
+ await desktop.locator('form input').fill('');
+ await desktop.screenshot({path:'/tmp/chat.png'});
  console.log('Both directions delivered');
  await desktop.reload();
  await desktop.locator('#list button').first().click();

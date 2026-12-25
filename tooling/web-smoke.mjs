@@ -72,7 +72,7 @@ try{
     await page.waitForFunction(()=>document.querySelectorAll('#list button').length===36);
     await page.locator('#search').fill('Group 35');
     await page.locator('#list button').click();
-    await page.getByText('नमस्ते',{exact:false}).waitFor();
+    await page.locator('#log').getByText('नमस्ते',{exact:false}).waitFor();
     assert.ok(await page.locator('form').isHidden());
   };
   await check();
