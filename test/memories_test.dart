@@ -30,9 +30,12 @@ void main() {
   });
 
   testWidgets('Chat Rewind plays the picked day to the end', (tester) async {
+    // Tall like a phone, so the whole calendar and the button are on screen.
+    tester.view.physicalSize = const Size(800, 1700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(_app(RewindScreen(chat: chat)));
     final replay = find.byType(FilledButton);
-    await tester.ensureVisible(replay);
     await tester.tap(replay);
     for (var i = 0; i < 400 && find.text('That was the whole day').evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 200));
