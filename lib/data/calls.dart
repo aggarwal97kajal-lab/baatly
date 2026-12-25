@@ -53,6 +53,10 @@ class CallSession extends ChangeNotifier {
   bool minimised = false;
   /// Sharing my screen instead of the camera.
   bool sharing = false;
+  /// Started from "Share screen" in a chat: the caller's screen comes on as soon as it connects.
+  bool share = false;
+  /// The other side's picture is their screen (shown whole, not cropped).
+  bool remoteScreen = false;
   MediaStream? screen;
 
   CallSession({required this.id, required this.peerId, required this.peerName, required this.outgoing, required this.video, required this.state});
@@ -60,7 +64,7 @@ class CallSession extends ChangeNotifier {
   String get stateText => switch (state) {
         CallState.calling => 'Calling…',
         CallState.ringing => 'Ringing…',
-        CallState.incoming => video ? 'Incoming video call' : 'Incoming voice call',
+        CallState.incoming => share ? 'Wants to show you their screen' : video ? 'Incoming video call' : 'Incoming voice call',
         CallState.connecting => 'Connecting…',
         CallState.connected => _dur(),
         CallState.ended => endReason.isEmpty ? 'Call ended' : endReason,
@@ -150,6 +154,7 @@ class CallService {
         s._tick?.cancel();
         s._tick = Timer.periodic(const Duration(seconds: 1), (_) => s.changed());
         s.changed();
+        if (s.share && s.outgoing) unawaited(_autoShare(s));
       } else if (st == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
         unawaited(hangUp(reason: "Couldn't connect"));
       }
@@ -229,20 +234,30 @@ class CallService {
     } catch (_) {}
   }
 
+  Future<void> _autoShare(CallSession s) async {
+    if (await startScreenShare()) {
+      // Get the call screen out of the way: it's the phone they want to show.
+      if (current == s) minimise();
+    } else if (current == s) {
+      await hangUp(reason: 'Screen sharing was not started');
+    }
+  }
+
   // ------------------------------------------------------------------ outgoing
-  Future<void> start(Chat chat, {required bool video}) async {
+  Future<void> start(Chat chat, {required bool video, bool share = false}) async {
     final peer = chat.peerId;
     if (peer == null || current != null || GroupCallService.instance.current != null) return;
-    final s = CallSession(id: _newId(), peerId: peer, peerName: chat.name, outgoing: true, video: video, state: CallState.calling);
+    final s = CallSession(id: _newId(), peerId: peer, peerName: chat.name, outgoing: true, video: video, state: CallState.calling)..share = share;
     current = s;
     _open(s);
     try {
       await _setupMedia(s);
       final offer = await s.pc!.createOffer();
       await s.pc!.setLocalDescription(offer);
-      final sdp = await _gathered(s.pc!);
+      var sdp = await _gathered(s.pc!);
       if (current != s) return;
-      await Api.instance.request('POST', '/v1/calls', {'to': peer, 'callId': s.id, 'video': video, 'offer': sdp});
+      if (share) sdp = jsonEncode({...jsonDecode(sdp) as Map<String, dynamic>, 'share': true});
+      await Api.instance.request('POST', '/v1/calls', {'to': peer, 'callId': s.id, 'video': video, 'offer': sdp, if (share) 'share': true});
       if (current == s && (s.state == CallState.calling || s.state == CallState.ringing)) unawaited(_ringback());
       s._ringTimer = Timer(const Duration(seconds: 45), () {
         if (s.state == CallState.calling || s.state == CallState.ringing) unawaited(hangUp(reason: 'No answer'));
@@ -300,7 +315,8 @@ class CallService {
         final d = jsonDecode(ev['data'] as String) as Map<String, dynamic>;
         unawaited(s.pc?.setRemoteDescription(RTCSessionDescription(d['sdp'] as String, d['type'] as String)));
       case 'cam':
-        s.remoteVideo = ev['data'] == 'on';
+        s.remoteVideo = ev['data'] != 'off';
+        s.remoteScreen = ev['data'] == 'screen';
         if (s.remoteVideo) s.video = true;
         s.changed();
       case 'reject':
@@ -349,13 +365,16 @@ class CallService {
     if (current != null) return;
     final name = Messenger.instance.nameFor(from);
     final s = CallSession(id: id, peerId: from, peerName: name, outgoing: false, video: video, state: CallState.incoming)..remoteOffer = offer;
+    try {
+      s.share = (jsonDecode(offer) as Map)['share'] == true;
+    } catch (_) {}
     current = s;
     unawaited(_signal(s, 'ringing'));
     final answerNow = Notifier.instance.answerCall == id;
     if (answerNow) {
       Notifier.instance.answerCall = null;
     } else {
-      unawaited(Notifier.instance.ring(id, name, video));
+      unawaited(Notifier.instance.ring(id, name, video, share: s.share));
     }
     s._ringTimer = Timer(const Duration(seconds: 45), () {
       if (s.state == CallState.incoming) unawaited(hangUp(reason: 'Missed call', silent: true));
@@ -498,7 +517,7 @@ class CallService {
       track.onEnded = () => unawaited(stopScreenShare());
       s.sharing = true;
       s.changed();
-      unawaited(_signal(s, 'cam', 'on'));
+      unawaited(_signal(s, 'cam', 'screen'));
       return true;
     } catch (_) {
       await _endShareService();
@@ -517,7 +536,7 @@ class CallService {
           await sd.replaceTrack(cam.isNotEmpty && !s.cameraOff ? cam.first : null);
         }
       }
-      if (cam.isEmpty || s.cameraOff) unawaited(_signal(s, 'cam', 'off'));
+      unawaited(_signal(s, 'cam', cam.isEmpty || s.cameraOff ? 'off' : 'on'));
     } catch (_) {}
     try {
       for (final t in s.screen?.getTracks() ?? <MediaStreamTrack>[]) {

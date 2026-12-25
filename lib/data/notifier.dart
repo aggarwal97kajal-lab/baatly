@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'accounts.dart';
+import 'models.dart';
 import 'e2e.dart';
 
 /// Runs when a push arrives while BAATLY is closed or in the background.
@@ -168,8 +169,8 @@ class Notifier {
   );
 
   /// Rings (looping) for an incoming call while the app is open.
-  Future<void> ring(String callId, String name, bool video) =>
-      _showCall({'callId': callId, 'title': name, 'video': video ? '1' : '0'}, knownName: true);
+  Future<void> ring(String callId, String name, bool video, {bool share = false}) =>
+      _showCall({'callId': callId, 'title': name, 'video': video ? '1' : '0', if (share) 'share': '1'}, knownName: true);
 
   /// Missed call: shown once per call (same id replaces), with Call back / Message.
   Future<void> showMissedCall(String callId, String from, String fallbackName, bool video) async {
@@ -282,7 +283,9 @@ class Notifier {
       name,
       data['group'] != null || (data['callId'] as String? ?? '').startsWith('grp-')
           ? (video ? 'Incoming group video call' : 'Incoming group voice call')
-          : (video ? 'Incoming video call' : 'Incoming voice call'),
+          : data['share'] == '1'
+              ? 'Wants to show you their screen'
+              : (video ? 'Incoming video call' : 'Incoming voice call'),
       NotificationDetails(
         android: AndroidNotificationDetails(
           _callChannel.id,
@@ -383,6 +386,7 @@ class Notifier {
               if (mm['id'] == msgId) {
                 final t = (mm['t'] as String? ?? '').trim();
                 line = t.isEmpty ? 'Media message' : t;
+                if (mm['k'] == MsgKind.capsule.index) line = 'Your capsule "${(mm['md'] as Map?)?['title'] ?? ''}" can be opened now';
               }
             }
           }

@@ -271,13 +271,13 @@ class _CallScreenState extends State<CallScreen> {
     final big = _swap && hasLocalVideo && showRemote
         ? RTCVideoView(s.localView, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
         : showRemote
-            ? RTCVideoView(s.remoteView, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
+            ? RTCVideoView(s.remoteView, objectFit: s.remoteScreen ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
             : hasLocalVideo
                 ? RTCVideoView(s.localView, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
                 : Center(child: Avatar(initials: Messenger.initialsOf(s.peerName), colorIndex: s.peerId.length % 7, photo: Messenger.instance.photoOf(s.peerId), size: 120));
     final small = showRemote && hasLocalVideo
         ? (_swap
-            ? RTCVideoView(s.remoteView, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
+            ? RTCVideoView(s.remoteView, objectFit: s.remoteScreen ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
             : RTCVideoView(s.localView, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover))
         : null;
     const w = 112.0, h = 160.0;

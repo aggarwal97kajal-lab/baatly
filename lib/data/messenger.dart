@@ -20,6 +20,7 @@ import 'models.dart';
 import 'push.dart';
 import 'notifier.dart';
 import 'side_link.dart';
+import 'capsules.dart';
 import 'calls.dart';
 import 'group_calls.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -215,6 +216,7 @@ class Messenger {
     unawaited(_loadBlocks());
     unawaited(CallService.instance.loadLog());
     unawaited(_loadReminders());
+    unawaited(Capsules.keepAll());
     _ensureNotes();
     unawaited(_syncScheduled());
     // Keeps "My contacts" privacy and contact names up to date.
@@ -994,6 +996,7 @@ class Messenger {
       if (md != null && md['once'] != true) unawaited(_autoDownload(m));
       chat.messages.add(m);
       chat.messages.sort((a, b) => a.time.compareTo(b.time));
+      if (kind == MsgKind.capsule) unawaited(Capsules.keep(chat, m));
       if (chat.archived && !_s.keepArchived) chat.archived = false;
       final open = _s.activeChatId == chat.id;
       if (!open && !replaced) chat.unread++;
@@ -1202,7 +1205,7 @@ class Messenger {
         't': m.text,
         'ts': m.time.millisecondsSinceEpoch,
         if (ttl > 0) 'ttl': ttl,
-        if (m.media != null) 'md': ({...m.media!}..removeWhere((k, _) => const {'orig', 'tr', 'tx', 'sched', 'paused'}.contains(k))),
+        if (m.media != null) 'md': ({...m.media!}..removeWhere((k, _) => const {'orig', 'tr', 'tx', 'sched', 'paused', 'open', 'rem'}.contains(k))),
       });
       if (!ok) return;
       if (m.status == MsgStatus.sending) m.status = MsgStatus.sent;
@@ -1473,6 +1476,7 @@ class Messenger {
 
   static String _plainPreview(Message m) => switch (m.kind) {
         MsgKind.image => 'Photo${m.text.trim().isEmpty ? '' : ': ${m.text.trim()}'}',
+        MsgKind.capsule => 'Your capsule "${m.media?['title'] ?? ''}" can be opened now',
         MsgKind.video => 'Video',
         MsgKind.voice => 'Voice message',
         MsgKind.doc => (m.media?['name'] as String?) ?? 'Document',
@@ -1491,6 +1495,7 @@ class Messenger {
         'video' => MsgKind.video,
         'checklist' => MsgKind.checklist,
         'ledger' => MsgKind.ledger,
+        'capsule' => MsgKind.capsule,
         _ => MsgKind.text,
       };
 
@@ -1749,6 +1754,7 @@ class Messenger {
     if (chat.archived) chat.archived = false;
     _s.changed();
     if (chat.isReal) unawaited(_deliver(chat, m));
+    if (kind == MsgKind.capsule) unawaited(Capsules.keep(chat, m));
   }
 
   String? get myId => _uid;

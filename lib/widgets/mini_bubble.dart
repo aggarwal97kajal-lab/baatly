@@ -25,6 +25,9 @@ import '../theme/app_theme.dart';
     final missed = m.media?['missed'] == true;
     pIcon = v ? Icons.videocam_rounded : Icons.call_rounded;
     preview = !m.fromMe && missed ? (v ? 'Missed video call' : 'Missed voice call') : (v ? 'Video call' : 'Voice call');
+  } else if (m != null && m.kind == MsgKind.capsule) {
+    pIcon = Icons.lock_clock_rounded;
+    preview = 'Capsule: ${m.media?['title'] ?? ''}';
   } else if (m != null && m.kind == MsgKind.checklist) {
     pIcon = Icons.checklist_rounded;
     preview = (m.media?['title'] as String?) ?? 'Checklist';

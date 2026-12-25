@@ -1,3 +1,4 @@
+import 'capsule_screens.dart';
 import 'rewind_screen.dart';
 import 'memory_lane_screen.dart';
 import '../home/status_tab.dart';
@@ -626,6 +627,21 @@ class _ChatScreenState extends State<ChatScreen> {
     Messenger.instance.sendCard(chat, Messenger.kindOf(md['type'] as String?), md);
   }
 
+  Future<void> _shareScreen() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Share your screen?'),
+        content: Text('${chat.name} gets a call and sees everything on your screen: messages, notifications, OTPs and bank apps too. You can both talk while it is on.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Share screen')),
+        ],
+      ),
+    );
+    if (ok == true) await CallService.instance.start(chat, video: false, share: true);
+  }
+
   Future<void> _sendLocation() async {
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
@@ -704,6 +720,8 @@ class _ChatScreenState extends State<ChatScreen> {
               item(Icons.videocam_rounded, 'Video', const Color(0xFF3A8F6B), _pickVideo),
               if (!chat.isBroadcast) item(Icons.checklist_rounded, 'Checklist', const Color(0xFFC8553D), () => _card(const ChecklistCreateScreen())),
               if (!chat.isBroadcast && !chat.isNotes) item(Icons.currency_rupee_rounded, 'Hisaab', const Color(0xFF00897B), () => _card(const LedgerCreateScreen())),
+              if (!chat.isBroadcast && chat.isReal) item(Icons.lock_clock_rounded, 'Capsule', const Color(0xFFB0801F), () => _card(const CapsuleCreateScreen())),
+              if (chat.peerId != null && !chat.isGroup && !chat.isNotes) item(Icons.screen_share_rounded, 'Share screen', const Color(0xFF4A55C4), _shareScreen),
             ],
           ),
         ),
@@ -967,6 +985,9 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget build(BuildContext context) => ListenableBuilder(listenable: AppState.instance, builder: (context, _) => _themed(context));
 
   Future<void> _setVanish(bool on) async {
+    // On: two buzzes. Off: one.
+    unawaited(HapticFeedback.vibrate());
+    if (on) Timer(const Duration(milliseconds: 180), () => unawaited(HapticFeedback.vibrate()));
     final ok = await Messenger.instance.setVanish(chat, on);
     if (!ok && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't change vanish mode. Check your internet.")));
   }
@@ -1684,6 +1705,8 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
       content = ChecklistContent(chat: widget.chat, m: m, fg: fg, accent: accent);
     } else if (m.kind == MsgKind.ledger) {
       content = LedgerContent(chat: widget.chat, m: m, fg: fg, accent: accent);
+    } else if (m.kind == MsgKind.capsule) {
+      content = CapsuleContent(m: m, fg: fg, accent: accent);
     } else if (m.kind == MsgKind.location) {
       content = LocationContent(chat: widget.chat, m: m, fg: fg);
     } else if (m.kind == MsgKind.contact) {
@@ -2573,6 +2596,7 @@ class _InfoBubble extends StatelessWidget {
       MsgKind.poll => '📊 ${(m.media?['q'] as String?) ?? 'Poll'}',
       MsgKind.checklist => '☑️ ${(m.media?['title'] as String?) ?? 'Checklist'}',
       MsgKind.ledger => '₹ ${(m.media?['title'] as String?) ?? 'Hisaab'}',
+      MsgKind.capsule => '🔒 ${(m.media?['title'] as String?) ?? 'Capsule'}',
       MsgKind.event => '📅 ${(m.media?['title'] as String?) ?? 'Event'}',
       _ => m.text,
     };

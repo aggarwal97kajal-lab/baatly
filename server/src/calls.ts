@@ -37,7 +37,7 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
   if (m === 'GET' && p === '/v1/calls/ice') return json({ iceServers: await iceServers(env), turn: !!(env.TURN_KEY_ID && env.TURN_KEY_TOKEN) });
 
   if (m === 'POST' && p === '/v1/calls') {
-    const b = await readJson<{ to: string; callId: string; video?: boolean; offer: string }>(c.req);
+    const b = await readJson<{ to: string; callId: string; video?: boolean; share?: boolean; offer: string }>(c.req);
     const to = String(b.to ?? '');
     const id = String(b.callId ?? '').slice(0, 64);
     const offer = String(b.offer ?? '');
@@ -49,13 +49,14 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
     const live = await push(env, to, { type: 'call', action: 'offer', callId: id, from: me.id, video: !!b.video, offer });
     if (pushConfigured(env)) {
       try {
-        await notify(env, to, me.name || me.phone, b.video ? 'Incoming video call' : 'Incoming voice call', {
+        await notify(env, to, me.name || me.phone, b.share ? 'Wants to show you their screen' : b.video ? 'Incoming video call' : 'Incoming voice call', {
           type: 'call',
           callId: id,
           from: me.id,
           video: b.video ? '1' : '0',
           phone: me.phone,
           live: String(live),
+          ...(b.share ? { share: '1' } : {}),
         });
       } catch {}
     }

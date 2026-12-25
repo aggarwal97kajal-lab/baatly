@@ -1,0 +1,410 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:record/record.dart';
+
+import '../../data/api.dart';
+import '../../data/app_state.dart';
+import '../../data/capsules.dart';
+import '../../data/media.dart';
+import '../../data/models.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/photo_viewer.dart';
+import 'media_widgets.dart';
+import 'rewind_screen.dart' show longDate;
+
+String _clock(DateTime t) => '${hhmm(t)} ${t.hour < 12 ? 'AM' : 'PM'}';
+
+/// "8 November 2027", with the time when it isn't midnight.
+String capsuleDate(DateTime t) => t.hour == 0 && t.minute == 0 ? longDate(t) : '${longDate(t)}, ${_clock(t)}';
+
+String _inside(Map<String, dynamic> md) {
+  String? part(String k, String one, String many) {
+    final n = (md[k] as num?)?.toInt() ?? 0;
+    return n == 0 ? null : '$n ${n == 1 ? one : many}';
+  }
+
+  return [
+    part('np', 'photo', 'photos'),
+    part('nv', 'video', 'videos'),
+    part('na', 'voice note', 'voice notes'),
+    if (((md['nt'] as num?) ?? 0) > 0) 'a message',
+  ].whereType<String>().join(' · ');
+}
+
+/// New capsule: name, photos / videos, voice note, message and the date it opens.
+class CapsuleCreateScreen extends StatefulWidget {
+  const CapsuleCreateScreen({super.key});
+  @override
+  State<CapsuleCreateScreen> createState() => _CapsuleCreateScreenState();
+}
+
+class _CapsuleCreateScreenState extends State<CapsuleCreateScreen> {
+  final _title = TextEditingController();
+  final _note = TextEditingController();
+  final _items = <CapsuleItem>[];
+  final _rec = AudioRecorder();
+  DateTime? _at;
+  DateTime? _recSince;
+  Timer? _tick;
+  bool _busy = false;
+  double _progress = 0;
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    _title.dispose();
+    _note.dispose();
+    unawaited(_rec.dispose());
+    super.dispose();
+  }
+
+  void _toast(String s) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
+  }
+
+  int get _room => Capsules.maxItems - _items.length;
+
+  Future<void> _pick() async {
+    if (_room <= 0) return _toast('A capsule holds up to ${Capsules.maxItems} files');
+    try {
+      final files = await ImagePicker().pickMultipleMedia(maxWidth: 1600, imageQuality: 85);
+      if (files.length > _room) _toast('A capsule holds up to ${Capsules.maxItems} files');
+      for (final f in files.take(_room)) {
+        if (await File(f.path).length() > Capsules.maxFile) {
+          _toast('Files up to 60 MB can go in a capsule');
+          continue;
+        }
+        _items.add(CapsuleItem(MediaFiles.mime(f.name).startsWith('video') ? MsgKind.video : MsgKind.image, f.path));
+      }
+      if (mounted) setState(() {});
+    } catch (_) {
+      _toast("Couldn't open your gallery");
+    }
+  }
+
+  Future<void> _record() async {
+    final since = _recSince;
+    if (since != null) {
+      _tick?.cancel();
+      final path = await _rec.stop();
+      final secs = DateTime.now().difference(since).inSeconds;
+      if (!mounted) return;
+      setState(() {
+        _recSince = null;
+        if (path != null && secs >= 1) _items.add(CapsuleItem(MsgKind.voice, path, seconds: secs));
+      });
+      return;
+    }
+    if (_room <= 0) return _toast('A capsule holds up to ${Capsules.maxItems} files');
+    try {
+      if (!await _rec.hasPermission()) return _toast('Allow microphone to record voice notes');
+      final path = '${(await MediaFiles.dir()).path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await _rec.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 32000, sampleRate: 22050, numChannels: 1), path: path);
+      if (!mounted) return;
+      setState(() => _recSince = DateTime.now());
+      _tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
+    } catch (_) {
+      _toast("Couldn't start recording");
+    }
+  }
+
+  Future<void> _date() async {
+    final now = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      helpText: 'Opens on',
+      initialDate: _at ?? now.add(const Duration(days: 1)),
+      firstDate: DateUtils.dateOnly(now),
+      lastDate: DateTime(now.year + 20, now.month, now.day),
+    );
+    if (d == null || !mounted) return;
+    final t = await showTimePicker(context: context, helpText: 'At what time?', initialTime: const TimeOfDay(hour: 0, minute: 0));
+    if (t == null || !mounted) return;
+    final at = DateTime(d.year, d.month, d.day, t.hour, t.minute);
+    if (!at.isAfter(DateTime.now().add(const Duration(minutes: 1)))) return _toast('Choose a time in the future');
+    setState(() => _at = at);
+  }
+
+  bool get _ready => _title.text.trim().isNotEmpty && _at != null && _recSince == null && (_items.isNotEmpty || _note.text.trim().isNotEmpty);
+
+  Future<void> _lock() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Lock this capsule?'),
+        content: Text('Nobody can open it before ${capsuleDate(_at!)}, not even you. Keep your own copy of the photos: a capsule is lost if both phones are lost or BAATLY is removed without a backup.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Lock')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _progress = 0;
+    });
+    try {
+      final md = await Capsules.create(
+        title: _title.text.trim(),
+        note: _note.text.trim(),
+        items: _items,
+        openAt: _at!,
+        onProgress: (p) {
+          if (mounted) setState(() => _progress = p);
+        },
+      );
+      if (mounted) Navigator.pop(context, md);
+    } on ApiException catch (e) {
+      _toast(e.message);
+    } catch (_) {
+      _toast("Couldn't lock the capsule. Check your internet and try again.");
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bc = context.bc;
+    final at = _at;
+    final since = _recSince;
+    Widget row(IconData i, String label, {String? sub, Widget? trailing, VoidCallback? onTap, Color? color}) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Material(
+            color: bc.surface,
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              leading: Icon(i, color: color ?? context.primary),
+              title: Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: sub == null ? null : Text(sub),
+              trailing: trailing,
+              onTap: onTap,
+            ),
+          ),
+        );
+    return PopScope(
+      canPop: !_busy,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('New capsule')),
+        body: SafeArea(
+          child: AbsorbPointer(
+            absorbing: _busy,
+            child: ListView(padding: const EdgeInsets.all(16), children: [
+              TextField(
+                controller: _title,
+                maxLength: 40,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(labelText: 'Name', hintText: 'Diwali 2026'),
+              ),
+              const SizedBox(height: 6),
+              if (_items.any((x) => x.kind != MsgKind.voice)) ...[
+                GridView.count(
+                  crossAxisCount: 4,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    for (final it in _items.where((x) => x.kind != MsgKind.voice).toList())
+                      Stack(fit: StackFit.expand, children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: it.kind == MsgKind.image
+                              ? Image.file(File(it.path), cacheWidth: 300, fit: BoxFit.cover)
+                              : ColoredBox(color: bc.raised, child: Icon(Icons.videocam_rounded, color: bc.muted)),
+                        ),
+                        Positioned(
+                          top: 2,
+                          right: 2,
+                          child: GestureDetector(
+                            onTap: () => setState(() => _items.remove(it)),
+                            child: const CircleAvatar(radius: 12, backgroundColor: Colors.black54, child: Icon(Icons.close_rounded, size: 15, color: Colors.white)),
+                          ),
+                        ),
+                      ]),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
+              row(Icons.add_photo_alternate_outlined, 'Add photos and videos', onTap: _pick),
+              for (final it in _items.where((x) => x.kind == MsgKind.voice).toList())
+                row(Icons.graphic_eq_rounded, 'Voice note · ${MediaFiles.fmtDur(it.seconds)}',
+                    trailing: IconButton(tooltip: 'Remove', onPressed: () => setState(() => _items.remove(it)), icon: const Icon(Icons.close_rounded))),
+              row(
+                since == null ? Icons.mic_none_rounded : Icons.stop_circle_rounded,
+                since == null ? 'Record a voice note' : 'Recording ${MediaFiles.fmtDur(DateTime.now().difference(since).inSeconds)} · tap to stop',
+                color: since == null ? null : const Color(0xFFE5484D),
+                onTap: _record,
+              ),
+              TextField(
+                controller: _note,
+                maxLength: 2000,
+                minLines: 3,
+                maxLines: 8,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(labelText: 'Message for that day', alignLabelWithHint: true),
+              ),
+              const SizedBox(height: 6),
+              row(Icons.event_rounded, at == null ? 'Choose when it opens' : capsuleDate(at), sub: at == null ? null : 'Opens on', onTap: _date),
+              const SizedBox(height: 10),
+              if (_busy) ...[
+                ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(value: _progress == 0 ? null : _progress, minHeight: 6)),
+                const SizedBox(height: 8),
+                Text('Locking… keep this page open', textAlign: TextAlign.center, style: TextStyle(color: bc.muted)),
+              ] else
+                FilledButton(onPressed: _ready ? _lock : null, child: const Text('Lock capsule')),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The card in the chat: locked, ready to open, or open.
+class CapsuleContent extends StatefulWidget {
+  final Message m;
+  final Color fg;
+  final Color accent;
+  const CapsuleContent({super.key, required this.m, required this.fg, required this.accent});
+  @override
+  State<CapsuleContent> createState() => _CapsuleContentState();
+}
+
+class _CapsuleContentState extends State<CapsuleContent> {
+  bool _busy = false;
+
+  Future<void> _tap() async {
+    final m = widget.m;
+    final messenger = ScaffoldMessenger.of(context);
+    if (!Capsules.isOpen(m)) {
+      final at = Capsules.opensAt(m);
+      if (DateTime.now().isBefore(at)) {
+        messenger.showSnackBar(SnackBar(content: Text('This capsule opens on ${capsuleDate(at)}')));
+        return;
+      }
+      if (_busy) return;
+      setState(() => _busy = true);
+      final problem = await Capsules.open(m);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (problem != null) {
+        messenger.showSnackBar(SnackBar(content: Text(problem)));
+        return;
+      }
+    }
+    if (mounted) await Navigator.of(context).push(MaterialPageRoute(builder: (_) => CapsuleViewScreen(m: m)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final md = widget.m.media ?? {};
+    final at = Capsules.opensAt(widget.m);
+    final open = Capsules.isOpen(widget.m);
+    final ready = !DateTime.now().isBefore(at);
+    return InkWell(
+      onTap: _tap,
+      child: SizedBox(
+        width: MediaQuery.of(context).size.width * 0.62,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(open || ready ? Icons.lock_open_rounded : Icons.lock_clock_rounded, size: 40, color: widget.accent),
+            const SizedBox(height: 6),
+            Text((md['title'] as String?) ?? 'Capsule', textAlign: TextAlign.center, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: widget.fg)),
+            Text(_inside(md), textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: widget.fg.withOpacity(0.75))),
+            const SizedBox(height: 8),
+            Text(
+              _busy ? 'Opening…' : (open ? 'Tap to view' : (ready ? 'Tap to open' : 'Opens ${capsuleDate(at)}')),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: widget.accent),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Everything that was inside.
+class CapsuleViewScreen extends StatelessWidget {
+  final Message m;
+  const CapsuleViewScreen({super.key, required this.m});
+
+  @override
+  Widget build(BuildContext context) {
+    final bc = context.bc;
+    final title = (m.media?['title'] as String?) ?? 'Capsule';
+    final open = (m.media?['open'] as Map?)?.cast<String, dynamic>() ?? {};
+    final items = [for (final x in (open['items'] as List? ?? [])) if (File((x as Map)['p'] as String).existsSync()) x.cast<String, dynamic>()];
+    final note = open['note'] as String? ?? '';
+    final lost = (open['lost'] as num?)?.toInt() ?? 0;
+    final seen = items.where((x) => x['t'] != 'voice').toList();
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: SafeArea(
+        child: ListView(padding: const EdgeInsets.all(16), children: [
+          Text('Locked on ${longDate(m.time)}', style: TextStyle(color: bc.muted)),
+          const SizedBox(height: 14),
+          if (note.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.all(16),
+              margin: const EdgeInsets.only(bottom: 14),
+              decoration: BoxDecoration(color: bc.surface, borderRadius: BorderRadius.circular(18)),
+              child: SelectableText(note, style: TextStyle(fontSize: 16, height: 1.45, color: bc.text)),
+            ),
+          GridView.count(
+            crossAxisCount: 2,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            children: [
+              for (final x in seen)
+                GestureDetector(
+                  onTap: () => x['t'] == 'video'
+                      ? Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VideoPlayerScreen(path: x['p'] as String)))
+                      : PhotoViewerScreen.open(context, x['p'] as String, title),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: x['t'] == 'video'
+                        ? ColoredBox(color: bc.raised, child: Icon(Icons.play_circle_fill_rounded, size: 48, color: context.primary))
+                        : Image.file(File(x['p'] as String), cacheWidth: 700, fit: BoxFit.cover),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          for (final (i, x) in items.where((x) => x['t'] == 'voice').indexed)
+            Container(
+              padding: const EdgeInsets.all(12),
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(color: bc.surface, borderRadius: BorderRadius.circular(18)),
+              child: VoiceContent(
+                m: Message(
+                  id: '${m.id}_v$i',
+                  text: '',
+                  fromMe: false,
+                  time: m.time,
+                  kind: MsgKind.voice,
+                  voiceSeconds: (x['dur'] as num?)?.toInt() ?? 0,
+                  mediaPath: x['p'] as String,
+                  media: {'type': 'voice', 'name': 'voice.m4a', 'dur': (x['dur'] as num?)?.toInt() ?? 0},
+                ),
+                fg: bc.text,
+                accent: context.primary,
+              ),
+            ),
+          if (lost > 0)
+            Text(lost == 1 ? '1 file never reached this phone and is no longer available.' : '$lost files never reached this phone and are no longer available.', style: TextStyle(color: bc.muted)),
+        ]),
+      ),
+    );
+  }
+}

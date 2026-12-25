@@ -1,7 +1,7 @@
 enum MsgStatus { sending, sent, delivered, read }
 
 /// Saved by index: only ever append new kinds.
-enum MsgKind { text, voice, image, doc, system, poll, location, contact, event, video, call, checklist, ledger }
+enum MsgKind { text, voice, image, doc, system, poll, location, contact, event, video, call, checklist, ledger, capsule }
 
 class Message {
   final String id;

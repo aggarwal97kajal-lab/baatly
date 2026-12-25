@@ -1,3 +1,4 @@
+import { capsuleRoute } from './capsules';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -502,6 +503,11 @@ async function route(c: Ctx): Promise<Response> {
   if (p === '/v1/support') {
     const { user } = await requireUser(c);
     const r = await supportRoute(c, user, m, p);
+    if (r) return r;
+  }
+  if (/^\/v1\/capsules(\/|$)/.test(p)) {
+    const { user } = await requireUser(c);
+    const r = await capsuleRoute(c, user, m, p);
     if (r) return r;
   }
   if (p === '/v1/gifs') {
