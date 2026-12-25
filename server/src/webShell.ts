@@ -9,7 +9,7 @@ const searchIcon=`<svg width="21" height="21" viewBox="0 0 24 24" stroke="curren
 export function shell(nonce:string, online:boolean){
 return `<style nonce="${nonce}">
 @font-face{font-family:BaatlyDevanagari;src:url('/web/devanagari.woff2') format('woff2');font-display:swap;unicode-range:U+0900-097F,U+A8E0-A8FF,U+1CD0-1CFF}
-*{box-sizing:border-box}body{margin:0;font:16px/1.45 "Segoe UI",Arial,BaatlyDevanagari,sans-serif;color:#111b21;background:#fcf5eb}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 BaatlyDevanagari,"Segoe UI",Arial,sans-serif;color:#111b21;background:#fcf5eb}
 button,input{font:inherit;color:inherit;border:none;background:transparent}button{cursor:pointer}button:disabled{opacity:.56;cursor:wait}
 button:focus-visible,input:focus-visible{outline:2px solid #008069;outline-offset:3px}
 [hidden],body:has(#room:not([hidden])) :is(.banner,footer),body:has(#room[hidden]) #end,.mobilePair :is(.banner,footer,#remember,#refreshQR){display:none!important}

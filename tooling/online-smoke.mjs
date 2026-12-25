@@ -42,6 +42,17 @@ try{
  assert.ok(await desktop.locator('form input').inputValue());
  await desktop.locator('form input').fill('');
  assert.ok(await desktop.evaluate(async()=> (await document.fonts.load('16px BaatlyDevanagari','हिंदी')).length>0));
+ await desktop.evaluate(async()=>{
+   await document.fonts.ready;
+   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+ });
+ const cdp=await desktop.context().newCDPSession(desktop);
+ await cdp.send('DOM.enable');
+ await cdp.send('CSS.enable');
+ const {root}=await cdp.send('DOM.getDocument');
+ const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector:'#log'});
+ const fonts=await cdp.send('CSS.getPlatformFontsForNode',{nodeId});
+ console.log('Chat fonts',fonts.fonts.map(f=>f.familyName));
  await desktop.screenshot({path:'/tmp/chat.png'});
  console.log('Both directions delivered');
  await desktop.reload();
