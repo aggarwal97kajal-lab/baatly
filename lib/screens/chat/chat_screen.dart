@@ -909,6 +909,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    _holdShots(false);
     if (_secure) SecureScreen.release();
     _saveDraft();
     AppState.instance.removeListener(_autoTranslate);
@@ -961,7 +962,22 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(listenable: AppState.instance, builder: (context, _) => _themed(context));
+
+  bool _shotHeld = false;
+
+  /// Screenshots stay blocked while this chat is in vanish mode.
+  void _holdShots(bool want) {
+    if (want == _shotHeld) return;
+    _shotHeld = want;
+    want ? SecureScreen.hold() : SecureScreen.release();
+  }
+
+  Widget _themed(BuildContext context) {
+    final vanish = chat.vanishKeep != null;
+    _holdShots(vanish);
+    // Jamun (purple), always dark, so it is obvious the mode is on.
+    if (vanish) return Theme(data: AppTheme.dark(paletteAt(3)), child: Builder(builder: _build));
     final tp = chat.themePalette;
     if (tp == null) return _build(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -1142,6 +1158,21 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
         actions: [
           if (!chat.isNotes && !chat.isBroadcast) ...[
+            if (chat.isReal && chat.peerId != null && !chat.isNotes)
+              Tooltip(
+                message: 'Vanish mode',
+                child: Transform.scale(
+                  scale: 0.75,
+                  child: Switch(
+                    value: chat.vanishKeep != null,
+                    thumbIcon: WidgetStateProperty.all(const Icon(Icons.local_fire_department_rounded)),
+                    onChanged: (on) async {
+                      final ok = await Messenger.instance.setVanish(chat, on);
+                      if (!ok && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't change vanish mode. Check your internet.")));
+                    },
+                  ),
+                ),
+              ),
             IconButton(
               onPressed: chat.peerId != null ? () => CallService.instance.start(chat, video: true) : () => GroupCallService.instance.start(chat, video: true),
               icon: const Icon(Icons.videocam_outlined),
@@ -1173,8 +1204,19 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       body: ChatBackground(
         photoPath: chat.themePhoto,
-        wallpaper: chat.themeWallpaper == null ? null : Wallpaper.values[chat.themeWallpaper!.clamp(0, Wallpaper.values.length - 1)],
+        wallpaper: chat.vanishKeep != null
+            ? Wallpaper.plain
+            : chat.themeWallpaper == null
+                ? null
+                : Wallpaper.values[chat.themeWallpaper!.clamp(0, Wallpaper.values.length - 1)],
         child: Column(children: [
+          if (chat.vanishKeep != null)
+            Container(
+              width: double.infinity,
+              color: context.primary.withOpacity(0.18),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: const Text('Vanish mode on · screenshots blocked · new messages disappear when you turn it off', textAlign: TextAlign.center, style: TextStyle(fontSize: 12)),
+            ),
           if (chat.pinnedId != null)
             Builder(builder: (context) {
               Message? pm;
