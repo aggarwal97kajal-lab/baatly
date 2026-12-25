@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: baatly-web-checks-v2
+  group: baatly-web-checks-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   server:
@@ -70,7 +70,7 @@ jobs:
         run: |
           flutter create --org app.baatly --project-name baatly --platforms=android .
           # Brand: app name, launcher icon, launch screen
-          sed -i 's/android:label="[^"]*"/android:label="BAATLY Test"/' android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="[^"]*"/android:label="BAATLY Online Test"/' android/app/src/main/AndroidManifest.xml
           # Release builds need INTERNET explicitly (Flutter only adds it to debug/profile).
           grep -q "android.permission.INTERNET" android/app/src/main/AndroidManifest.xml || \
             sed -i '0,/<application/s|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' android/app/src/main/AndroidManifest.xml
@@ -116,11 +116,9 @@ jobs:
           sed -i 's/io.flutter.embedding.android.FlutterActivity/io.flutter.embedding.android.FlutterFragmentActivity/; s/: FlutterActivity()/: FlutterFragmentActivity()/' $MA
           cat $MA
           grep -q "FlutterFragmentActivity()" $MA
-          # Separate install and local-only API via adb reverse.
-          sed -i '/defaultConfig {/a\        applicationIdSuffix = ".webtest"' "$GRADLE"
+          # Separate HTTPS-only preview install.
+          sed -i '/defaultConfig {/a\        applicationIdSuffix = ".webpreview"' "$GRADLE"
           grep -q 'applicationIdSuffix' "$GRADLE"
-          sed -i 's/<application$/<application android:usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml
-          grep -q 'usesCleartextTraffic' android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/screens/settings/web_link.dart lib/data/messenger.dart lib/screens/home/chats_tab.dart
       - run: flutter test
@@ -131,18 +129,64 @@ jobs:
           yes | $SDKM --install "ndk;29.0.13113456" > /dev/null || true
 
 
-      - run: flutter build apk --release --target-platform android-arm64 --dart-define=API_BASE=http://127.0.0.1:8787
+      - run: flutter build apk --release --target-platform android-arm64 --dart-define=API_BASE=https://baatly-web-test.pitaragames.workers.dev --dart-define=WEB_PREVIEW=true
       - name: Verify test build
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk baatly-web-test.apk
+          cp build/app/outputs/flutter-apk/app-release.apk baatly-online-test.apk
           BT=$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
-          "$BT/apksigner" verify baatly-web-test.apk
-          "$BT/aapt" dump badging baatly-web-test.apk > /tmp/metadata
-          grep -F "package: name='app.baatly.baatly.webtest'" /tmp/metadata
+          "$BT/apksigner" verify baatly-online-test.apk
+          "$BT/aapt" dump badging baatly-online-test.apk > /tmp/metadata
+          grep -F "package: name='app.baatly.baatly.webpreview'" /tmp/metadata
       - uses: actions/upload-artifact@v4
         with:
           name: BAATLY-Web-Test-arm64
-          path: baatly-web-test.apk
+          path: baatly-online-test.apk
           if-no-files-found: error
           retention-days: 7
 
+  preview:
+    if: github.ref == 'refs/heads/feature/baatly-web' && contains(github.event.head_commit.message, '[online-test]')
+    needs: server
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency: baatly-isolated-online-test
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Deploy only the isolated guest Worker and its own D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eu
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || exit 1
+          find_test_db() {
+            npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const db=JSON.parse(s).find(x=>x.name==="baatly-web-test-db");console.log(db?.uuid||"")})'
+          }
+          set -o pipefail
+          ID=$(find_test_db)
+          if [ -z "$ID" ]; then
+            npx wrangler d1 create baatly-web-test-db
+            ID=$(find_test_db)
+          fi
+          [[ "$ID" =~ ^[a-f0-9-]{36}$ ]]
+          sed -i -e 's/^name = "baatly-api"/name = "baatly-web-test"/' -e 's/^database_name = "baatly-db"/database_name = "baatly-web-test-db"/' -e 's/DEMO_OTP = "true"/DEMO_OTP = "false"\nWEB_PREVIEW = "online"/' -e 's/app.baatly.baatly"/app.baatly.baatly.webpreview"/' -e '/# R2-BEGIN/,/# R2-END/d' -e "s/00000000-0000-0000-0000-000000000000/$ID/" wrangler.toml
+          grep -qx 'name = "baatly-web-test"' wrangler.toml
+          grep -qx 'database_name = "baatly-web-test-db"' wrangler.toml
+          grep -qx 'WEB_PREVIEW = "online"' wrangler.toml
+          npx wrangler d1 migrations apply baatly-web-test-db --remote
+          npx wrangler deploy --name baatly-web-test
+      - name: Confirm HTTPS QR page and OTP isolation
+        run: |
+          URL=https://baatly-web-test.pitaragames.workers.dev
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 5 "$URL/web" -o /tmp/page.html
+          grep -q 'BAATLY Web' /tmp/page.html
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$URL/v1/auth/otp/send")" = 404

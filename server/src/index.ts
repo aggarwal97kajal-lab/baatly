@@ -36,7 +36,7 @@ import { gifRoute } from './gifs';
 import { supportRoute } from './support';
 import { channelRoute } from './channels';
 import { checkPinTicket, needsPin, startPinReset, twoStepRoute } from './twostep';
-import { cleanupRateLimits, safetyRoute } from './safety';
+import { limit, cleanupRateLimits, safetyRoute } from './safety';
 
 type User = { id: string; phone: string; name: string; username: string | null; about: string; created_at: number };
 type Ctx = { req: Request; env: Env; url: URL; later?: (p: Promise<unknown>) => void };
@@ -50,7 +50,7 @@ const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const publicUser = (u: User) => ({ id: u.id, phone: u.phone, name: u.name, username: u.username, about: u.about });
 
 // --------------------------------------------------------------- sessions
-async function createSession(env: Env, userId: string, method: 'otp' | 'passkey', device: string) {
+async function createSession(env: Env, userId: string, method: 'otp' | 'passkey' | 'guest', device: string) {
   const token = randomId(32);
   await env.DB.prepare(
     'INSERT INTO sessions (id, user_id, token_hash, device, method, created_at, last_seen_at) VALUES (?,?,?,?,?,?,?)',
@@ -433,6 +433,22 @@ async function route(c: Ctx): Promise<Response> {
   const { req, url } = c;
   const p = url.pathname.replace(/\/+$/, '') || '/';
   const m = req.method;
+  if (c.env.WEB_PREVIEW === 'online') {
+    // Isolated guest accounts only. No user-provided number, SMS or production login.
+    if (p.startsWith('/v1/auth/') && p !== '/v1/auth/logout') throw new HttpError(404,'PREVIEW_ONLY');
+    if (p === '/v1/preview/new' && m === 'POST') {
+      await limit(c.env,'preview',await sha256Hex(clientIp(req)),15,3600);
+      await limit(c.env,'preview','all',200,3600);
+      const id=randomId(), suffix=(await sha256Hex(id)).slice(0,12);
+      const phone='+000'+[...suffix].map(d=>parseInt(d,16)%10).join('');
+      const user={id,phone,username:'test'+suffix,name:'Tester '+suffix.slice(0,5),about:'BAATLY Web test'};
+      await c.env.DB.prepare('INSERT INTO users(id,phone,username,name,about,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')
+        .bind(id,phone,user.username,user.name,user.about,now(),now()).run();
+      const token=await createSession(c.env,id,'guest','BAATLY Test');
+      return json({token,user,isNew:true,hasPasskey:false});
+    }
+    if (p === '/v1/contacts/match') return json({contacts:[],users:[]});
+  }
   if (m === 'GET' && p === '/web') return webPage();
   if (p.startsWith('/web/')) return browserWeb(c,p);
   if (p.startsWith('/v1/web/')) {

@@ -345,6 +345,7 @@ class Api {
   }
 
   Future<Map<String, dynamic>> _call(String method, String path, [Object? body]) async {
+    if (const bool.fromEnvironment("WEB_PREVIEW") && path == "/v1/contacts/match") return {"users": []};
     final uri = Uri.parse('$kApiBase$path');
     final headers = {
       'content-type': 'application/json',
@@ -393,6 +394,9 @@ class Api {
     final d = await _call('POST', '/v1/auth/otp/send', {'countryCode': countryCode.replaceAll('+', ''), 'number': number});
     return OtpRequest(d['requestId'] as String, d['phone'] as String, d['demo'] == true);
   }
+
+  Future<AuthResult> newPreviewAccount() async =>
+      _session(await _call('POST', '/v1/preview/new', {}));
 
   Future<AuthResult> verifyOtp(String requestId, String code) async {
     final d = await _call('POST', '/v1/auth/otp/verify', {'requestId': requestId, 'code': code, 'device': _device});
@@ -605,3 +609,4 @@ class Api {
     return ApiException(-1, code, msg.trim());
   }
 }
+

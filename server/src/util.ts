@@ -1,4 +1,5 @@
 export interface Env {
+  WEB_PREVIEW?: string;
   DB: D1Database;
   HUB: DurableObjectNamespace;
   MEDIA?: R2Bucket; // chat media (ciphertext); optional until R2 is enabled
@@ -90,3 +91,4 @@ export function androidOrigins(env: Env): string[] {
 export function clientIp(req: Request): string {
   return req.headers.get('cf-connecting-ip') ?? '';
 }
+

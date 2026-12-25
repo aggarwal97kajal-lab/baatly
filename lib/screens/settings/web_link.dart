@@ -94,7 +94,8 @@ class _ScannerState extends State<_Scanner> {
   Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Scan BAATLY Web QR')),
     body:MobileScanner(onDetect:(capture){
       if (!mounted || done || capture.barcodes.isEmpty) return;
-      final raw=capture.barcodes.first.rawValue;
+      var raw=capture.barcodes.first.rawValue;
+      if (raw!=null && raw.startsWith('$kApiBase/pair#')) raw=Uri.parse(raw).fragment;
       if (raw!=null && raw.startsWith('BAATLY3:')) {
         done=true;
         Navigator.pop(context,raw);

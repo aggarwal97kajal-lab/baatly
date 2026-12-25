@@ -91,6 +91,22 @@ class _PhoneScreenState extends State<PhoneScreen> {
     }
   }
 
+  Future<void> _preview() async {
+    setState(() => _busy=true);
+    try {
+      final r=await Api.instance.newPreviewAccount();
+      if (!mounted) return;
+      final state=AppState.instance;
+      state.phone=r.user.phone;
+      state.finishOnboarding(name:r.user.name,username:r.user.username!,about:r.user.about);
+      Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=>const HomeShell()),(_)=>false);
+    } catch (_) {
+      if (mounted) _toast('Could not start a test account. Try again later.');
+    } finally {
+      if (mounted) setState(()=>_busy=false);
+    }
+  }
+
   Future<void> _passkey() async {
     setState(() => _passkeyBusy = true);
     try {
@@ -115,6 +131,18 @@ class _PhoneScreenState extends State<PhoneScreen> {
   @override
   Widget build(BuildContext context) {
     final bc = context.bc;
+    if (const bool.fromEnvironment('WEB_PREVIEW')) {
+      return Scaffold(appBar:AppBar(title:const Text('BAATLY Test')),body:SafeArea(
+        child:ListView(padding:const EdgeInsets.all(24),children:[
+          const Text('Try BAATLY Web',style:TextStyle(fontSize:28,fontWeight:FontWeight.bold)),
+          const SizedBox(height:16),
+          const Text('Start a separate test account. No phone number or SMS needed. Use test data only. Your usual BAATLY chats stay separate.'),
+          const SizedBox(height:24),
+          FilledButton(onPressed:_busy?null:_preview,child:Text(_busy?'Connecting…':'Start test account')),
+          const SizedBox(height:16),
+          const Text('Then go to Chats → ⋮ → BAATLY Web and scan the QR on your computer.'),
+        ])));
+    }
     final flag = _countries.firstWhere((c) => c.$3 == _code).$1;
     return Scaffold(
       appBar: AppBar(
@@ -220,3 +248,4 @@ class _PhoneScreenState extends State<PhoneScreen> {
     );
   }
 }
+
