@@ -124,6 +124,13 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/screens/settings/web_link.dart lib/data/messenger.dart lib/screens/home/chats_tab.dart
       - run: flutter test
+      - name: Accept Android SDK licences (NDK for on-phone speech-to-text)
+        run: |
+          SDKM=$(ls $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager | head -1)
+          yes | $SDKM --licenses > /dev/null || true
+          yes | $SDKM --install "ndk;29.0.13113456" > /dev/null || true
+
+
       - run: flutter build apk --release --target-platform android-arm64 --dart-define=API_BASE=http://127.0.0.1:8787
       - name: Verify test build
         run: |
