@@ -1,3 +1,5 @@
+import 'rewind_screen.dart';
+import 'memory_lane_screen.dart';
 import '../home/status_tab.dart';
 import '../settings/wallpaper_screen.dart';
 import '../../widgets/photo_viewer.dart';
@@ -1178,6 +1180,8 @@ class _ChatScreenState extends State<ChatScreen> {
               if (v == 'media') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatMediaScreen(chat: chat)));
               if (v == 'vanish') _setVanish(chat.vanishKeep == null);
               if (v == 'theme') _chatTheme();
+              if (v == 'rewind') Navigator.of(context).push(MaterialPageRoute(builder: (_) => RewindScreen(chat: chat)));
+              if (v == 'memory') Navigator.of(context).push(MaterialPageRoute(builder: (_) => MemoryLaneScreen(chat: chat, year: DateTime.now().month == 1 ? DateTime.now().year - 1 : DateTime.now().year)));
               if (v == 'translate') translateSettings(context, chat).then((_) => _autoTranslate());
               if (v == 'info') {
                 Navigator.of(context).push(MaterialPageRoute(builder: (_) => chat.isRealGroup ? GroupInfoScreen(chat: chat) : ChatInfoScreen(chat: chat)));
@@ -1198,6 +1202,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   ]),
                 ),
               const PopupMenuItem(value: 'theme', child: Text('Chat theme')),
+              if (!chat.isBroadcast) const PopupMenuItem(value: 'rewind', child: Text('Chat Rewind')),
+              if (!chat.isGroup && !chat.isNotes && !chat.isBroadcast) const PopupMenuItem(value: 'memory', child: Text('Memory Lane')),
               if (chat.isReal && !chat.isNotes) const PopupMenuItem(value: 'translate', child: Text('Translate')),
             ],
           ),

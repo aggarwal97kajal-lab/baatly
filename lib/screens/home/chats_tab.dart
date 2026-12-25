@@ -1,5 +1,6 @@
+import '../../widgets/mini_bubble.dart';
+import '../chat/memory_lane_screen.dart';
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/services.dart';
 import '../../data/secure_screen.dart';
@@ -14,7 +15,6 @@ import 'package:local_auth/local_auth.dart';
 
 import '../../data/app_state.dart';
 import '../chat/camera_screen.dart';
-import '../../data/media.dart';
 import '../../data/messenger.dart';
 import '../../data/models.dart';
 import '../../theme/app_theme.dart';
@@ -174,6 +174,7 @@ class _ChatsTabState extends State<ChatsTab> {
                   ),
                 ),
               if (!_showArchived) const SliverToBoxAdapter(child: BirthdayTodayCard()),
+              if (!_showArchived) const SliverToBoxAdapter(child: MemoryLaneCard()),
               if (!_showArchived)
                 SliverToBoxAdapter(
                   child: SizedBox(
@@ -628,73 +629,6 @@ class LockedChatsScreen extends StatelessWidget {
   }
 }
 
-/// One-line description of a message for the chat list: icon and text.
-(IconData?, String) messagePreview(Message? m) {
-  String preview = '';
-  IconData? pIcon;
-  if (m != null && m.deleted) {
-    pIcon = Icons.block_rounded;
-    preview = m.fromMe ? 'You deleted this message' : 'This message was deleted';
-  } else if (m != null && m.kind == MsgKind.system) {
-    preview = m.text;
-  } else if (m != null && m.media?['mention'] is Map) {
-    pIcon = Icons.alternate_email_rounded;
-    preview = m.fromMe ? 'You mentioned them in your status' : 'Mentioned you in their status';
-  } else if (m != null && m.kind == MsgKind.call) {
-    final v = m.media?['v'] == true;
-    final missed = m.media?['missed'] == true;
-    pIcon = v ? Icons.videocam_rounded : Icons.call_rounded;
-    preview = !m.fromMe && missed ? (v ? 'Missed video call' : 'Missed voice call') : (v ? 'Video call' : 'Voice call');
-  } else if (m != null && m.kind == MsgKind.checklist) {
-    pIcon = Icons.checklist_rounded;
-    preview = (m.media?['title'] as String?) ?? 'Checklist';
-  } else if (m != null && m.kind == MsgKind.ledger) {
-    pIcon = Icons.currency_rupee_rounded;
-    preview = (m.media?['title'] as String?) ?? 'Hisaab';
-  } else if (m != null && m.kind == MsgKind.poll) {
-    pIcon = Icons.poll_rounded;
-    preview = (m.media?['q'] as String?) ?? 'Poll';
-  } else if (m != null && m.kind == MsgKind.location) {
-    pIcon = Icons.location_on_rounded;
-    preview = m.media?['live'] == true ? 'Live location' : 'Location';
-  } else if (m != null && m.kind == MsgKind.contact) {
-    pIcon = Icons.person_rounded;
-    preview = (m.media?['name'] as String?) ?? 'Contact';
-  } else if (m != null && m.kind == MsgKind.event) {
-    pIcon = Icons.event_rounded;
-    preview = (m.media?['title'] as String?) ?? 'Event';
-  } else if (m != null && m.kind == MsgKind.video) {
-    pIcon = Icons.videocam_rounded;
-    preview = m.text.trim().isEmpty ? 'Video' : m.text.replaceAll('\n', ' ');
-  } else if (m != null && m.kind == MsgKind.image && m.media?['once'] == true) {
-    pIcon = Icons.looks_one_outlined;
-    preview = 'Photo';
-  } else if (m != null) {
-    if (m.kind == MsgKind.image && m.media?['stk'] == true) {
-      pIcon = Icons.emoji_emotions_outlined;
-      preview = 'Sticker';
-    } else if (m.kind == MsgKind.image && m.media?['gif'] == true) {
-      pIcon = Icons.gif_box_outlined;
-      preview = 'GIF';
-    } else if (m.kind == MsgKind.image) {
-      pIcon = Icons.photo_camera_rounded;
-      preview = m.text.trim().isEmpty ? 'Photo' : m.text.replaceAll('\n', ' ');
-    } else if (m.kind == MsgKind.doc) {
-      pIcon = Icons.insert_drive_file_rounded;
-      preview = (m.media?['name'] as String?) ?? 'Document';
-    } else if (m.kind == MsgKind.voice && m.media?['audio'] == true) {
-      pIcon = Icons.headphones_rounded;
-      preview = (m.media?['name'] as String?) ?? 'Audio';
-    } else if (m.kind == MsgKind.voice) {
-      pIcon = Icons.mic_rounded;
-      preview = 'Voice message · ${MediaFiles.fmtDur(m.voiceSeconds)}';
-    } else {
-      preview = m.text.replaceAll('\n', ' ');
-    }
-  }
-  return (pIcon, preview);
-}
-
 class _ChatPreview extends StatelessWidget {
   final Chat chat;
   final List<Widget> options;
@@ -766,7 +700,7 @@ class _ChatPreview extends StatelessWidget {
                                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.primary),
                                       ),
                                     ),
-                                  _bubble(context, list[i]),
+                                  MiniBubble(chat: chat, m: list[i]),
                                 ]),
                               ),
                       ),
@@ -793,41 +727,6 @@ class _ChatPreview extends StatelessWidget {
             ),
           ]),
         ),
-      ),
-    );
-  }
-
-  Widget _bubble(BuildContext context, Message m) {
-    final bc = context.bc;
-    final (icon, text) = messagePreview(m);
-    final plain = !m.deleted && m.kind == MsgKind.text && m.media?['mention'] == null;
-    final photo = !m.deleted && m.kind == MsgKind.image && m.media?['once'] != true && m.mediaPath != null && File(m.mediaPath!).existsSync();
-    final fg = m.fromMe ? Colors.white : bc.text;
-    return Align(
-      alignment: m.fromMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 250),
-        margin: const EdgeInsets.symmetric(vertical: 3),
-        padding: const EdgeInsets.fromLTRB(13, 8, 13, 6),
-        decoration: BoxDecoration(color: m.fromMe ? context.primary : bc.surface, borderRadius: BorderRadius.circular(16)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          if (chat.isGroup && !m.fromMe && m.from != null)
-            Text(Messenger.instance.nameFor(m.from!), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.primary)),
-          if (photo)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Image.file(File(m.mediaPath!), width: 200, height: 150, cacheWidth: 600, fit: BoxFit.cover),
-              ),
-            ),
-          if (!photo || m.text.trim().isNotEmpty)
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              if (icon != null) ...[Icon(icon, size: 16, color: fg.withOpacity(0.8)), const SizedBox(width: 5)],
-              Flexible(child: Text(plain ? m.text : text, style: TextStyle(fontSize: 14, color: fg))),
-            ]),
-          Text(hhmm(m.time), style: TextStyle(fontSize: 10.5, color: fg.withOpacity(0.7))),
-        ]),
       ),
     );
   }
