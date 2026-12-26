@@ -53,11 +53,11 @@ void main() {
     s.about = 'Building BAATLY';
     s.username = 'suraj';
     s.phone = '+91 98••• ••210';
-    s.myPhoto = 'assets/brand/silk_tall.webp';
+    s.myPhoto = 'assets/brand/welcome.webp';
     s.statuses[1].slides.insert(0, StatusSlide.photo('assets/wallpapers/mausam.jpg', caption: 'Banaras, abhi abhi'));
     s.statuses[3].slides.insert(0, StatusSlide.photo('assets/brand/silk_warm.webp'));
     s.statuses.add(StatusItem('Sona Chacha', 'SC', 3, '12:04 AM', [StatusSlide.text('Good night', 0xFF2F6F8F)], ownerId: 'u2', seen: true));
-    s.statuses.add(StatusItem('Papa', 'P', 4, 'Yesterday', [for (var i = 0; i < 4; i++) StatusSlide.photo('assets/brand/silk_tall.webp')..seen = i < 2], ownerId: 'u3'));
+    s.statuses.add(StatusItem('Papa', 'P', 4, 'Yesterday', [for (var i = 0; i < 4; i++) StatusSlide.photo('assets/brand/welcome.webp')..seen = i < 2], ownerId: 'u3'));
     s.chats[0].photo = 'assets/brand/silk_warm.webp';
     s.chats[0].presence = 'online';
     s.chats[0].messages.insert(3, Message(id: 'ph', text: '', fromMe: false, time: DateTime.now(), kind: MsgKind.image, mediaPath: 'assets/wallpapers/mausam.jpg', media: {'name': 'a.jpg', 'type': 'image'}));
@@ -101,6 +101,10 @@ void main() {
     await g.moveBy(Offset(0, -by));
     await g.up();
   }
+  one('30wel', () => const WelcomeScreen());
+  one('31welsmall', () => const WelcomeScreen(), size: const Size(320, 568));
+  one('32welmid', () => const WelcomeScreen(), size: const Size(360, 640));
+  one('33weltall', () => const WelcomeScreen(), size: const Size(412, 960));
   one('01stories', () => const HomeShell(), then: (t) => t.tap(find.byIcon(Icons.amp_stories_outlined)));
   one('02storiesend', () { AppState.instance.hiddenStatus = {'u2', 'u3'}; return const StatusTab(); }, then: (t) => t.drag(find.text('Add\nstory'), const Offset(-900, 0)));
   one('03hidden', () => const HiddenUpdatesScreen());
@@ -115,7 +119,7 @@ void main() {
   one('13info380', () => ChatInfoScreen(chat: c[0]), then: (t) => up(t, 380));
   one('14cover', () => Scaffold(body: ListView(controller: sc, padding: EdgeInsets.zero, children: [CoverHero(chat: c[0], cover: 'assets/wallpapers/mausam.jpg', scroll: sc), const SizedBox(height: 1200)])), then: (t) => up(t, 110));
   one('15group', () => GroupInfoScreen(chat: c[1]), then: (t) => up(t, 60));
-  one('16wall', () { c[0].themeWallpaper = Wallpaper.custom.index; c[0].themePhoto = 'assets/brand/silk_tall.webp'; return WallpaperScreen(chat: c[0]); });
+  one('16wall', () { c[0].themeWallpaper = Wallpaper.custom.index; c[0].themePhoto = 'assets/brand/welcome.webp'; return WallpaperScreen(chat: c[0]); });
   one('17privacy', () => const PrivacyScreen(), then: (t) => up(t, 330));
   one('18shield', () => PrivacyShield(child: ChatScreen(chat: c[2])), then: (t) async => t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive));
   one('19back', () => PrivacyShield(child: ChatScreen(chat: c[2])), then: (t) async { t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive); await t.pump(); t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed); });
