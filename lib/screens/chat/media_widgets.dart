@@ -8,6 +8,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../theme/app_theme.dart';
 import '../../data/media.dart';
 import '../../data/messenger.dart';
 import '../../data/models.dart';

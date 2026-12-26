@@ -18,5 +18,5 @@ jobs:
       - run: mv test/shots_test.dart /tmp/ && flutter test 2>&1 | tee tests.txt | tail -60 || true
       - run: |
           git config user.name shots; git config user.email shots@example.com
-          git checkout --orphan ui-shots-out; git rm -rq --cached .; git add -f test/shots analyze.txt shots.txt tests.txt
+          git checkout --orphan ui-shots-out; git rm -rqf --cached .; git add -f test/shots analyze.txt shots.txt tests.txt
           git commit -qm shots; git push -f origin ui-shots-out
