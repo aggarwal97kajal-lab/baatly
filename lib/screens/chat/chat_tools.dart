@@ -77,7 +77,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                   final m = list[i];
                   final text = m.text.isNotEmpty ? m.text : ((m.media?['name'] as String?) ?? 'Media');
                   final at = q.isEmpty ? -1 : text.toLowerCase().indexOf(q);
-                  final fg = m.fromMe ? Colors.white : bc.text;
+                  final fg = m.fromMe ? bc.onOutBubble : bc.text;
                   return Align(
                     alignment: m.fromMe ? Alignment.centerRight : Alignment.centerLeft,
                     child: Container(
@@ -174,7 +174,7 @@ class _ForwardPickerState extends State<_ForwardPicker> {
           ? null
           : FloatingActionButton(
               backgroundColor: context.primary,
-              foregroundColor: Colors.white,
+              foregroundColor: context.onPrimary,
               onPressed: () => Navigator.pop(context, _sel.toList()),
               child: const Icon(Icons.send_rounded),
             ),

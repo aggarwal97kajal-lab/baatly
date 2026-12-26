@@ -9,15 +9,15 @@ import '../../data/messenger.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
-/// Who can see my status (like WhatsApp's Status privacy).
+/// Who can see my status (like WhatsApp's Story privacy).
 class StatusPrivacyScreen extends StatelessWidget {
   const StatusPrivacyScreen({super.key});
 
   Future<void> _edit(BuildContext context, int audience) async {
     final s = AppState.instance;
     final (title, current) = switch (audience) {
-      1 => ('Hide status from…', s.statusExcept),
-      2 => ('Share status with…', s.statusOnly),
+      1 => ('Hide stories from…', s.statusExcept),
+      2 => ('Share stories with…', s.statusOnly),
       _ => ('Close friends', s.closeFriends),
     };
     final picked = await Navigator.of(context).push<Set<String>>(
@@ -75,11 +75,11 @@ class StatusPrivacyScreen extends StatelessWidget {
         }
 
         return Scaffold(
-          appBar: AppBar(title: const Text('Status privacy')),
+          appBar: AppBar(title: const Text('Story privacy')),
           body: ListView(children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
-              child: Text('Audience who can see my status', style: TextStyle(color: bc.muted)),
+              child: Text('Audience who can see my stories', style: TextStyle(color: bc.muted)),
             ),
             RadioGroup<int>(
               groupValue: s.statusAudience,
@@ -96,14 +96,14 @@ class StatusPrivacyScreen extends StatelessWidget {
             SwitchListTile(
               secondary: const Icon(Icons.repeat_rounded),
               title: const Text('Allow sharing'),
-              subtitle: const Text('Let people who can see your status reshare and forward it.'),
+              subtitle: const Text('Let people who can see your story reshare and forward it.'),
               value: s.statusAllowSharing,
               onChanged: (v) => s.toggle(() => s.statusAllowSharing = v),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
               child: Text(
-                'Changes to your privacy settings won\'t affect status updates that you\'ve already sent.',
+                'Changes to your privacy settings won\'t affect stories that you\'ve already sent.',
                 style: TextStyle(fontSize: 12.5, color: bc.muted),
               ),
             ),
@@ -188,7 +188,7 @@ class _ContactPickerScreenState extends State<ContactPickerScreen> {
       ),
       floatingActionButton: FloatingActionButton(
         backgroundColor: context.primary,
-        foregroundColor: Colors.white,
+        foregroundColor: context.onPrimary,
         onPressed: () => Navigator.pop(context, _sel),
         child: const Icon(Icons.check_rounded),
       ),
@@ -220,7 +220,7 @@ class _ContactPickerScreenState extends State<ContactPickerScreen> {
                       secondary: Avatar(initials: Messenger.initialsOf(c.name), colorIndex: c.userId.codeUnits.fold<int>(0, (a, b) => a + b) % 7, size: 42),
                       title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
                       subtitle: Text(widget.already.contains(c.userId) ? widget.alreadyLabel : ContactBook.pretty(c.phone)),
-                      activeColor: widget.excluding ? const Color(0xFFB3261E) : context.primary,
+                      activeColor: widget.excluding ? const Color(0xFFE5392F) : context.primary,
                     ),
                   const SizedBox(height: 90),
                 ]),

@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'photo_screen.dart';
+import 'package:flutter/services.dart';
 import '../settings/identities_screen.dart';
 import 'package:flutter/material.dart';
 import '../../data/birthdays.dart';
@@ -24,45 +27,73 @@ import '../settings/wallpaper_screen.dart';
 
 class ChatInfoScreen extends StatelessWidget {
   final Chat chat;
-  const ChatInfoScreen({super.key, required this.chat});
+  /// Opened from the chat list: Message opens the chat. From inside the chat it goes back.
+  final bool outside;
+  const ChatInfoScreen({super.key, required this.chat, this.outside = false});
 
   @override
   Widget build(BuildContext context) {
     final bc = context.bc;
     final s = AppState.instance;
-    Widget action(IconData i, String l, String what) => Expanded(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(18),
-            onTap: () {
-              if (chat.peerId != null && (what == 'Audio call' || what == 'Video call')) {
-                CallService.instance.start(chat, video: what == 'Video call');
-              } else if (chat.isRealGroup && (what == 'Audio call' || what == 'Video call')) {
-                GroupCallService.instance.start(chat, video: what == 'Video call');
-              } else {
-                showComingSoon(context, what);
-              }
-            },
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 4),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(color: bc.surface, borderRadius: BorderRadius.circular(18)),
-              child: Column(children: [
-                Icon(i, color: context.primary),
-                const SizedBox(height: 4),
-                Text(l, style: TextStyle(fontSize: 12, color: bc.text)),
-              ]),
+    void call(bool video) {
+      if (chat.peerId != null) {
+        CallService.instance.start(chat, video: video);
+      } else if (chat.isRealGroup) {
+        GroupCallService.instance.start(chat, video: video);
+      } else {
+        showComingSoon(context, video ? 'Video call' : 'Audio call');
+      }
+    }
+
+    Widget action(IconData i, String l, VoidCallback onTap, {bool strong = false}) {
+      final fg = strong ? context.onPrimary : bc.text;
+      return Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4.5),
+          child: Ink(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              color: strong ? context.primary : (context.isDark ? null : bc.raised),
+              gradient: strong || !context.isDark ? null : const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF2A2A2D), Color(0xFF161618)]),
+              border: strong ? null : Border.all(color: context.isDark ? const Color(0x1FFFFFFF) : bc.line, width: 0.8),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(22),
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Column(children: [
+                  Icon(i, color: fg, size: 24),
+                  const SizedBox(height: 5),
+                  Text(l, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: fg)),
+                ]),
+              ),
             ),
           ),
-        );
+        ),
+      );
+    }
+
+    final media = [
+      for (final m in chat.messages.reversed)
+        if (m.kind == MsgKind.image && !m.deleted && m.media?['stk'] != true && m.media?['once'] != true && m.mediaPath != null && File(m.mediaPath!).existsSync()) m,
+    ];
+    final heroH = (MediaQuery.of(context).size.height * 0.52).clamp(300.0, 520.0);
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) => Scaffold(
         backgroundColor: bc.bg,
+        extendBodyBehindAppBar: true,
         appBar: AppBar(
-          backgroundColor: bc.bg,
+          backgroundColor: Colors.transparent,
+          systemOverlayStyle: SystemUiOverlayStyle.light,
+          leadingWidth: 64,
+          leading: Center(child: RoundIconButton(icon: Icons.arrow_back_rounded, onPhoto: true, tooltip: 'Back', onTap: () => Navigator.of(context).maybePop())),
           actions: [
             if (chat.peerId != null && chat.phone != null)
               PopupMenuButton<String>(
+                padding: EdgeInsets.zero,
+                child: const RoundIconChrome(icon: Icons.more_horiz_rounded, onPhoto: true),
                 onSelected: (v) {
                   switch (v) {
                     case 'share':
@@ -79,50 +110,106 @@ class ChatInfoScreen extends StatelessWidget {
                   PopupMenuItem(value: 'book', child: Text('View in address book')),
                 ],
               ),
+            const SizedBox(width: 12),
           ],
         ),
         body: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          padding: EdgeInsets.zero,
           children: [
-            Center(
-              child: GestureDetector(
-                onTap: () => PhotoViewerScreen.open(context, chat.photo, chat.name),
-                child: Hero(tag: 'av-${chat.id}', child: Avatar(initials: chat.initials, colorIndex: chat.colorIndex, photo: chat.photo, size: 104)),
+            GestureDetector(
+              onTap: chat.photo == null ? null : () => PhotoViewerScreen.open(context, chat.photo, chat.name),
+              child: SizedBox(
+                height: heroH,
+                child: Stack(fit: StackFit.expand, children: [
+                  PersonBackdrop(photo: chat.photo, colorIndex: chat.colorIndex, initials: chat.initials),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [const Color(0x73000000), const Color(0x00000000), const Color(0x00000000), context.isDark ? Colors.black : const Color(0xCC000000)],
+                        stops: const [0, 0.25, 0.5, 1],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 20,
+                    right: 20,
+                    bottom: 20,
+                    child: Column(children: [
+                      Text(chat.name,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 40, height: 1.08, letterSpacing: -1.7, fontWeight: FontWeight.w600, color: Colors.white)),
+                      if (!chat.isGroup && chat.phone != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(ContactBook.pretty(chat.phone!), style: const TextStyle(fontSize: 16, color: Color(0xE6FFFFFF))),
+                        ),
+                      if (chat.isGroup || chat.about.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 5),
+                          child: Text(chat.isGroup ? 'Group, ${chat.about}' : chat.about,
+                              textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.3, color: Color(0xBFFFFFFF))),
+                        ),
+                    ]),
+                  ),
+                ]),
               ),
             ),
-            const SizedBox(height: 12),
-            Text(chat.name, textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: bc.text)),
-            if (!chat.isGroup && chat.phone != null)
-              Text(ContactBook.pretty(chat.phone!), textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: bc.muted)),
-            Text(chat.isGroup ? 'Group · ${chat.about}' : chat.about,
-                textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: bc.muted)),
-            const SizedBox(height: 16),
-            Row(children: [
-              action(Icons.call_outlined, 'Audio', 'Audio call'),
-              action(Icons.videocam_outlined, 'Video', 'Video call'),
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatSearchScreen(chat: chat))),
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    decoration: BoxDecoration(color: bc.surface, borderRadius: BorderRadius.circular(18)),
-                    child: Column(children: [
-                      Icon(Icons.search_rounded, color: context.primary),
-                      const SizedBox(height: 4),
-                      Text('Search', style: TextStyle(fontSize: 12, color: bc.text)),
-                    ]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(11.5, 12, 11.5, 0),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Row(children: [
+                  action(Icons.chat_bubble_rounded, 'Message', () {
+                    final nav = Navigator.of(context);
+                    if (!outside) return nav.pop();
+                    s.openChat(chat);
+                    nav.pushReplacement(MaterialPageRoute<void>(builder: (_) => ChatScreen(chat: chat)));
+                  }, strong: true),
+                  action(Icons.call_rounded, 'Call', () => call(false)),
+                  action(Icons.videocam_rounded, 'Video', () => call(true)),
+                  action(Icons.search_rounded, 'Search', () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatSearchScreen(chat: chat)))),
+                ]),
+              ),
+            ),
+            if (media.isNotEmpty) ...[
+              InkWell(
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatMediaScreen(chat: chat))),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 11),
+                  child: Row(children: [
+                    Expanded(child: Text('Media', style: TextStyle(fontSize: 17, letterSpacing: -0.4, fontWeight: FontWeight.w600, color: bc.text))),
+                    Text('${media.length}', style: TextStyle(color: bc.muted)),
+                    Icon(Icons.chevron_right_rounded, size: 20, color: bc.muted),
+                  ]),
+                ),
+              ),
+              SizedBox(
+                height: 112,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: media.length.clamp(0, 20),
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) => GestureDetector(
+                    onTap: () => ChatPhotoScreen.open(context, chat, media[i], onReply: (_) {}),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: Image.file(File(media[i].mediaPath!), width: 112, height: 112, cacheWidth: 336, fit: BoxFit.cover),
+                    ),
                   ),
                 ),
               ),
-            ]),
-            const SizedBox(height: 14),
+            ],
+            const SizedBox(height: 18),
             _Card(children: [
               if (!chat.isGroup && chat.peerId != null && !chat.isNotes) IdentityTile(chat: chat),
               if (!chat.isGroup && chat.peerId != null)
                 ListTile(
-                  leading: Icon(Icons.cake_outlined, color: context.primary),
+                  leading: Icon(Icons.cake_outlined, color: bc.text),
                   title: const Text('Birthday'),
                   subtitle: Text(s.birthdayOf(chat.peerId!) == null
                       ? 'Add their birthday to get a reminder'
@@ -135,37 +222,37 @@ class ChatInfoScreen extends StatelessWidget {
                       : () => editManualBirthday(context, chat.peerId!, chat.name),
                 ),
               ListTile(
-                leading: Icon(Icons.perm_media_outlined, color: context.primary),
+                leading: Icon(Icons.perm_media_outlined, color: bc.text),
                 title: const Text('Media, links and docs'),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatMediaScreen(chat: chat))),
               ),
               ListTile(
-                leading: Icon(Icons.star_outline_rounded, color: context.primary),
+                leading: Icon(Icons.star_outline_rounded, color: bc.text),
                 title: const Text('Starred messages'),
                 trailing: Text('${chat.messages.where((m) => m.starred).length}', style: TextStyle(color: bc.muted)),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StarredScreen(only: chat))),
               ),
               ListTile(
-                leading: Icon(Icons.notifications_off_outlined, color: context.primary),
+                leading: Icon(Icons.notifications_off_outlined, color: bc.text),
                 title: const Text('Mute notifications'),
                 subtitle: Text(muteLabel(chat)),
                 trailing: Switch(value: chat.muted, onChanged: (_) => showMuteDialog(context, chat)),
                 onTap: () => showMuteDialog(context, chat),
               ),
               SwitchListTile(
-                secondary: Icon(Icons.push_pin_outlined, color: context.primary),
+                secondary: Icon(Icons.push_pin_outlined, color: bc.text),
                 title: const Text('Pin chat'),
                 value: chat.pinned,
                 onChanged: (v) => s.toggle(() => chat.pinned = v),
               ),
               ListTile(
-                leading: Icon(Icons.wallpaper_rounded, color: context.primary),
+                leading: Icon(Icons.wallpaper_rounded, color: bc.text),
                 title: const Text('Wallpaper'),
                 trailing: Text(s.wallpaper.label, style: TextStyle(color: bc.muted)),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => WallpaperScreen(chat: chat))),
               ),
               ListTile(
-                leading: Icon(Icons.timer_outlined, color: context.primary),
+                leading: Icon(Icons.timer_outlined, color: bc.text),
                 title: const Text('Disappearing messages'),
                 trailing: Text(PrivacyScreen.timerLabel(chat.disappear), style: TextStyle(color: bc.muted)),
                 onTap: () async {
@@ -194,7 +281,7 @@ class ChatInfoScreen extends StatelessWidget {
                 },
               ),
               ListTile(
-                leading: Icon(Icons.lock_outline_rounded, color: context.primary),
+                leading: Icon(Icons.lock_outline_rounded, color: bc.text),
                 title: const Text('Encryption'),
                 subtitle: Text(chat.isReal ? 'Messages and calls are end-to-end encrypted. Tap to verify.' : 'Demo chat'),
                 onTap: chat.peerId == null ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SafetyNumberScreen(chat: chat))),
@@ -217,7 +304,7 @@ class ChatInfoScreen extends StatelessWidget {
                     ),
                   ),
                   ListTile(
-                    leading: CircleAvatar(backgroundColor: context.primary, child: const Icon(Icons.group_add_rounded, color: Colors.white)),
+                    leading: CircleAvatar(backgroundColor: context.primary, child: Icon(Icons.group_add_rounded, color: context.onPrimary)),
                     title: Text('Create group with ${chat.name.split(' ').first}'),
                     onTap: () => startNewGroup(context, preselected: {chat.peerId!}),
                   ),
@@ -238,19 +325,19 @@ class ChatInfoScreen extends StatelessWidget {
             const SizedBox(height: 12),
             _Card(children: [
               ListTile(
-                leading: const Icon(Icons.block_rounded, color: Color(0xFFB3261E)),
-                title: Text('${Messenger.instance.isBlocked(chat.peerId) ? 'Unblock' : 'Block'} ${chat.name}', style: const TextStyle(color: Color(0xFFB3261E))),
+                leading: const Icon(Icons.block_rounded, color: Color(0xFFE5392F)),
+                title: Text('${Messenger.instance.isBlocked(chat.peerId) ? 'Unblock' : 'Block'} ${chat.name}', style: const TextStyle(color: Color(0xFFE5392F))),
                 onTap: chat.peerId == null ? () => showComingSoon(context, 'Block') : () => confirmBlock(context, chat),
               ),
               if (chat.peerId != null)
                 ListTile(
-                  leading: const Icon(Icons.thumb_down_alt_outlined, color: Color(0xFFB3261E)),
-                  title: Text('Report ${chat.name}', style: const TextStyle(color: Color(0xFFB3261E))),
+                  leading: const Icon(Icons.thumb_down_alt_outlined, color: Color(0xFFE5392F)),
+                  title: Text('Report ${chat.name}', style: const TextStyle(color: Color(0xFFE5392F))),
                   onTap: () => showReportDialog(context, chat),
                 ),
               ListTile(
-                leading: const Icon(Icons.delete_sweep_outlined, color: Color(0xFFB3261E)),
-                title: const Text('Clear chat', style: TextStyle(color: Color(0xFFB3261E))),
+                leading: const Icon(Icons.delete_sweep_outlined, color: Color(0xFFE5392F)),
+                title: const Text('Clear chat', style: TextStyle(color: Color(0xFFE5392F))),
                 onTap: () async {
                   final ok = await showDialog<bool>(
                     context: context,
@@ -281,9 +368,13 @@ class _Card extends StatelessWidget {
   final List<Widget> children;
   const _Card({required this.children});
   @override
-  Widget build(BuildContext context) => Container(
-        decoration: BoxDecoration(color: context.bc.surface, borderRadius: BorderRadius.circular(18)),
-        clipBehavior: Clip.antiAlias,
-        child: Column(children: children),
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Material(
+          color: context.bc.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26), side: BorderSide(color: context.bc.line, width: 0.8)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(children: children),
+        ),
       );
 }

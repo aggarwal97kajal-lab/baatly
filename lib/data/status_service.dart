@@ -35,7 +35,7 @@ class StatusService {
   Future<Map<String, String>> _audience() async {
     final r = await ContactBook.instance.load();
     if (!r.permission) {
-      throw ApiException(-1, 'NO_CONTACTS', 'Allow contacts so your contacts can see your status.');
+      throw ApiException(-1, 'NO_CONTACTS', 'Allow contacts so your contacts can see your story.');
     }
     final withKey = {for (final c in r.onBaatly) if (c.key != null) c.userId: c.key!};
     final Set<String> allowed = switch (_s.statusAudience) {
@@ -98,7 +98,7 @@ class StatusService {
       lastError = e.message;
     } catch (e) {
       st.failed = true;
-      lastError = "Couldn't post your status. ($e)";
+      lastError = "Couldn't post your story. ($e)";
     } finally {
       st.uploading = false;
       _s.changed();

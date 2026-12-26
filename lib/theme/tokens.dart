@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// BAATLY "Mitti" design tokens.
+/// BAATLY design tokens.
 class Mitti {
   Mitti._();
 
@@ -8,23 +8,15 @@ class Mitti {
   static const terracotta = Color(0xFFC8553D);
   static const terracottaLight = Color(0xFFE0694F); // accent on dark backgrounds
 
-  // Light surfaces
-  static const cream = Color(0xFFFBF6EF);
-  static const sand = Color(0xFFF1E7DB);
-  static const line = Color(0xFFEDE3D7);
-  static const ink = Color(0xFF2A211C);
-  static const clay = Color(0xFF8A7B70);
-
   // Dark surfaces
-  static const night = Color(0xFF120E0C);
-  static const nightSurface = Color(0xFF1C1613);
-  static const nightRaised = Color(0xFF251D19);
-  static const nightLine = Color(0xFF2A221E);
-  static const nightText = Color(0xFFF5ECE3);
-  static const nightMuted = Color(0xFFA39385);
+  static const night = Color(0xFF000000);
+  static const nightSurface = Color(0xFF141416);
+  static const nightRaised = Color(0xFF222225);
+  static const nightText = Color(0xFFFFFFFF);
 
   // Semantic — kept separate from the brand colour on purpose
-  static const error = Color(0xFFB3261E);
+  static const error = Color(0xFFE5392F);
+  static const online = Color(0xFF6EDB8F);
   static const success = Color(0xFF3E7C5A);
   static const callGreen = Color(0xFF3E9A63);
 

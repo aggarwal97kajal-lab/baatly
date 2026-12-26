@@ -6,14 +6,28 @@ import 'tokens.dart';
 class AppTheme {
   AppTheme._();
 
-  static ThemeData light([Palette p = const Palette('Mitti', Mitti.terracotta, Mitti.terracottaLight)]) {
-    final sf = Surfaces.of(p, false);
+  static ThemeData light([Palette p = basePalette]) {
+    final sf = Surfaces.of(false);
     final scheme = ColorScheme.fromSeed(
       seedColor: p.light,
       brightness: Brightness.light,
     ).copyWith(
-      primary: p.light,
-      onPrimary: p.onPrimary,
+      primary: p.main(false),
+      onPrimary: p.onMain(false),
+      secondary: p.main(false),
+      onSecondary: p.onMain(false),
+      secondaryContainer: sf.raised,
+      onSecondaryContainer: sf.text,
+      primaryContainer: sf.raised,
+      onPrimaryContainer: sf.text,
+      surfaceTint: Colors.transparent,
+      surfaceContainerHighest: sf.raised,
+      surfaceContainerHigh: sf.raised,
+      surfaceContainer: sf.surface,
+      surfaceContainerLow: sf.surface,
+      onSurfaceVariant: sf.muted,
+      outline: sf.muted,
+      outlineVariant: sf.line,
       surface: sf.surface,
       onSurface: sf.text,
       error: Mitti.error,
@@ -25,14 +39,28 @@ class AppTheme {
     );
   }
 
-  static ThemeData dark([Palette p = const Palette('Mitti', Mitti.terracotta, Mitti.terracottaLight)]) {
-    final sf = Surfaces.of(p, true);
+  static ThemeData dark([Palette p = basePalette]) {
+    final sf = Surfaces.of(true);
     final scheme = ColorScheme.fromSeed(
       seedColor: p.light,
       brightness: Brightness.dark,
     ).copyWith(
-      primary: p.dark,
-      onPrimary: p.onPrimary,
+      primary: p.main(true),
+      onPrimary: p.onMain(true),
+      secondary: p.main(true),
+      onSecondary: p.onMain(true),
+      secondaryContainer: sf.raised,
+      onSecondaryContainer: sf.text,
+      primaryContainer: sf.raised,
+      onPrimaryContainer: sf.text,
+      surfaceTint: Colors.transparent,
+      surfaceContainerHighest: sf.raised,
+      surfaceContainerHigh: sf.raised,
+      surfaceContainer: sf.surface,
+      surfaceContainerLow: sf.surface,
+      onSurfaceVariant: sf.muted,
+      outline: sf.muted,
+      outlineVariant: sf.line,
       surface: sf.surface,
       onSurface: sf.text,
       error: const Color(0xFFF2B8B5),
@@ -50,11 +78,11 @@ class AppTheme {
     final base = ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      fontFamily: 'Poppins',
+      fontFamily: 'Geist',
       brightness: scheme.brightness,
     );
     return base.copyWith(
-      textTheme: base.textTheme.apply(bodyColor: text, displayColor: text),
+      textTheme: base.textTheme.apply(bodyColor: text, displayColor: text, letterSpacingFactor: 0, letterSpacingDelta: -0.15),
       appBarTheme: AppBarTheme(
         backgroundColor: sf.bg,
         foregroundColor: text,
@@ -62,10 +90,10 @@ class AppTheme {
         scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: TextStyle(
-          fontFamily: 'Poppins',
+          fontFamily: 'Geist',
           fontSize: 20,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.2,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.5,
           color: text,
         ),
       ),
@@ -73,35 +101,37 @@ class AppTheme {
         color: sf.surface,
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: sf.line)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26), side: BorderSide(color: sf.line)),
       ),
       listTileTheme: const ListTileThemeData(contentPadding: EdgeInsets.symmetric(horizontal: 20)),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: sf.surface,
-        modalBackgroundColor: sf.surface,
+        backgroundColor: isDark ? sf.surface : Colors.white,
+        modalBackgroundColor: isDark ? sf.surface : Colors.white,
         surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: sf.surface,
+        backgroundColor: isDark ? const Color(0xFF1C1C1F) : Colors.white,
         surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: sf.surface,
+        color: isDark ? const Color(0xFF1C1C1F) : Colors.white,
         surfaceTintColor: Colors.transparent,
-        elevation: 8,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: sf.line)),
+        elevation: 12,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: sf.line)),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
+        backgroundColor: isDark ? const Color(0xFF2A2A2E) : Colors.black,
+        contentTextStyle: const TextStyle(fontFamily: 'Geist', fontSize: 14.5, color: Colors.white),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: scheme.primary,
         foregroundColor: scheme.onPrimary,
-        elevation: 6,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        elevation: 4,
+        shape: const StadiumBorder(),
       ),
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
@@ -112,17 +142,18 @@ class AppTheme {
         style: FilledButton.styleFrom(
           backgroundColor: scheme.primary,
           foregroundColor: scheme.onPrimary,
-          minimumSize: const Size.fromHeight(54),
+          minimumSize: const Size.fromHeight(58),
           shape: const StadiumBorder(),
           textStyle: const TextStyle(
-            fontFamily: 'Poppins',
-            fontSize: 16,
-            fontWeight: FontWeight.w700,
+            fontFamily: 'Geist',
+            fontSize: 16.5,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.2,
           ),
         ),
       ),
       switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.all(Colors.white),
+        thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? scheme.onPrimary : Colors.white),
         trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected)
             ? scheme.primary
             : (isDark ? sf.raised : Color.lerp(sf.raised, Colors.black, 0.06)!)),
@@ -146,12 +177,18 @@ class BaatlyColors extends ThemeExtension<BaatlyColors> {
   final Color inBubble;
   /// Set for gradient themes: paint out-bubbles / send button with it.
   final Gradient? accentGradient;
-  /// Brand colour, for the premium gradient (accent → a deeper shade).
+  /// The colour that asks for attention: unread counts, new stories.
   final Color accent;
+  /// Text on [accent].
+  final Color onAccent;
 
-  /// Gradient for my bubbles, the send button, FAB, active tab, badges.
-  Gradient get brand => accentGradient ??
-      LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color.lerp(accent, Colors.white, 0.06)!, Color.lerp(accent, Colors.black, 0.18)!]);
+  /// My bubbles, the send button, the open tab. A flat colour unless the theme has a gradient.
+  Gradient get brand => accentGradient ?? LinearGradient(colors: [outBubble, outBubble]);
+  Color get onBrand => onOutBubble;
+  /// Read ticks on my bubble.
+  Color get readTick => outBubble.computeLuminance() > 0.5 ? const Color(0xFF1677D8) : const Color(0xFF9FDCFF);
+  /// Floating things: menus, the tab bar, round buttons.
+  Color get glass => bg.computeLuminance() < 0.5 ? const Color(0xCC1C1C1F) : const Color(0xE6FFFFFF);
 
   const BaatlyColors({
     required this.bg,
@@ -164,7 +201,8 @@ class BaatlyColors extends ThemeExtension<BaatlyColors> {
     required this.onOutBubble,
     required this.inBubble,
     this.accentGradient,
-    this.accent = Mitti.terracotta,
+    required this.accent,
+    required this.onAccent,
   });
 
   factory BaatlyColors.from(Palette p, Surfaces sf, bool dark) => BaatlyColors(
@@ -174,36 +212,13 @@ class BaatlyColors extends ThemeExtension<BaatlyColors> {
         text: sf.text,
         muted: sf.muted,
         line: sf.line,
-        outBubble: p.light,
-        onOutBubble: p.onPrimary,
-        inBubble: dark ? sf.raised : Colors.white,
+        outBubble: p.main(dark),
+        onOutBubble: p.onMain(dark),
+        inBubble: sf.raised,
         accentGradient: p.linear,
         accent: dark ? p.dark : p.light,
+        onAccent: p.mono && dark ? const Color(0xFF200500) : p.onPrimary,
       );
-
-  static const light = BaatlyColors(
-    bg: Mitti.cream,
-    surface: Colors.white,
-    raised: Mitti.sand,
-    text: Mitti.ink,
-    muted: Mitti.clay,
-    line: Mitti.line,
-    outBubble: Mitti.terracotta,
-    onOutBubble: Colors.white,
-    inBubble: Colors.white,
-  );
-
-  static const dark = BaatlyColors(
-    bg: Mitti.night,
-    surface: Mitti.nightSurface,
-    raised: Mitti.nightRaised,
-    text: Mitti.nightText,
-    muted: Mitti.nightMuted,
-    line: Mitti.nightLine,
-    outBubble: Mitti.terracotta,
-    onOutBubble: Colors.white,
-    inBubble: Mitti.nightRaised,
-  );
 
   @override
   BaatlyColors copyWith() => this;
@@ -219,4 +234,6 @@ extension BaatlyContext on BuildContext {
   BaatlyColors get bc => Theme.of(this).extension<BaatlyColors>()!;
   bool get isDark => Theme.of(this).brightness == Brightness.dark;
   Color get primary => Theme.of(this).colorScheme.primary;
+  /// Text and icons on [primary].
+  Color get onPrimary => Theme.of(this).colorScheme.onPrimary;
 }

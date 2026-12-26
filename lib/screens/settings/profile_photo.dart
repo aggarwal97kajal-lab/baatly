@@ -44,8 +44,8 @@ Future<void> changeProfilePhoto(BuildContext context) async {
         ),
         if (s.myPhoto != null)
           ListTile(
-            leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB3261E)),
-            title: const Text('Remove photo', style: TextStyle(color: Color(0xFFB3261E))),
+            leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFE5392F)),
+            title: const Text('Remove photo', style: TextStyle(color: Color(0xFFE5392F))),
             onTap: () => Navigator.pop(ctx, 'remove'),
           ),
         const SizedBox(height: 8),

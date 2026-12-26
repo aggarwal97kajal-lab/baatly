@@ -62,10 +62,10 @@ Future<void> confirmBlock(BuildContext context, Chat chat) async {
       title: Text(isBlocked ? 'Unblock ${chat.name}?' : 'Block ${chat.name}?'),
       content: Text(isBlocked
           ? 'They will be able to message and call you again.'
-          : "Blocked contacts can't call you or send you messages, and won't see your last seen, online or status updates."),
+          : "Blocked contacts can't call you or send you messages, and won't see your last seen, online or stories."),
       actions: [
         TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-        TextButton(onPressed: () => Navigator.pop(d, true), child: Text(isBlocked ? 'Unblock' : 'Block', style: const TextStyle(color: Color(0xFFB3261E)))),
+        TextButton(onPressed: () => Navigator.pop(d, true), child: Text(isBlocked ? 'Unblock' : 'Block', style: const TextStyle(color: Color(0xFFE5392F)))),
       ],
     ),
   );
@@ -103,7 +103,7 @@ Future<void> showReportDialog(BuildContext context, Chat chat) async {
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Report', style: TextStyle(color: Color(0xFFB3261E)))),
+          TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Report', style: TextStyle(color: Color(0xFFE5392F)))),
         ],
       ),
     ),

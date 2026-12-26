@@ -37,7 +37,7 @@ class NewChatScreen extends StatelessWidget {
     final s = AppState.instance;
     final existing = s.chats.where((c) => !c.isGroup && !c.archived).toList();
     Widget action(IconData i, String t) => ListTile(
-          leading: CircleAvatar(backgroundColor: context.primary, child: Icon(i, color: Colors.white)),
+          leading: CircleAvatar(backgroundColor: context.primary, child: Icon(i, color: context.onPrimary)),
           title: Text(t, style: const TextStyle(fontWeight: FontWeight.w700)),
           onTap: () => showComingSoon(context, t),
         );
@@ -231,19 +231,19 @@ class _RealNewChatScreenState extends State<RealNewChatScreen> {
     return ListView(children: [
       if (_q.isEmpty)
         ListTile(
-          leading: CircleAvatar(backgroundColor: context.primary, child: const Icon(Icons.group_add_rounded, color: Colors.white)),
+          leading: CircleAvatar(backgroundColor: context.primary, child: Icon(Icons.group_add_rounded, color: context.onPrimary)),
           title: Text('New group', style: bold),
           onTap: () => startNewGroup(context),
         ),
       if (_q.isEmpty)
         ListTile(
-          leading: CircleAvatar(backgroundColor: context.primary, child: const Icon(Icons.groups_rounded, color: Colors.white)),
+          leading: CircleAvatar(backgroundColor: context.primary, child: Icon(Icons.groups_rounded, color: context.onPrimary)),
           title: Text('Communities', style: bold),
           onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CommunitiesScreen())),
         ),
       if (_q.isEmpty)
         ListTile(
-          leading: CircleAvatar(backgroundColor: context.primary, child: const Icon(Icons.share_rounded, color: Colors.white)),
+          leading: CircleAvatar(backgroundColor: context.primary, child: Icon(Icons.share_rounded, color: context.onPrimary)),
           title: Text('Share invite link', style: bold),
           onTap: () => SharePlus.instance.share(ShareParams(text: inviteText())),
         ),

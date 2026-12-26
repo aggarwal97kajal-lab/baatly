@@ -89,7 +89,7 @@ class _PasskeySetupScreenState extends State<PasskeySetupScreen> {
           FilledButton.icon(
             onPressed: _busy || _done ? null : _create,
             icon: _busy
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: context.onPrimary))
                 : const Icon(Icons.fingerprint_rounded),
             label: const Text('Turn on fingerprint login'),
           ),

@@ -2,10 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// First-launch tour: highlights the main buttons one by one, only once.
-final tourCamera = GlobalKey();
 final tourMenu = GlobalKey();
 final tourNewChat = GlobalKey();
-final tourNav = List.generate(4, (_) => GlobalKey());
+final tourNav = List.generate(5, (_) => GlobalKey());
 
 Future<void> showTourOnce(BuildContext context) async {
   final SharedPreferences p;
@@ -36,12 +35,12 @@ class _TourState extends State<_Tour> {
 
   static final _steps = <(GlobalKey, String, String)>[
     (tourNewChat, 'New chat', 'Start a chat or create a group.'),
-    (tourCamera, 'Camera', 'Take a photo and send it to your chats.'),
-    (tourMenu, 'Menu', 'Settings, new list, broadcast and QR scan. Change your chat wallpaper in Settings.'),
+    (tourMenu, 'Menu', 'Camera, new list, broadcast and QR scan.'),
     (tourNav[0], 'Chats', 'All your conversations. Hold a photo to preview a chat without opening it.'),
-    (tourNav[1], 'Status', 'Share and view status updates.'),
+    (tourNav[1], 'Stories', 'Share photos and thoughts that disappear after 24 hours.'),
     (tourNav[2], 'Calls', 'Voice and video call history.'),
     (tourNav[3], 'Community', 'Keep related groups together.'),
+    (tourNav[4], 'You', 'Your profile and all settings.'),
   ];
 
   @override

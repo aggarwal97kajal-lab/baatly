@@ -188,7 +188,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
               child: FilledButton(
                 onPressed: _valid && !_busy ? _continue : null,
                 child: _busy
-                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                    ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: context.onPrimary))
                     : const Text('Continue'),
               ),
             ),

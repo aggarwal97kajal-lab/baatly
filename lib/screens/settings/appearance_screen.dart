@@ -16,9 +16,8 @@ class AppearanceScreen extends StatelessWidget {
       listenable: s,
       builder: (context, _) {
         final bc = context.bc;
-        final pal = paletteAt(s.palette);
-        final lightBg = Surfaces.of(pal, false).bg;
-        final darkBg = Surfaces.of(pal, true).bg;
+        final lightBg = Surfaces.of(false).bg;
+        final darkBg = Surfaces.of(true).bg;
         Widget themeCard(ThemeMode m, String label, Color a, Color b) {
           final sel = s.themeMode == m;
           return Expanded(
@@ -79,14 +78,15 @@ class AppearanceScreen extends StatelessWidget {
                         duration: Mitti.fast,
                         width: 48,
                         height: 48,
+                        foregroundDecoration: palettes[i].mono && s.palette != i ? BoxDecoration(shape: BoxShape.circle, border: Border.all(color: bc.line, width: 1.5)) : null,
                         margin: const EdgeInsets.only(top: 6),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: context.isDark ? palettes[i].dark : palettes[i].light,
+                          color: palettes[i].main(context.isDark),
                           gradient: palettes[i].linear,
                           border: s.palette == i ? Border.all(color: bc.text, width: 2.5) : null,
                         ),
-                        child: s.palette == i ? Icon(Icons.check_rounded, color: palettes[i].onPrimary) : null,
+                        child: s.palette == i ? Icon(Icons.check_rounded, color: palettes[i].onMain(context.isDark)) : null,
                       ),
                       const SizedBox(height: 5),
                       Text(palettes[i].name,

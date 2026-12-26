@@ -16,7 +16,7 @@ enum Wallpaper { mittiDots, desi, baatcheet, mausam, raat, plain, custom }
 
 extension WallpaperInfo on Wallpaper {
   String get label => switch (this) {
-        Wallpaper.mittiDots => 'Mitti Dots',
+        Wallpaper.mittiDots => 'Dots',
         Wallpaper.desi => 'Desi',
         Wallpaper.baatcheet => 'Baatcheet',
         Wallpaper.mausam => 'Mausam',
@@ -42,12 +42,12 @@ class AppState extends ChangeNotifier {
   }
   static final AppState instance = AppState._();
 
-  ThemeMode themeMode = ThemeMode.system;
-  /// Index into [palettes] (0 = Mitti).
+  ThemeMode themeMode = ThemeMode.dark;
+  /// Index into [palettes] (0 = Black).
   int palette = 0;
   /// My chat lists (filters on the chat list), in order.
   List<String> chatLists = [];
-  Wallpaper wallpaper = Wallpaper.desi;
+  Wallpaper wallpaper = Wallpaper.plain;
   /// Gallery photo used by [Wallpaper.custom].
   String? customWallpaper;
   bool reduceMotion = false;
@@ -244,12 +244,22 @@ class AppState extends ChangeNotifier {
       phone = p.getString('phone') ?? '';
       lastPhone = p.getString('lastPhone') ?? '';
       hasPasskey = p.getBool('hasPasskey') ?? false;
-      themeMode = ThemeMode.values[(p.getInt('theme') ?? ThemeMode.system.index).clamp(0, ThemeMode.values.length - 1)];
-      wallpaper = Wallpaper.values[(p.getInt('wallpaper') ?? Wallpaper.desi.index).clamp(0, Wallpaper.values.length - 1)];
+      themeMode = ThemeMode.values[(p.getInt('theme') ?? ThemeMode.dark.index).clamp(0, ThemeMode.values.length - 1)];
+      wallpaper = Wallpaper.values[(p.getInt('wallpaper') ?? Wallpaper.plain.index).clamp(0, Wallpaper.values.length - 1)];
       palette = p.getInt('palette') ?? 0;
       customWallpaper = p.getString('customWallpaper');
+      if (p.getInt('look') != 2) {
+        // The black look arrives once, for everyone. Your own wallpaper photo stays.
+        themeMode = ThemeMode.dark;
+        palette = 0;
+        if (wallpaper != Wallpaper.custom) wallpaper = Wallpaper.plain;
+        await p.setInt('look', 2);
+        await p.setInt('theme', themeMode.index);
+        await p.setInt('palette', palette);
+        await p.setInt('wallpaper', wallpaper.index);
+      }
       chatLists = p.getStringList('chatLists') ?? [];
-      brandColor = paletteAt(palette).light;
+      brandColor = paletteAt(palette).dark;
       reduceMotion = p.getBool('reduceMotion') ?? false;
       readReceipts = p.getBool('readReceipts') ?? true;
       appLock = p.getBool('appLock') ?? false;
@@ -390,7 +400,7 @@ class AppState extends ChangeNotifier {
 
   void setPalette(int i) {
     palette = i;
-    brandColor = paletteAt(i).light;
+    brandColor = paletteAt(i).dark;
     _save();
     notifyListeners();
   }

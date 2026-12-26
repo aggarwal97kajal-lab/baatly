@@ -11,7 +11,15 @@ class Palette {
   final Color dark;
   final Color onPrimary;
   final List<Color>? gradient;
-  const Palette(this.name, this.light, this.dark, {this.onPrimary = Colors.white, this.gradient});
+  /// Black and white: my bubbles and buttons are white on black (black on white in light mode)
+  /// and [light] / [dark] is only a small accent, for things that need attention.
+  final bool mono;
+  const Palette(this.name, this.light, this.dark, {this.onPrimary = Colors.white, this.gradient, this.mono = false});
+
+  /// Bubbles, buttons, switches, links.
+  Color main(bool isDark) => mono ? (isDark ? Colors.white : Colors.black) : (isDark ? dark : light);
+  /// Text and icons on [main].
+  Color onMain(bool isDark) => mono ? (isDark ? Colors.black : Colors.white) : onPrimary;
 
   bool get isGradient => gradient != null;
 
@@ -21,8 +29,10 @@ class Palette {
       : LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: gradient!);
 }
 
+const basePalette = Palette('Black', Color(0xFFD63E1A), Color(0xFFFF5B35), mono: true);
+
 const palettes = <Palette>[
-  Palette('Mitti', Mitti.terracotta, Mitti.terracottaLight),
+  basePalette,
   Palette('Neem', Color(0xFF1F8A70), Color(0xFF2BA37F)),
   Palette('Neel', Color(0xFF2F5BD3), Color(0xFF4A74E8)),
   Palette('Jamun', Color(0xFF7B4FC9), Color(0xFF9466E0)),
@@ -48,45 +58,22 @@ const palettes = <Palette>[
   Palette('Ocean', Color(0xFF1F6FD0), Color(0xFF3B8BEB), gradient: [Color(0xFF2F80ED), Color(0xFF14B8A6)]),
   Palette('Aurora', Color(0xFF6A45C4), Color(0xFF8A63D8), gradient: [Color(0xFF7B4FC9), Color(0xFF2F80ED)]),
   Palette('Aam Ras', Color(0xFFE0661A), Color(0xFFF79A2E), gradient: [Color(0xFFF7B733), Color(0xFFFC4A1A)]),
+  // Saved choices are numbers: only ever add at the end.
+  Palette('Mitti', Mitti.terracotta, Mitti.terracottaLight),
 ];
 
 /// Current brand colour (light shade) for places without a BuildContext. Kept in sync by AppState.
-Color brandColor = Mitti.terracotta;
+Color brandColor = const Color(0xFFFF5B35);
 
 Palette paletteAt(int i) => palettes[i.clamp(0, palettes.length - 1)];
 
-Color _mix(Color a, Color b, double t) => Color.lerp(a, b, t)!;
-
-/// Surface colours for a palette. Mitti keeps its exact hand-picked warm surfaces;
-/// every other palette gets neutral surfaces with a faint tint of its own colour.
+/// Surfaces are the same for every palette: true black, or clean white.
 class Surfaces {
   final Color bg, surface, raised, text, muted, line;
   const Surfaces(this.bg, this.surface, this.raised, this.text, this.muted, this.line);
 
-  static Surfaces of(Palette p, bool dark) {
-    if (p.name == 'Mitti') {
-      return dark
-          ? const Surfaces(Mitti.night, Mitti.nightSurface, Mitti.nightRaised, Mitti.nightText, Mitti.nightMuted, Mitti.nightLine)
-          : const Surfaces(Mitti.cream, Colors.white, Mitti.sand, Mitti.ink, Mitti.clay, Mitti.line);
-    }
-    final c = p.dark;
-    if (dark) {
-      return Surfaces(
-        _mix(const Color(0xFF0F0F10), c, 0.05),
-        _mix(const Color(0xFF18181A), c, 0.08),
-        _mix(const Color(0xFF222225), c, 0.10),
-        const Color(0xFFEDEDED),
-        const Color(0xFF9D9D9D),
-        _mix(const Color(0xFF2A2A2D), c, 0.06),
-      );
-    }
-    return Surfaces(
-      _mix(Colors.white, c, 0.045),
-      Colors.white,
-      _mix(Colors.white, c, 0.12),
-      const Color(0xFF16181A),
-      const Color(0xFF6B7176),
-      _mix(const Color(0xFFE9E9E9), c, 0.10),
-    );
-  }
+  static const _dark = Surfaces(Color(0xFF000000), Color(0xFF141416), Color(0xFF222225), Color(0xFFFFFFFF), Color(0xFF98989F), Color(0xFF27272A));
+  static const _light = Surfaces(Color(0xFFFFFFFF), Color(0xFFF5F5F7), Color(0xFFECECEF), Color(0xFF000000), Color(0xFF6B6B73), Color(0xFFE4E4E8));
+
+  static Surfaces of(bool dark) => dark ? _dark : _light;
 }

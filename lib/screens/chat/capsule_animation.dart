@@ -88,7 +88,7 @@ class _CapsuleAnimationState extends State<CapsuleAnimation> with SingleTickerPr
 
   @override
   Widget build(BuildContext context) => Material(
-        color: const Color(0xFF120E0C),
+        color: const Color(0xFF000000),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _close,
@@ -193,7 +193,7 @@ class _CapsuleAnimationState extends State<CapsuleAnimation> with SingleTickerPr
           child: Opacity(opacity: _cl(opacity), child: Column(children: children)),
         );
     return Stack(children: [
-      Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: RadialGradient(radius: 0.9, colors: const [Color(0xFF3A241D), Color(0xFF120E0C)])))),
+      Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: RadialGradient(radius: 0.9, colors: const [Color(0xFF3A241D), Color(0xFF000000)])))),
       words(cy - (widget.lock ? 285 : 320) * k, titleOp, [
         Text(widget.title, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700)),
       ]),

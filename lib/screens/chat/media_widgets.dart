@@ -287,7 +287,7 @@ class _VoiceContentState extends State<VoiceContent> {
             decoration: BoxDecoration(color: widget.accent, shape: BoxShape.circle),
             child: widget.m.busy || (widget.m.fromMe && widget.m.media?['paused'] == true)
                 ? Padding(padding: const EdgeInsets.all(7), child: TransferIcon(m: widget.m, size: 22))
-                : Icon(_on ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white),
+                : Icon(_on ? Icons.pause_rounded : Icons.play_arrow_rounded, color: widget.m.fromMe ? context.bc.outBubble : context.onPrimary),
           ),
         ),
         const SizedBox(width: 10),

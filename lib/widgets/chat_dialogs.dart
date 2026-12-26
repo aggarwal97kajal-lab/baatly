@@ -100,7 +100,7 @@ void showProfilePeek(BuildContext context, Chat chat) {
                 color: c,
                 alignment: Alignment.center,
                 child: Text(chat.initials,
-                    style: const TextStyle(fontSize: 96, color: Colors.white, fontWeight: FontWeight.w700, fontFamily: 'Poppins')),
+                    style: const TextStyle(fontSize: 96, color: Colors.white, fontWeight: FontWeight.w700, fontFamily: 'Geist')),
               ),
             Positioned(
               left: 0,
@@ -160,7 +160,7 @@ void showProfilePeek(BuildContext context, Chat chat) {
               icon: Icon(Icons.info_outline_rounded, color: ctx.primary),
               onPressed: () {
                 Navigator.pop(ctx);
-                Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatInfoScreen(chat: chat)));
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatInfoScreen(chat: chat, outside: true)));
               },
             ),
           ]),

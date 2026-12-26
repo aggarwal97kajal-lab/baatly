@@ -73,7 +73,7 @@ class SecurityScreen extends StatelessWidget {
             (Icons.call_outlined, 'Voice and video calls'),
             (Icons.photo_outlined, 'Photos, videos and documents'),
             (Icons.location_on_outlined, 'Location sharing'),
-            (Icons.donut_large_rounded, 'Status updates'),
+            (Icons.donut_large_rounded, 'Stories'),
           ])
             ListTile(dense: true, leading: Icon(icon, color: context.primary), title: Text(t)),
           const Divider(),
@@ -731,7 +731,7 @@ class _SupportScreenState extends State<SupportScreen> {
               height: 50,
               child: FilledButton(
                 onPressed: _sending || _text.text.trim().length < 3 ? null : _send,
-                child: _sending ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : const Text('Send'),
+                child: _sending ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: context.onPrimary)) : const Text('Send'),
               ),
             ),
           ),
@@ -745,7 +745,7 @@ class _FaqScreen extends StatelessWidget {
   const _FaqScreen();
   static const _faq = [
     ('Can BAATLY read my messages?',
-        'No. Messages, photos, voice notes, calls and status updates are end-to-end encrypted on your phone. Our server only passes along locked data it cannot open.'),
+        'No. Messages, photos, voice notes, calls and stories are end-to-end encrypted on your phone. Our server only passes along locked data it cannot open.'),
     ('Why do my contacts not show up?',
         'Only people who have installed BAATLY appear in your list. Allow contacts access, then use "Invite" to send BAATLY to the rest.'),
     ('How do I delete a message for everyone?',
@@ -794,7 +794,7 @@ class _PolicyScreen extends StatelessWidget {
         h('What we can see'),
         p('Your phone number, profile name, about, profile photo (shown as your privacy settings allow), who you have blocked, and when you were last online. We use these only to run BAATLY.'),
         h('What we cannot see'),
-        p('The content of your messages, calls, media, locations and status updates. They are end-to-end encrypted and are deleted from our server once delivered (or after they expire).'),
+        p('The content of your messages, calls, media, locations and stories. They are end-to-end encrypted and are deleted from our server once delivered (or after they expire).'),
         h('Contacts'),
         p('Your phone contacts are only matched to find who uses BAATLY. We keep only the matches, never your full contact list.'),
         h('Your choices'),
@@ -826,7 +826,7 @@ class AccountScreen extends StatelessWidget {
         builder: (d, set) => AlertDialog(
           title: const Text('Delete my account'),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('This deletes your account, profile and status from BAATLY. Messages on this phone are removed too. This can\'t be undone.'),
+            const Text('This deletes your account, profile and stories from BAATLY. Messages on this phone are removed too. This can\'t be undone.'),
             const SizedBox(height: 12),
             Text('Type your number to confirm: $phone'),
             TextField(controller: ctrl, keyboardType: TextInputType.phone, onChanged: (_) => set(() {})),

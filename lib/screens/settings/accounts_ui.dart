@@ -58,7 +58,7 @@ class AccountsSection extends StatelessWidget {
                 ? Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                     decoration: BoxDecoration(color: context.primary, borderRadius: BorderRadius.circular(10)),
-                    child: Text('${a.unread}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12)),
+                    child: Text('${a.unread}', style: TextStyle(color: context.onPrimary, fontWeight: FontWeight.w700, fontSize: 12)),
                   )
                 : Text('Switch', style: TextStyle(color: context.primary, fontWeight: FontWeight.w600)),
             onTap: () => Accounts.instance.switchTo(a.uid),
@@ -118,7 +118,7 @@ class AccountSwitchButton extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                   constraints: const BoxConstraints(minWidth: 16),
                   decoration: BoxDecoration(color: context.primary, borderRadius: BorderRadius.circular(8)),
-                  child: Text('$unread', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+                  child: Text('$unread', textAlign: TextAlign.center, style: TextStyle(color: context.onPrimary, fontSize: 10, fontWeight: FontWeight.w700)),
                 ),
               ),
           ]),

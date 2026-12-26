@@ -105,7 +105,7 @@ class Notifier {
   static String _preview(Map<String, dynamic> plain) {
     if (plain['vm'] == 1) return 'New message'; // vanish mode
     if (plain['rx'] is Map) return 'Reacted ${(plain['rx'] as Map)['e']} to a message';
-    if ((plain['md'] as Map?)?['mention'] != null) return 'Mentioned you in their status';
+    if ((plain['md'] as Map?)?['mention'] != null) return 'Mentioned you in their story';
     final md = (plain['md'] as Map?)?.cast<String, dynamic>();
     final t = (plain['t'] as String? ?? '').trim();
     switch (md?['type']) {

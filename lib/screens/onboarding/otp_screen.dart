@@ -224,7 +224,7 @@ class _OtpScreenState extends State<OtpScreen> with SingleTickerProviderStateMix
                 width: 86,
                 height: 62,
                 decoration: BoxDecoration(gradient: bc.brand, borderRadius: BorderRadius.circular(14)),
-                child: const Icon(Icons.mail_rounded, color: Colors.white, size: 40),
+                child: Icon(Icons.mail_rounded, color: context.onPrimary, size: 40),
               ),
             ),
           ),

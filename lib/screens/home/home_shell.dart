@@ -1,3 +1,6 @@
+import '../../widgets/common.dart';
+import 'dart:ui' show ImageFilter;
+import '../settings/you_tab.dart';
 import '../../widgets/tour.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -163,9 +166,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   static const _items = [
     (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'Chats'),
-    (Icons.blur_circular_outlined, Icons.blur_circular_rounded, 'Updates'),
+    (Icons.amp_stories_outlined, Icons.amp_stories_rounded, 'Stories'),
     (Icons.call_outlined, Icons.call_rounded, 'Calls'),
     (Icons.groups_outlined, Icons.groups_rounded, 'Community'),
+    (Icons.person_outline_rounded, Icons.person_rounded, 'You'),
   ];
 
   StreamSubscription<Uri>? _links;
@@ -200,7 +204,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final bc = context.bc;
-    const pages = [ChatsTab(), StatusTab(), CallsTab(), CommunityTab()];
+    const pages = [ChatsTab(), StatusTab(), CallsTab(), CommunityTab(), YouTab()];
     // Back button on any other tab goes to Chats first; on Chats it leaves the app.
     return PopScope(
       canPop: _tab == 0,
@@ -208,6 +212,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         if (!didPop && _tab != 0) _go(0);
       },
       child: Scaffold(
+      extendBody: true,
       body: PageView(
         controller: _pages,
         onPageChanged: (i) {
@@ -219,80 +224,80 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         },
         children: pages,
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: Container(
-            height: 62,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            decoration: BoxDecoration(
-              color: Color.alphaBlend(bc.surface.withOpacity(0.94), bc.bg),
-              borderRadius: BorderRadius.circular(31),
-              border: Border.all(color: bc.line),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(context.isDark ? 0.45 : 0.12), blurRadius: 24, offset: const Offset(0, 8))],
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: List.generate(_items.length, (i) {
-                final on = i == _tab;
-                final it = _items[i];
-                final icon = Stack(clipBehavior: Clip.none, children: [
-                  Icon(on ? it.$2 : it.$1, color: on ? Colors.white : bc.muted, size: on ? 20 : 23),
-                  if (i == 1 && !on)
-                    ListenableBuilder(
-                      listenable: AppState.instance,
-                      builder: (context, _) => StatusService.instance.hasNew
-                          ? const Positioned(top: -3, right: -5, child: CircleAvatar(radius: 5, backgroundColor: Color(0xFF40D07C)))
-                          : const SizedBox.shrink(),
+      bottomNavigationBar: DecoratedBox(
+        // Lists fade out behind the bar instead of being cut off by it.
+        decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [bc.bg.withOpacity(0), bc.bg], stops: const [0, 0.85])),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
+            child: Center(
+              heightFactor: 1,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 380),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(32),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                    child: Container(
+                      height: 64,
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: bc.glass,
+                        borderRadius: BorderRadius.circular(32),
+                        border: Border.all(color: context.isDark ? const Color(0x24FFFFFF) : bc.line, width: 0.8),
+                      ),
+                      child: Row(children: [for (var i = 0; i < _items.length; i++) Expanded(child: _navItem(context, i))]),
                     ),
-                  if (i == 0 && !on)
-                    ListenableBuilder(
-                      listenable: AppState.instance,
-                      builder: (context, _) {
-                        final n = AppState.instance.chats.where((c) => c.unread > 0 && !c.archived).length;
-                        if (n == 0) return const SizedBox.shrink();
-                        return Positioned(
-                          top: -5,
-                          right: -10,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                            constraints: const BoxConstraints(minWidth: 17),
-                            decoration: BoxDecoration(gradient: bc.brand, borderRadius: BorderRadius.circular(9)),
-                            child: Text('$n', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
-                          ),
-                        );
-                      },
-                    ),
-                ]);
-                return GestureDetector(
-                  key: tourNav[i],
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => _go(i),
-                  child: AnimatedContainer(
-                    duration: Mitti.medium,
-                    curve: Curves.easeOutCubic,
-                    padding: EdgeInsets.symmetric(horizontal: on ? 16 : 12, vertical: 10),
-                    decoration: BoxDecoration(
-                      gradient: on ? bc.brand : null,
-                      borderRadius: BorderRadius.circular(22),
-                      boxShadow: on ? [BoxShadow(color: bc.accent.withOpacity(0.35), blurRadius: 14, offset: const Offset(0, 5))] : null,
-                    ),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      icon,
-                      if (on) ...[
-                        const SizedBox(width: 7),
-                        Text(it.$3, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
-                      ],
-                    ]),
                   ),
-                );
-              }),
+                ),
+              ),
             ),
           ),
         ),
       ),
     ),
+    );
+  }
+
+  Widget _navItem(BuildContext context, int i) {
+    final bc = context.bc;
+    final on = i == _tab;
+    final it = _items[i];
+    return Semantics(
+      button: true,
+      selected: on,
+      label: it.$3,
+      child: GestureDetector(
+        key: tourNav[i],
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _go(i),
+        child: AnimatedContainer(
+          duration: Mitti.medium,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(gradient: on && i != 4 ? bc.brand : null, borderRadius: BorderRadius.circular(26)),
+          child: ListenableBuilder(
+            listenable: AppState.instance,
+            builder: (context, _) {
+              final s = AppState.instance;
+              if (i == 4 && s.myPhoto != null) {
+                return Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: on ? bc.text : Colors.transparent, width: 2)),
+                  child: Avatar(initials: s.name.isEmpty ? 'Y' : s.name[0].toUpperCase(), colorIndex: 2, photo: s.myPhoto, size: 32),
+                );
+              }
+              final unread = i == 0 ? s.chats.where((c) => c.unread > 0 && !c.archived).length : 0;
+              return Stack(clipBehavior: Clip.none, children: [
+                Icon(on ? it.$2 : it.$1, color: on && i != 4 ? bc.onBrand : bc.text, size: 24),
+                if (i == 1 && !on && StatusService.instance.hasNew) Positioned(top: -2, right: -4, child: CircleAvatar(radius: 4.5, backgroundColor: bc.accent)),
+                if (unread > 0 && !on) Positioned(top: -6, right: -10, child: CountBadge(unread, small: true)),
+              ]);
+            },
+          ),
+        ),
+      ),
     );
   }
 }
