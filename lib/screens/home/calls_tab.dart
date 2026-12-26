@@ -136,10 +136,11 @@ class CallsTab extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 for (final a in [(Icons.call_rounded, 'Call'), (Icons.groups_rounded, 'Group call'), (Icons.link_rounded, 'Link'), (Icons.star_rounded, 'Favourite')])
-                  InkWell(
+                  Expanded(
+                    child: InkWell(
                     borderRadius: BorderRadius.circular(30),
                     onTap: () => _action(context, a.$2),
                     child: Padding(
@@ -147,9 +148,10 @@ class CallsTab extends StatelessWidget {
                       child: Column(children: [
                         CircleAvatar(radius: 26, backgroundColor: bc.raised, child: Icon(a.$1, color: context.primary)),
                         const SizedBox(height: 6),
-                        Text(a.$2, style: TextStyle(fontSize: 11.5, color: bc.text)),
+                        Text(a.$2, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: bc.text)),
                       ]),
                     ),
+                  ),
                   ),
               ],
             ),
