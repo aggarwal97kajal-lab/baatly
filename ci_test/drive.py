@@ -23,6 +23,7 @@ def shot(n):
     open(f'shots/{n}.png','wb').write(adb('exec-out','screencap','-p'))
 os.makedirs('shots',exist_ok=True)
 adb('install','-r','build/app/outputs/flutter-apk/app-debug.apk',t=200)
+adb('shell','pm','grant',PKG,'android.permission.POST_NOTIFICATIONS')
 adb('logcat','-c')
 p=subprocess.Popen(['adb','logcat','-v','brief'],stdout=subprocess.PIPE,text=True,errors='ignore')
 f=open('shots/logcat.txt','w')
@@ -34,7 +35,7 @@ def act(l):
     elif 'SLEEP' in l: adb('shell','input','keyevent','KEYCODE_SLEEP')
     elif 'WAKE' in l: adb('shell','input','keyevent','KEYCODE_WAKEUP'); time.sleep(1); adb('shell','wm','dismiss-keyguard')
     elif 'NOTIF' in l:
-        time.sleep(2); adb('shell','cmd','statusbar','expand-notifications'); time.sleep(2); shot('notif'); tap(['Stop sharing'],25); time.sleep(1); shot('after_notif'); adb('shell','cmd','statusbar','collapse')
+        time.sleep(2); adb('shell','cmd','statusbar','expand-notifications'); time.sleep(2); shot('notif'); adb('shell','input','swipe','540','1200','540','500'); time.sleep(1); shot('notif2'); open('shots/ui.xml','w').write(ui()); tap(['Stop sharing'],25); time.sleep(1); shot('after_notif'); adb('shell','cmd','statusbar','collapse')
 for l in p.stdout:
     f.write(l)
     if 'STEST' in l or 'FATAL' in l or 'AndroidRuntime' in l: print(l.strip(),flush=True)
