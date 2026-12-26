@@ -73,7 +73,7 @@ class _ChatPhotoScreenState extends State<ChatPhotoScreen> {
 
   void _toast(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t), duration: const Duration(seconds: 2)));
 
-  String get _who => _m.fromMe ? 'You' : (widget.chat.isRealGroup && _m.from != null ? Messenger.instance.nameFor(_m.from!) : widget.chat.name);
+  String get _who => _m.fromMe ? 'You' : (widget.chat.isRealGroup && _m.from != null ? Messenger.instance.nameIn(widget.chat, _m.from!) : widget.chat.name);
 
   String get _when {
     final t = _m.time;

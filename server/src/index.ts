@@ -1,3 +1,4 @@
+import { identityRoute } from './identities';
 import { capsuleRoute } from './capsules';
 import {
   generateAuthenticationOptions,
@@ -410,6 +411,8 @@ async function deleteAccount(c: Ctx) {
     c.env.DB.prepare('DELETE FROM push_tokens WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM user_contacts WHERE user_id = ? OR contact_id = ?').bind(user.id, user.id),
     c.env.DB.prepare('DELETE FROM group_members WHERE user_id = ?').bind(user.id),
+    c.env.DB.prepare('DELETE FROM identities WHERE user_id = ?').bind(user.id),
+    c.env.DB.prepare('DELETE FROM identity_people WHERE user_id = ? OR person_id = ?').bind(user.id, user.id),
     c.env.DB.prepare('DELETE FROM blocks WHERE user_id = ? OR blocked_id = ?').bind(user.id, user.id),
     c.env.DB.prepare('DELETE FROM challenges WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
@@ -533,6 +536,11 @@ async function route(c: Ctx): Promise<Response> {
   if (/^\/v1\/calls(\/|$)/.test(p)) {
     const { user } = await requireUser(c);
     const r = await callRoute(c, user, m, p);
+    if (r) return r;
+  }
+  if (/^\/v1\/me\/identities(\/|$)/.test(p)) {
+    const { user } = await requireUser(c);
+    const r = await identityRoute(c, user, m, p);
     if (r) return r;
   }
   if (/^\/v1\/groups(\/|$)/.test(p)) {

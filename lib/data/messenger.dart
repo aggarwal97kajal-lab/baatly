@@ -1,3 +1,4 @@
+import 'identities.dart';
 import 'screen_share.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -35,13 +36,16 @@ class Peer {
   String phone;
   String about;
   String? key;
+  /// The name they show me; [name] is the phone book's, if saved.
+  String profile = '';
   int photoVer = 0;
   String? photo;
   Peer(this.id, this.name, this.phone, this.about, this.key);
 
-  Map<String, dynamic> toJson() => {'name': name, 'phone': phone, 'about': about, 'key': key, 'pv': photoVer, 'photo': photo};
+  Map<String, dynamic> toJson() => {'name': name, 'phone': phone, 'about': about, 'key': key, 'pv': photoVer, 'photo': photo, if (profile.isNotEmpty) 'pn': profile};
   factory Peer.fromJson(String id, Map<String, dynamic> j) =>
       Peer(id, j['name'] as String? ?? '', j['phone'] as String? ?? '', j['about'] as String? ?? '', j['key'] as String?)
+        ..profile = j['pn'] as String? ?? ''
         ..photoVer = (j['pv'] as int?) ?? 0
         ..photo = j['photo'] as String?;
 }
@@ -213,6 +217,8 @@ class Messenger {
     unawaited(Push.instance.start());
     unawaited(StatusService.instance.refresh());
     unawaited(_pullPrivacy());
+    ContactBook.instance.onLoaded = _applyProfileNames;
+    unawaited(Identities.instance.start(uid));
     _resumeLive();
     _closeOldScreens();
     unawaited(_loadBlocks());
@@ -769,6 +775,7 @@ class Messenger {
     final profile = u['name'] as String? ?? '';
     final name = ContactBook.instance.names[phone] ?? p?.name ?? (profile.isNotEmpty ? profile : ContactBook.pretty(phone));
     final peer = Peer(id, name, phone, u['about'] as String? ?? '', u['x25519'] as String?)
+      ..profile = profile
       ..photoVer = p?.photoVer ?? 0
       ..photo = p?.photo;
     if (p?.key != null && peer.key != null && p!.key != peer.key && _s.securityNotices) {
@@ -786,10 +793,33 @@ class Messenger {
       }
     }
     _peers[id] = peer;
+    if (_applyProfileName(peer)) _s.changed();
     final ver = (u['photo_ver'] as int?) ?? 0;
     final gone = peer.photo != null && !File(peer.photo!).existsSync();
     if (ver != peer.photoVer || (ver > 0 && (peer.photo == null || gone))) await _syncPhoto(peer, ver);
     return peer;
+  }
+
+  /// Someone I haven't saved: their chat follows the name they show me now.
+  bool _applyProfileName(Peer p) {
+    final names = ContactBook.instance.names;
+    if (p.profile.isEmpty || p.id == _uid || names.isEmpty || names.containsKey(p.phone) || p.name == p.profile) return false;
+    p.name = p.profile;
+    for (final c in _s.chats) {
+      if (c.peerId == p.id) {
+        c.name = p.name;
+        c.initials = initialsOf(p.name);
+      }
+    }
+    return true;
+  }
+
+  void _applyProfileNames() {
+    var any = false;
+    for (final p in _peers.values) {
+      if (_applyProfileName(p)) any = true;
+    }
+    if (any) _s.changed();
   }
 
   Future<void> _syncPhoto(Peer peer, int ver) async {
@@ -901,6 +931,36 @@ class Messenger {
     if (p != null && p.name.isNotEmpty) return p.name;
     if ((profileName ?? '').isNotEmpty) return profileName!;
     return ph == null ? 'BAATLY user' : ContactBook.pretty(ph);
+  }
+
+  /// In a group: the name they chose to show there, unless I saved them.
+  String nameIn(Chat c, String id) {
+    final shown = c.faces[id]?['n'] as String?;
+    final ph = _peers[id]?.phone;
+    if (shown == null || shown.isEmpty || (ph != null && ContactBook.instance.names.containsKey(ph))) return nameFor(id);
+    return shown;
+  }
+
+  String? photoIn(Chat c, String id) {
+    final f = c.faces[id];
+    return f == null ? photoOf(id) : f['p'] as String?;
+  }
+
+  Future<void> _syncFaces(Chat chat) async {
+    for (final e in chat.faces.entries.toList()) {
+      final v = (e.value['v'] as num?)?.toInt() ?? 0;
+      final have = e.value['p'] as String?;
+      if (v == 0 || (have != null && File(have).existsSync())) continue;
+      try {
+        final d = await Api.instance.request('GET', '/v1/groups/${chat.groupId}/members/${e.key}/photo');
+        final dir = Directory('${(await getApplicationDocumentsDirectory()).path}/photos');
+        await dir.create(recursive: true);
+        final f = File('${dir.path}/gf_${chat.groupId}_${e.key}_$v.jpg');
+        await f.writeAsBytes(base64Decode(d['photo'] as String), flush: true);
+        e.value['p'] = f.path;
+        _s.changed();
+      } catch (_) {}
+    }
   }
 
   /// Opens (or creates) the chat with any BAATLY user.
@@ -1141,7 +1201,7 @@ class Messenger {
       for (final c in _s.chats) {
         if (c.groupId != gid) continue;
         c.typing = true;
-        c.typingName = nameFor(from);
+        c.typingName = nameIn(c, from);
         _typingTimers['g:$gid']?.cancel();
         _typingTimers['g:$gid'] = Timer(const Duration(seconds: 6), () {
           c.typing = false;
@@ -2001,6 +2061,7 @@ class Messenger {
     chat.initials = initialsOf(name);
     final members = <String>[];
     final admins = <String>{};
+    final faces = <String, Map<String, dynamic>>{};
     for (final x in (g['members'] as List? ?? [])) {
       final m = (x as Map).cast<String, dynamic>();
       final id = m['id'] as String;
@@ -2011,10 +2072,20 @@ class Messenger {
       final p = _peers[id] ?? Peer(id, nameFor(id, phone: phone, profileName: m['name'] as String?), phone, '', null);
       if (m['x25519'] != null) p.key = m['x25519'] as String;
       if (p.phone.isEmpty) p.phone = phone;
+      if ((m['name'] as String? ?? '').isNotEmpty) p.profile = m['name'] as String;
+      _applyProfileName(p);
+      if (m['as'] is Map) {
+        final as = m['as'] as Map;
+        final v = (as['photo_ver'] as num?)?.toInt() ?? 0;
+        final old = chat.faces[id];
+        faces[id] = {'n': as['name'], 'v': v, if (v > 0 && old?['v'] == v && old?['p'] != null) 'p': old!['p']};
+      }
       _peers[id] = p;
     }
     chat.members = members;
     chat.admins = admins;
+    chat.faces = faces;
+    if (faces.isNotEmpty) unawaited(_syncFaces(chat));
     final pv = (g['photo_ver'] as int?) ?? 0;
     if (pv > 0 && (pv != chat.photoVer || chat.photo == null || !File(chat.photo!).existsSync())) unawaited(_syncGroupPhoto(chat, pv));
     if (pv == 0 && chat.photo != null) {
@@ -2033,7 +2104,7 @@ class Messenger {
   String memberLine(Chat c) {
     final names = <String>[];
     for (final u in c.members) {
-      names.add(u == _uid ? 'You' : nameFor(u));
+      names.add(u == _uid ? 'You' : nameIn(c, u));
     }
     names.sort((a, b) => a == 'You' ? 1 : b == 'You' ? -1 : a.compareTo(b));
     return names.join(', ');

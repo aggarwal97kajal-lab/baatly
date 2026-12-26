@@ -1,3 +1,4 @@
+import { shownName } from './privacy';
 import { push } from './chat';
 import { notify, pushConfigured } from './fcm';
 import { blocked, limit } from './safety';
@@ -49,7 +50,7 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
     const live = await push(env, to, { type: 'call', action: 'offer', callId: id, from: me.id, video: !!b.video, offer });
     if (pushConfigured(env)) {
       try {
-        await notify(env, to, me.name || me.phone, b.share ? 'Wants to show you their screen' : b.video ? 'Incoming video call' : 'Incoming voice call', {
+        await notify(env, to, await shownName(env, me, to), b.share ? 'Wants to show you their screen' : b.video ? 'Incoming video call' : 'Incoming voice call', {
           type: 'call',
           callId: id,
           from: me.id,
@@ -104,7 +105,7 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
       // Caller gave up before it was picked up: tell the callee's phone (delivered whenever it's online).
       if (status === 'missed' && call.status === 'ringing' && me.id === call.caller && pushConfigured(env)) {
         try {
-          await notify(env, call.callee, me.name || me.phone, call.video === 1 ? 'Missed video call' : 'Missed voice call', {
+          await notify(env, call.callee, await shownName(env, me, call.callee), call.video === 1 ? 'Missed video call' : 'Missed voice call', {
             type: 'missed_call',
             callId: call.id,
             from: me.id,

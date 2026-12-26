@@ -131,6 +131,8 @@ class Chat {
   /// Real group chats: server group id, members and admins.
   final String? groupId;
   List<String> members = [];
+  /// Members who chose how to appear in this group (Split Identity): id -> {n: name, v: photo version, p: photo path}.
+  Map<String, Map<String, dynamic>> faces = {};
   Set<String> admins = {};
   /// I'm no longer in this group.
   bool left = false;
@@ -227,6 +229,7 @@ class Chat {
         if (groupId != null) 'gid': groupId,
         if (isGroup) 'group': true,
         if (members.isNotEmpty) 'mem': members,
+        if (faces.isNotEmpty) 'fc': faces,
         if (admins.isNotEmpty) 'adm': admins.toList(),
         if (left) 'left': true,
         if (photoVer > 0) 'pv': photoVer,
@@ -272,6 +275,7 @@ class Chat {
     );
     c.photo = j['photo'] as String?;
     c.members = [for (final x in (j['mem'] as List? ?? [])) x.toString()];
+    c.faces = {for (final e in (j['fc'] as Map? ?? {}).entries) '${e.key}': (e.value as Map).cast<String, dynamic>()};
     c.admins = {for (final x in (j['adm'] as List? ?? [])) x.toString()};
     c.left = j['left'] == true;
     c.photoVer = (j['pv'] as int?) ?? 0;

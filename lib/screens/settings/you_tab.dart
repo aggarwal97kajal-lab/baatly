@@ -1,3 +1,4 @@
+import 'identities_screen.dart';
 import 'package:flutter/material.dart';
 import '../../data/accounts.dart';
 
@@ -138,6 +139,7 @@ class YouTab extends StatelessWidget {
               _Group(children: [
                 _row(context, Icons.key_rounded, 'Account', trailing: s.phone.isEmpty ? null : s.phone, onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountScreen()))),
                 _row(context, Icons.lock_outline_rounded, 'Privacy', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PrivacyScreen()))),
+                _row(context, Icons.theater_comedy_outlined, 'Split Identity', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SplitIdentityScreen()))),
                 _row(context, Icons.star_outline_rounded, 'Starred messages',
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StarredScreen()))),
                 _row(context, Icons.fingerprint_rounded, 'Fingerprint login',
@@ -185,6 +187,7 @@ class YouTab extends StatelessWidget {
   static const _tileColors = {
     'Account': Color(0xFFE0A23B),
     'Privacy': Color(0xFF3BA37A),
+    'Split Identity': Color(0xFFB4637A),
     'Starred messages': Color(0xFFE3B23C),
     'Fingerprint login': Color(0xFF6673E0),
     'Security': Color(0xFF2F8F9D),

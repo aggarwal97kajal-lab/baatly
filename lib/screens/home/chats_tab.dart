@@ -510,7 +510,7 @@ class _ChatRow extends StatelessWidget {
     final status = chat.isGroup ? null : statusOf(chat.peerId);
     var (pIcon, preview) = messagePreview(m);
     if (m != null && chat.isGroup && m.from != null && !m.fromMe && m.kind != MsgKind.system && !m.deleted) {
-      preview = '${Messenger.instance.nameFor(m.from!)}: $preview';
+      preview = '${Messenger.instance.nameIn(chat, m.from!)}: $preview';
     }
     return InkWell(
       onTap: () => _open(context),

@@ -1,3 +1,4 @@
+import '../settings/identities_screen.dart';
 import 'package:flutter/material.dart';
 import '../../data/birthdays.dart';
 import '../settings/birthdays_screen.dart';
@@ -118,6 +119,7 @@ class ChatInfoScreen extends StatelessWidget {
             ]),
             const SizedBox(height: 14),
             _Card(children: [
+              if (!chat.isGroup && chat.peerId != null && !chat.isNotes) IdentityTile(chat: chat),
               if (!chat.isGroup && chat.peerId != null)
                 ListTile(
                   leading: Icon(Icons.cake_outlined, color: context.primary),

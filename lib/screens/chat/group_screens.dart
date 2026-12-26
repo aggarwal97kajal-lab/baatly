@@ -1,3 +1,4 @@
+import '../settings/identities_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
@@ -114,7 +115,7 @@ class GroupInfoScreen extends StatelessWidget {
             if (b == me) return 1;
             final aa = chat.admins.contains(a), ba = chat.admins.contains(b);
             if (aa != ba) return aa ? -1 : 1;
-            return ms.nameFor(a).toLowerCase().compareTo(ms.nameFor(b).toLowerCase());
+            return ms.nameIn(chat, a).toLowerCase().compareTo(ms.nameIn(chat, b).toLowerCase());
           });
 
         Future<void> run(Future<void> Function() f) async {
@@ -254,6 +255,7 @@ class GroupInfoScreen extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 4),
+            IdentityTile(chat: chat),
             ListTile(
               leading: Icon(Icons.notifications_off_outlined, color: context.primary),
               title: const Text('Mute notifications'),
@@ -291,8 +293,8 @@ class GroupInfoScreen extends StatelessWidget {
               ),
             for (final u in members)
               ListTile(
-                leading: Avatar(initials: Messenger.initialsOf(ms.nameFor(u)), colorIndex: u.length % 7, photo: u == me ? AppState.instance.myPhoto : ms.photoOf(u), size: 42),
-                title: Text(u == me ? 'You' : ms.nameFor(u), style: const TextStyle(fontWeight: FontWeight.w600)),
+                leading: Avatar(initials: Messenger.initialsOf(ms.nameIn(chat, u)), colorIndex: u.length % 7, photo: u == me ? AppState.instance.myPhoto : ms.photoIn(chat, u), size: 42),
+                title: Text(u == me ? 'You' : ms.nameIn(chat, u), style: const TextStyle(fontWeight: FontWeight.w600)),
                 trailing: chat.admins.contains(u)
                     ? Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -309,10 +311,10 @@ class GroupInfoScreen extends StatelessWidget {
                             child: Column(mainAxisSize: MainAxisSize.min, children: [
                               ListTile(
                                 leading: const Icon(Icons.chat_bubble_outline_rounded),
-                                title: Text('Message ${ms.nameFor(u)}'),
+                                title: Text('Message ${ms.nameIn(chat, u)}'),
                                 onTap: () {
                                   Navigator.pop(sheet);
-                                  final c = ms.chatWithUser(u, ms.nameFor(u), '', null);
+                                  final c = ms.chatWithUser(u, ms.nameIn(chat, u), '', null);
                                   Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(chat: c)));
                                 },
                               ),
@@ -327,7 +329,7 @@ class GroupInfoScreen extends StatelessWidget {
                                 ),
                                 ListTile(
                                   leading: const Icon(Icons.person_remove_outlined, color: Color(0xFFB3261E)),
-                                  title: Text('Remove ${ms.nameFor(u)}', style: const TextStyle(color: Color(0xFFB3261E))),
+                                  title: Text('Remove ${ms.nameIn(chat, u)}', style: const TextStyle(color: Color(0xFFB3261E))),
                                   onTap: () {
                                     Navigator.pop(sheet);
                                     run(() => ms.removeMember(chat, u));

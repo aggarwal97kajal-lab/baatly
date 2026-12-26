@@ -40,6 +40,9 @@ class ContactBook {
   /// BAATLY user id -> 'MM-DD' (phone-book birthdays of people on BAATLY).
   final Map<String, String> userBirthdays = {};
 
+  /// Called after the phone book was read.
+  void Function()? onLoaded;
+
   static String? toE164(String raw) {
     var s = raw.trim();
     final plus = s.startsWith('+');
@@ -85,6 +88,7 @@ class ContactBook {
         } catch (_) {}
       }
     }
+    onLoaded?.call();
     final d = await Api.instance.request('POST', '/v1/contacts/match', {'numbers': people.keys.toList()});
     final on = <BaatlyContact>[];
     final onPhones = <String>{};

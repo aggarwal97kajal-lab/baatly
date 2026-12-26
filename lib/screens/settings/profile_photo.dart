@@ -73,14 +73,35 @@ Future<void> changeProfilePhoto(BuildContext context) async {
     return;
   }
 
+  final path = await pickSquarePhoto(choice == 'camera' ? ImageSource.camera : ImageSource.gallery, toast);
+  if (path == null) return;
+  try {
+    if (online) await Messenger.instance.uploadMyPhoto(path);
+    final old = s.myPhoto;
+    s.toggle(() => s.myPhoto = path);
+    if (old != null) {
+      try {
+        await File(old).delete();
+      } catch (_) {}
+    }
+    toast('Profile photo updated');
+  } on ApiException catch (e) {
+    toast(e.message);
+  } catch (_) {
+    toast("Couldn't upload. Check your internet.");
+  }
+}
+
+/// Takes or chooses a photo and crops it square. Returns our own copy.
+Future<String?> pickSquarePhoto(ImageSource source, void Function(String) toast) async {
   XFile? file;
   try {
-    file = await ImagePicker().pickImage(source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery, maxWidth: 1600);
+    file = await ImagePicker().pickImage(source: source, maxWidth: 1600);
   } catch (_) {
     toast('Camera / photos permission needed');
-    return;
+    return null;
   }
-  if (file == null) return;
+  if (file == null) return null;
   CroppedFile? cropped;
   try {
     cropped = await ImageCropper().cropImage(
@@ -105,26 +126,12 @@ Future<void> changeProfilePhoto(BuildContext context) async {
     );
   } catch (e) {
     toast("Couldn't open the cropper ($e)");
-    return;
+    return null;
   }
-  if (cropped == null) return;
+  if (cropped == null) return null;
   // Keep our own copy (the cropper's file lives in cache).
   final dir = await getApplicationDocumentsDirectory();
   final dest = File('${dir.path}/my_photo_${DateTime.now().millisecondsSinceEpoch}.jpg');
   await File(cropped.path).copy(dest.path);
-  try {
-    if (online) await Messenger.instance.uploadMyPhoto(dest.path);
-    final old = s.myPhoto;
-    s.toggle(() => s.myPhoto = dest.path);
-    if (old != null) {
-      try {
-        await File(old).delete();
-      } catch (_) {}
-    }
-    toast('Profile photo updated');
-  } on ApiException catch (e) {
-    toast(e.message);
-  } catch (_) {
-    toast("Couldn't upload. Check your internet.");
-  }
+  return dest.path;
 }

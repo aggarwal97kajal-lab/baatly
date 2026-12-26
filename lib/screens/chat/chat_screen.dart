@@ -1,3 +1,4 @@
+import '../settings/identities_screen.dart';
 import 'screen_share_ui.dart';
 import 'capsule_animation.dart';
 import 'capsule_screens.dart';
@@ -1256,6 +1257,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ]),
             ),
+          IdentityStrip(chat: chat),
           if (chat.pinnedId != null)
             Builder(builder: (context) {
               Message? pm;
@@ -1822,7 +1824,7 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
             alignment: Alignment.centerLeft,
             child: Padding(
               padding: const EdgeInsets.only(bottom: 3),
-              child: Text(Messenger.instance.nameFor(m.from!),
+              child: Text(Messenger.instance.nameIn(widget.chat, m.from!),
                   style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Mitti.avatarColors[m.from!.length % Mitti.avatarColors.length])),
             ),
           ),

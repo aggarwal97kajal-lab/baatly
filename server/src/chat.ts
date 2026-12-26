@@ -1,6 +1,6 @@
 import { deleteOwnMedia } from './media';
 import { notify, pushConfigured } from './fcm';
-import { cleanPrivacy, presenceFor, publicView } from './privacy';
+import { cleanPrivacy, faceFor, haveFaces, presenceFor, publicView, shownName } from './privacy';
 import { blocked, limit } from './safety';
 import { Env, HttpError, fromB64url, json, now, randomId, readJson } from './util';
 
@@ -27,9 +27,9 @@ export async function push(env: Env, to: string, event: unknown): Promise<number
 }
 
 /** Tell people who have this user saved that their photo/name/about changed. */
-export async function profileChanged(env: Env, userId: string) {
-  const r = await env.DB.prepare('SELECT user_id FROM user_contacts WHERE contact_id = ? LIMIT 1000').bind(userId).all<{ user_id: string }>();
-  const ids = r.results.map((x) => x.user_id);
+export async function profileChanged(env: Env, userId: string, also: string[] = []) {
+  const r = await env.DB.prepare('SELECT user_id FROM user_contacts WHERE contact_id = ?1 UNION SELECT person_id FROM identity_people WHERE user_id = ?1 LIMIT 1000').bind(userId).all<{ user_id: string }>();
+  const ids = [...new Set([...r.results.map((x) => x.user_id), ...also])];
   for (let i = 0; i < ids.length; i += 20) {
     await Promise.all(ids.slice(i, i + 20).map((id) => push(env, id, { type: 'profile', user: userId })));
   }
@@ -120,7 +120,8 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
       const chunk = phones.slice(i, i + 90);
       const q = `SELECT u.id, u.phone, u.name, u.username, u.about, u.photo_ver, k.x25519 FROM users u LEFT JOIN user_keys k ON k.user_id = u.id WHERE u.phone IN (${chunk.map(() => '?').join(',')})`;
       const r = await env.DB.prepare(q).bind(...chunk).all<{ id: string; about: string; photo_ver: number }>();
-      for (const row of r.results) out.push(await publicView(env, row, me.id));
+      const split = await haveFaces(env, r.results.map((x) => x.id));
+      for (const row of r.results) out.push(await publicView(env, row, me.id, split.has(row.id)));
     }
     // The uploaded phone book is not stored. We only remember which BAATLY
     // users are in it, so "My contacts" privacy options can be enforced.
@@ -145,9 +146,16 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
   const ph = p.match(/^\/v1\/users\/([\w-]+)\/photo$/);
   if (m === 'GET' && ph) {
     const row = await env.DB.prepare('SELECT id, photo, photo_ver, about FROM users WHERE id = ?').bind(ph[1]).first<{ id: string; photo: string | null; photo_ver: number; about: string }>();
-    if (!row || !row.photo) throw new HttpError(404, 'NO_PHOTO');
+    if (!row) throw new HttpError(404, 'NO_PHOTO');
     const v = await publicView(env, row, me.id);
     if (!v.photo_ver) throw new HttpError(404, 'NO_PHOTO');
+    const face = await faceFor(env, row.id, me.id);
+    if (face) {
+      const f = await env.DB.prepare('SELECT photo FROM identities WHERE user_id = ? AND kind = ?').bind(row.id, face.kind).first<{ photo: string | null }>();
+      if (!f?.photo) throw new HttpError(404, 'NO_PHOTO');
+      return json({ photo: f.photo, ver: face.photo_ver });
+    }
+    if (!row.photo) throw new HttpError(404, 'NO_PHOTO');
     return json({ photo: row.photo, ver: row.photo_ver });
   }
 
@@ -243,7 +251,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     if (!b.silent && pushConfigured(env)) {
       const job = (async () => {
         if (!(await needsPush(env, ev))) return;
-        await notify(env, to, me.name || me.phone, 'New message', {
+        await notify(env, to, await shownName(env, me, to), 'New message', {
           type: 'msg',
           chat: me.id,
           from: me.id,

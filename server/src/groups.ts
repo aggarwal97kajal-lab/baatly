@@ -1,5 +1,6 @@
 import { deliver, needsPush, push } from './chat';
 import { notify, pushConfigured } from './fcm';
+import { allowed, faceFor, haveFaces, privacyOf, shownName } from './privacy';
 import { blocked, limit } from './safety';
 import { Env, HttpError, json, now, randomId, readJson } from './util';
 
@@ -17,21 +18,38 @@ async function memberIds(env: Env, gid: string) {
   return r.results.map((x) => x.user_id);
 }
 
-async function info(env: Env, gid: string) {
+async function info(env: Env, gid: string, viewer: string) {
   const g = await env.DB.prepare('SELECT id, name, about, photo_ver, created_by, created_at, edit_info, send_messages, community_id FROM groups WHERE id = ?').bind(gid).first();
   if (!g) return null;
   const m = await env.DB.prepare(
-    `SELECT gm.user_id AS id, gm.role, u.name, u.phone, u.photo_ver, k.x25519
+    `SELECT gm.user_id AS id, gm.role, gm.identity, u.name, u.phone, u.photo_ver, k.x25519
        FROM group_members gm JOIN users u ON u.id = gm.user_id LEFT JOIN user_keys k ON k.user_id = gm.user_id
       WHERE gm.group_id = ? ORDER BY gm.added_at`,
   )
     .bind(gid)
-    .all();
-  return { ...g, members: m.results };
+    .all<Member>();
+  const split = await haveFaces(env, m.results.map((x) => x.id));
+  const members = await Promise.all(m.results.map((x) => (split.has(x.id) ? memberView(env, x, viewer) : { ...x, identity: undefined })));
+  return { ...g, members };
+}
+
+type Member = { id: string; role: string; identity: string | null; name: string; phone: string; photo_ver: number; x25519: string | null };
+
+/** `name` is what the viewer sees of them anyway; `as` is how they chose to appear in this group. */
+async function memberView(env: Env, x: Member, viewer: string) {
+  const { identity, ...rest } = x;
+  if (x.id === viewer) return rest;
+  const face = await faceFor(env, x.id, viewer);
+  const seen = face ? { ...rest, name: face.name, photo_ver: face.photo_ver } : rest;
+  if (!identity) return seen;
+  const f = identity === 'main' ? x : await env.DB.prepare('SELECT name, photo_ver FROM identities WHERE user_id = ? AND kind = ?').bind(x.id, identity).first<{ name: string; photo_ver: number }>();
+  if (!f) return seen;
+  const photo = await allowed(env, x.id, viewer, (await privacyOf(env, x.id)).photo);
+  return { ...seen, as: { name: f.name, photo_ver: photo ? f.photo_ver : 0 } };
 }
 
 /** Tell members (and anyone just removed) that the group changed. Stored, so offline phones get it too. */
-async function groupEvent(env: Env, gid: string, ev: Record<string, unknown>, extra: string[] = []) {
+export async function groupEvent(env: Env, gid: string, ev: Record<string, unknown>, extra: string[] = []) {
   const ids = new Set([...(await memberIds(env, gid)), ...extra]);
   await Promise.all([...ids].map((u) => deliver(env, u, { type: 'group', group: gid, ...ev })));
 }
@@ -69,13 +87,13 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     ];
     for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
     await groupEvent(env, id, { action: 'created', actor: me.id, targets: members, name });
-    return json({ group: await info(env, id) });
+    return json({ group: await info(env, id, me.id) });
   }
 
   if (m === 'GET' && p === '/v1/groups') {
     const r = await env.DB.prepare('SELECT group_id FROM group_members WHERE user_id = ?').bind(me.id).all<{ group_id: string }>();
     const out = [];
-    for (const x of r.results) out.push(await info(env, x.group_id));
+    for (const x of r.results) out.push(await info(env, x.group_id, me.id));
     return json({ groups: out.filter(Boolean) });
   }
 
@@ -89,7 +107,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
   const settings = (await env.DB.prepare('SELECT edit_info, send_messages FROM groups WHERE id = ?').bind(gid).first<{ edit_info: string; send_messages: string }>())!;
   const canEdit = admin || settings.edit_info === 'all';
 
-  if (m === 'GET' && rest === '') return json({ group: await info(env, gid) });
+  if (m === 'GET' && rest === '') return json({ group: await info(env, gid, me.id) });
 
   if (m === 'PATCH' && rest === '') {
     if (!canEdit) throw new HttpError(403, 'ADMIN_ONLY', 'Only admins can edit this group\'s info.');
@@ -104,7 +122,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
       await env.DB.prepare('UPDATE groups SET about = ? WHERE id = ?').bind(String(b.about).slice(0, 500), gid).run();
       bg(groupEvent(env, gid, { action: 'about', actor: me.id }));
     }
-    return json({ group: await info(env, gid) });
+    return json({ group: await info(env, gid, me.id) });
   }
 
   if (m === 'PATCH' && rest === '/settings') {
@@ -118,7 +136,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
       await env.DB.prepare('UPDATE groups SET send_messages = ? WHERE id = ?').bind(b.sendMessages, gid).run();
       bg(groupEvent(env, gid, { action: 'send_messages', actor: me.id, value: b.sendMessages }));
     }
-    return json({ group: await info(env, gid) });
+    return json({ group: await info(env, gid, me.id) });
   }
 
   if (m === 'DELETE' && rest === '/photo') {
@@ -156,7 +174,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
       bg(groupEvent(env, gid, { action: 'added', actor: me.id, targets: add }));
       bg(addToAnnouncements(env, gid, add, me.id));
     }
-    return json({ group: await info(env, gid) });
+    return json({ group: await info(env, gid, me.id) });
   }
 
   const mm = rest.match(/^\/members\/([\w-]+)$/);
@@ -207,14 +225,16 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
           if (!b.silent && !ctl && pushConfigured(env)) {
             bg(
               needsPush(env, ev).then(async (yes) => {
-                if (yes) await notify(env, u, name, `${me.name || me.phone}: New message`, {
+                if (!yes) return;
+                const sender = await shownName(env, me, u, gid);
+                await notify(env, u, name, `${sender}: New message`, {
                 type: 'msg',
                 chat: gid,
                 group: gid,
                 from: me.id,
                 msgId,
                 phone: me.phone,
-                sender: me.name || me.phone,
+                sender,
                 body: body.length < 3000 ? body : '',
                 });
               }).catch(() => {}),
@@ -223,6 +243,32 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
         }),
     );
     return json({ ok: true, at });
+  }
+
+  // Split Identity: how I appear to everyone here.
+  if (m === 'PUT' && rest === '/identity') {
+    const b = await readJson<{ kind: string | null }>(c.req);
+    const kind = b.kind == null ? null : String(b.kind);
+    if (kind !== null && kind !== 'main' && !(await env.DB.prepare("SELECT 1 FROM identities WHERE user_id = ? AND kind = ? AND kind != 'unknown'").bind(me.id, kind).first())) {
+      throw new HttpError(400, 'NO_IDENTITY', 'Set up this identity first.');
+    }
+    await env.DB.prepare('UPDATE group_members SET identity = ? WHERE group_id = ? AND user_id = ?').bind(kind, gid, me.id).run();
+    bg(groupEvent(env, gid, { action: 'identity', actor: me.id }));
+    return json({ ok: true });
+  }
+
+  // The photo someone shows in this group.
+  const mp = rest.match(/^\/members\/([\w-]+)\/photo$/);
+  if (m === 'GET' && mp) {
+    const x = await env.DB.prepare(
+      `SELECT gm.identity, u.photo AS main, u.photo_ver AS main_ver, i.photo, i.photo_ver FROM group_members gm JOIN users u ON u.id = gm.user_id
+         LEFT JOIN identities i ON i.user_id = gm.user_id AND i.kind = gm.identity WHERE gm.group_id = ? AND gm.user_id = ?`,
+    )
+      .bind(gid, mp[1])
+      .first<{ identity: string | null; main: string | null; main_ver: number; photo: string | null; photo_ver: number | null }>();
+    const photo = x?.identity === 'main' ? x.main : x?.identity ? x.photo : null;
+    if (!x || !photo || !(await allowed(env, mp[1], me.id, (await privacyOf(env, mp[1])).photo))) throw new HttpError(404, 'NO_PHOTO');
+    return json({ photo, ver: x.identity === 'main' ? x.main_ver : x.photo_ver });
   }
 
   if (m === 'POST' && rest === '/typing') {

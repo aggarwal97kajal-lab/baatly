@@ -113,7 +113,7 @@ class MiniBubble extends StatelessWidget {
         decoration: BoxDecoration(color: m.fromMe ? context.primary : bc.surface, borderRadius: BorderRadius.circular(16)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           if (chat.isGroup && !m.fromMe && m.from != null)
-            Text(Messenger.instance.nameFor(m.from!), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.primary)),
+            Text(Messenger.instance.nameIn(chat, m.from!), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: context.primary)),
           if (photo)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),

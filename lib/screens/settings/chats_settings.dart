@@ -438,7 +438,7 @@ class ChatHistoryScreen extends StatelessWidget {
     for (final m in chat.messages) {
       if (m.kind == MsgKind.system) continue;
       final t = m.time;
-      final who = m.fromMe ? AppState.instance.name : (chat.isRealGroup && m.from != null ? Messenger.instance.nameFor(m.from!) : chat.name);
+      final who = m.fromMe ? AppState.instance.name : (chat.isRealGroup && m.from != null ? Messenger.instance.nameIn(chat, m.from!) : chat.name);
       final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
       var body = m.deleted ? 'This message was deleted' : m.text;
       final path = m.mediaPath;

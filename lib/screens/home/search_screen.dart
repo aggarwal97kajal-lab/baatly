@@ -166,7 +166,7 @@ class _SearchScreenState extends State<SearchScreen> {
               Row(children: [
                 Expanded(
                   child: Text(
-                    c.isGroup && !m.fromMe && m.from != null ? '${Messenger.instance.nameFor(m.from!)} · ${c.name}' : (m.fromMe ? 'You · ${c.name}' : c.name),
+                    c.isGroup && !m.fromMe && m.from != null ? '${Messenger.instance.nameIn(c, m.from!)} · ${c.name}' : (m.fromMe ? 'You · ${c.name}' : c.name),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 13, color: bc.muted),

@@ -1,3 +1,4 @@
+import { shownName } from './privacy';
 import { push } from './chat';
 import { notify, pushConfigured } from './fcm';
 import { limit } from './safety';
@@ -48,10 +49,11 @@ export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Prom
     bg(
       Promise.all(
         people.map(async (u) => {
-          const live = await push(env, u, { type: 'gcall', action: 'ring', callId: id, groupId: gid, from: me.id, video: !!b.video, upgrade: u === b.upgradePeer ? upgrade : '', name: me.name || me.phone });
+          const name = await shownName(env, me, u);
+          const live = await push(env, u, { type: 'gcall', action: 'ring', callId: id, groupId: gid, from: me.id, video: !!b.video, upgrade: u === b.upgradePeer ? upgrade : '', name });
           if (pushConfigured(env) && !(upgrade && u === b.upgradePeer)) {
             try {
-              await notify(env, u, me.name || me.phone, b.video ? 'Group video call' : 'Group voice call', {
+              await notify(env, u, name, b.video ? 'Group video call' : 'Group voice call', {
                 type: 'call', callId: id, from: me.id, group: gid, video: b.video ? '1' : '0', live: String(live),
               });
             } catch {}
@@ -84,7 +86,7 @@ export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Prom
           const live = await push(env, u, { type: 'gcall', action: 'ring', callId: id, groupId: gid, from: me.id, video: !!b.video });
           if (pushConfigured(env)) {
             try {
-              await notify(env, u, g?.name || 'Group call', `${me.name || me.phone} · ${b.video ? 'group video call' : 'group voice call'}`, {
+              await notify(env, u, g?.name || 'Group call', `${await shownName(env, me, u, gid)} · ${b.video ? 'group video call' : 'group voice call'}`, {
                 type: 'call',
                 callId: id,
                 from: me.id,
