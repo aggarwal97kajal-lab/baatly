@@ -87,6 +87,12 @@ jobs:
       - name: Get packages
         run: flutter pub get
 
+      - name: Accept Android SDK licences (NDK for on-phone speech-to-text)
+        run: |
+          SDKM=$(ls $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager | head -1)
+          yes | $SDKM --licenses > /dev/null || true
+          yes | $SDKM --install "ndk;29.0.13113456" > /dev/null || true
+
       - name: Build
         run: flutter build apk --debug -t lib/main_sharetest.dart --target-platform android-x64 --dart-define=API_BASE=http://127.0.0.1:8099
       - run: |
