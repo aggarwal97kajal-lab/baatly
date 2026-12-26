@@ -144,7 +144,7 @@ class _ChatsTabState extends State<ChatsTab> {
                         ),
                       ]),
               ),
-              if (!_showArchived) const SliverToBoxAdapter(child: StoryStrip()),
+              if (!_showArchived) const SliverToBoxAdapter(child: SizedBox(height: 6)),
               if (!_showArchived && s.busyOn)
                 SliverToBoxAdapter(
                   child: Container(

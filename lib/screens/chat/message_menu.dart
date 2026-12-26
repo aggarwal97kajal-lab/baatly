@@ -51,7 +51,7 @@ Future<void> showMessageMenu(
         final y = (at.dy - barH - gap).clamp(top, math.max(top, top + room - total)).toDouble();
         final side = mine ? Alignment.centerRight : Alignment.centerLeft;
         final edge = BoxDecoration(
-          color: context.isDark ? const Color(0xF2202023) : const Color(0xF7FFFFFF),
+          color: bc.menu.withOpacity(0.96),
           borderRadius: BorderRadius.circular(26),
           border: Border.all(color: context.isDark ? const Color(0x24FFFFFF) : bc.line, width: 0.8),
         );

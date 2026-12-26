@@ -97,7 +97,7 @@ class GroupCallScreen extends StatelessWidget {
           }
 
           return Scaffold(
-            backgroundColor: const Color(0xFF000000),
+            backgroundColor: const Color(0xFF120E0C),
             body: SafeArea(
               child: Column(children: [
                 Expanded(child: body),
@@ -140,7 +140,7 @@ class _Tile extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(26),
       child: Stack(fit: StackFit.expand, children: [
-        Container(color: const Color(0xFF1C1C1F)),
+        Container(color: const Color(0xFF241C18)),
         if (renderer != null)
           RTCVideoView(renderer!, mirror: mirror, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
         else ...[

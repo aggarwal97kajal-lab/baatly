@@ -75,25 +75,79 @@ Future<void> changeProfilePhoto(BuildContext context) async {
 
   final path = await pickSquarePhoto(choice == 'camera' ? ImageSource.camera : ImageSource.gallery, toast);
   if (path == null) return;
+  // Mine changes now; it goes up behind it, and back if that fails.
+  await _swap(path, s.myPhoto, (v) => s.toggle(() => s.myPhoto = v), online ? () => Messenger.instance.uploadMyPhoto(path) : null, toast);
+}
+
+Future<void> _swap(String path, String? old, void Function(String?) set, Future<void> Function()? upload, void Function(String) toast) async {
+  set(path);
+  String? drop = old;
   try {
-    if (online) await Messenger.instance.uploadMyPhoto(path);
-    final old = s.myPhoto;
-    s.toggle(() => s.myPhoto = path);
-    if (old != null) {
-      try {
-        await File(old).delete();
-      } catch (_) {}
-    }
-    toast('Profile photo updated');
-  } on ApiException catch (e) {
-    toast(e.message);
-  } catch (_) {
-    toast("Couldn't upload. Check your internet.");
+    await upload?.call();
+  } catch (e) {
+    set(old);
+    drop = path;
+    toast(e is ApiException ? e.message : "Couldn't upload. Check your internet.");
   }
+  if (drop == null) return;
+  try {
+    await File(drop).delete();
+  } catch (_) {}
+}
+
+/// Choose or remove the wide picture behind the profile photo.
+Future<void> changeCover(BuildContext context) async {
+  final s = AppState.instance;
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: Align(alignment: Alignment.centerLeft, child: Text('Cover photo', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600))),
+        ),
+        ListTile(leading: Icon(Icons.photo_library_outlined, color: ctx.primary), title: const Text('Gallery'), onTap: () => Navigator.pop(ctx, 'gallery')),
+        ListTile(leading: Icon(Icons.photo_camera_outlined, color: ctx.primary), title: const Text('Camera'), onTap: () => Navigator.pop(ctx, 'camera')),
+        if (s.myCover != null)
+          ListTile(
+            leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFE5392F)),
+            title: const Text('Remove cover', style: TextStyle(color: Color(0xFFE5392F))),
+            onTap: () => Navigator.pop(ctx, 'remove'),
+          ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 6, 20, 12),
+          child: Text('Seen by the same people as your profile photo.', style: TextStyle(fontSize: 13)),
+        ),
+      ]),
+    ),
+  );
+  if (choice == null || !context.mounted) return;
+  final online = kHasBackend && Api.instance.loggedIn;
+  void toast(String t) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  if (choice == 'remove') {
+    try {
+      if (online) await Messenger.instance.removeMyCover();
+      s.toggle(() => s.myCover = null);
+    } on ApiException catch (e) {
+      toast(e.message);
+    } catch (_) {
+      toast("Couldn't remove it. Check your internet.");
+    }
+    return;
+  }
+  final path = await _pick(choice == 'camera' ? ImageSource.camera : ImageSource.gallery, toast, const CropAspectRatio(ratioX: 4, ratioY: 3), CropStyle.rectangle, 1280, 'cover');
+  if (path == null) return;
+  await _swap(path, s.myCover, (v) => s.toggle(() => s.myCover = v), online ? () => Messenger.instance.uploadMyCover(path) : null, toast);
 }
 
 /// Takes or chooses a photo and crops it square. Returns our own copy.
-Future<String?> pickSquarePhoto(ImageSource source, void Function(String) toast) async {
+Future<String?> pickSquarePhoto(ImageSource source, void Function(String) toast) => _pick(source, toast, const CropAspectRatio(ratioX: 1, ratioY: 1), CropStyle.circle, 1080, 'photo');
+
+Future<String?> _pick(ImageSource source, void Function(String) toast, CropAspectRatio ratio, CropStyle style, int width, String name) async {
   XFile? file;
   try {
     file = await ImagePicker().pickImage(source: source, maxWidth: 1600);
@@ -106,10 +160,10 @@ Future<String?> pickSquarePhoto(ImageSource source, void Function(String) toast)
   try {
     cropped = await ImageCropper().cropImage(
       sourcePath: file.path,
-      aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
-      maxWidth: 1080,
-      maxHeight: 1080,
-      compressQuality: 85,
+      aspectRatio: ratio,
+      maxWidth: width,
+      maxHeight: width,
+      compressQuality: name == 'cover' ? 80 : 85,
       uiSettings: [
         AndroidUiSettings(
           toolbarTitle: 'Move and scale',
@@ -120,7 +174,7 @@ Future<String?> pickSquarePhoto(ImageSource source, void Function(String) toast)
           activeControlsWidgetColor: brandColor,
           lockAspectRatio: true,
           hideBottomControls: true,
-          cropStyle: CropStyle.circle,
+          cropStyle: style,
         ),
       ],
     );
@@ -131,7 +185,7 @@ Future<String?> pickSquarePhoto(ImageSource source, void Function(String) toast)
   if (cropped == null) return null;
   // Keep our own copy (the cropper's file lives in cache).
   final dir = await getApplicationDocumentsDirectory();
-  final dest = File('${dir.path}/my_photo_${DateTime.now().millisecondsSinceEpoch}.jpg');
+  final dest = File('${dir.path}/my_${name}_${DateTime.now().millisecondsSinceEpoch}.jpg');
   await File(cropped.path).copy(dest.path);
   return dest.path;
 }

@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'package:flutter/services.dart';
+import 'bubbles_screen.dart';
 import 'admin_screen.dart';
 import 'identities_screen.dart';
 import 'package:flutter/material.dart';
@@ -28,6 +31,126 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) => const YouTab(asPage: true);
 }
 
+/// Cover, photo, name. The cover is my own picture, or BAATLY's artwork.
+class _ProfileHeader extends StatelessWidget {
+  final String name, initials;
+  final bool asPage;
+  final VoidCallback onEdit;
+  const _ProfileHeader({required this.name, required this.initials, required this.asPage, required this.onEdit});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppState.instance;
+    final bc = context.bc;
+    final top = MediaQuery.of(context).padding.top;
+    final cover = s.myCover;
+    final coverH = 214.0 + top;
+    const art = Image(image: AssetImage('assets/brand/silk_warm.webp'), fit: BoxFit.cover);
+    return Column(children: [
+      SizedBox(
+        height: coverH + 62,
+        child: Stack(children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: coverH,
+            child: GestureDetector(
+              onTap: () => cover == null ? changeCover(context) : PhotoViewerScreen.open(context, cover, 'Cover photo'),
+              child: Stack(fit: StackFit.expand, children: [
+                cover == null ? art : Image.file(File(cover), fit: BoxFit.cover, cacheWidth: 1080, errorBuilder: (_, __, ___) => art),
+                const DecoratedBox(
+                  decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x99000000), Color(0x00000000), Color(0x40000000)], stops: [0, 0.6, 1])),
+                ),
+              ]),
+            ),
+          ),
+          Positioned(
+            left: 20,
+            top: top + 12,
+            child: Row(children: [
+              if (asPage) ...[RoundIconButton(icon: Icons.arrow_back_rounded, tooltip: 'Back', onPhoto: true, onTap: () => Navigator.of(context).maybePop()), const SizedBox(width: 14)],
+              BrandTitle(asPage ? 'Settings' : 'You', onPhoto: true),
+            ]),
+          ),
+          Positioned(
+            right: 16,
+            top: coverH - 52,
+            child: Material(
+              color: const Color(0x99000000),
+              shape: const StadiumBorder(),
+              child: InkWell(
+                customBorder: const StadiumBorder(),
+                onTap: () => changeCover(context),
+                child: const Padding(
+                  padding: EdgeInsets.fromLTRB(12, 9, 15, 9),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.photo_camera_rounded, size: 18, color: Colors.white),
+                    SizedBox(width: 7),
+                    Text('Edit cover', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Colors.white)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 18,
+            bottom: 0,
+            child: Stack(children: [
+              GestureDetector(
+                onTap: () => s.myPhoto != null ? PhotoViewerScreen.open(context, s.myPhoto, name) : changeProfilePhoto(context),
+                child: Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(color: bc.bg, shape: BoxShape.circle),
+                  child: Avatar(initials: initials, colorIndex: 2, size: 112, photo: s.myPhoto),
+                ),
+              ),
+              Positioned(
+                right: 1,
+                bottom: 3,
+                child: Semantics(
+                  button: true,
+                  label: 'Change photo',
+                  child: GestureDetector(
+                    onTap: () => changeProfilePhoto(context),
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(color: bc.bg, shape: BoxShape.circle),
+                      child: CircleAvatar(radius: 17, backgroundColor: context.primary, child: Icon(Icons.photo_camera_rounded, size: 18, color: context.onPrimary)),
+                    ),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(22, 12, 16, 16),
+        child: Row(children: [
+          Expanded(
+            child: Semantics(
+              button: true,
+              label: 'Edit profile',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onEdit,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 30, height: 1.15, letterSpacing: -1.3, fontWeight: FontWeight.w600, color: bc.text)),
+                  if (s.about.isNotEmpty) Text(s.about, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15.5, height: 1.4, color: bc.muted)),
+                  if (s.username.isNotEmpty) Text('@${s.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, height: 1.4, color: bc.muted)),
+                ]),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          RoundIconButton(tooltip: 'QR code', size: 48, icon: Icons.qr_code_rounded, onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QrScreen()))),
+        ]),
+      ),
+    ]);
+  }
+}
+
 class YouTab extends StatelessWidget {
   final bool asPage;
   const YouTab({super.key, this.asPage = false});
@@ -44,87 +167,13 @@ class YouTab extends StatelessWidget {
         final ini = (parts.first[0] + (parts.length > 1 ? parts.last[0] : '')).toUpperCase();
         return Scaffold(
           backgroundColor: bc.bg,
-          body: SafeArea(
-            bottom: false,
-            child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
-              if (asPage)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 10, 0, 14),
-                  child: Row(children: [
-                    RoundIconButton(icon: Icons.arrow_back_rounded, tooltip: 'Back', onTap: () => Navigator.of(context).maybePop()),
-                    const SizedBox(width: 14),
-                    const Expanded(child: LargeTitle('Settings')),
-                  ]),
-                )
-              else
-                const SizedBox(height: 12),
-              // Always white on its own artwork, in light mode too.
-              Semantics(
-                button: true,
-                label: 'Edit profile',
-                child: GestureDetector(
-                  onTap: () => _editProfile(context),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(32),
-                    child: SizedBox(
-                      height: 208,
-                      child: Stack(fit: StackFit.expand, children: [
-                        Image.asset('assets/brand/silk_warm.webp', fit: BoxFit.cover),
-                        const DecoratedBox(
-                          decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0xB3000000)], stops: [0.25, 1])),
-                        ),
-                        Positioned(
-                          left: 18,
-                          right: 16,
-                          bottom: 18,
-                          child: Row(children: [
-                            GestureDetector(
-                              onTap: () => s.myPhoto != null ? PhotoViewerScreen.open(context, s.myPhoto, name) : changeProfilePhoto(context),
-                              child: Stack(clipBehavior: Clip.none, children: [
-                                Container(
-                                  padding: const EdgeInsets.all(3),
-                                  decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                                  child: Avatar(initials: ini, colorIndex: 2, size: 74, photo: s.myPhoto),
-                                ),
-                                Positioned(
-                                  right: -2,
-                                  bottom: -2,
-                                  child: Semantics(
-                                    button: true,
-                                    label: 'Change photo',
-                                    child: GestureDetector(
-                                      onTap: () => changeProfilePhoto(context),
-                                      child: const CircleAvatar(radius: 14, backgroundColor: Colors.white, child: Icon(Icons.photo_camera_rounded, size: 15, color: Colors.black)),
-                                    ),
-                                  ),
-                                ),
-                              ]),
-                            ),
-                            const SizedBox(width: 15),
-                            Expanded(
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                                Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 27, height: 1.15, letterSpacing: -1, fontWeight: FontWeight.w600, color: Colors.white)),
-                                if (s.about.isNotEmpty)
-                                  Text(s.about, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, color: Color(0xE6FFFFFF))),
-                                if (s.username.isNotEmpty)
-                                  Text('@${s.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, color: Color(0xB3FFFFFF))),
-                              ]),
-                            ),
-                            const SizedBox(width: 10),
-                            RoundIconButton(
-                              tooltip: 'QR code',
-                              size: 46,
-                              onPhoto: true,
-                              icon: Icons.qr_code_rounded,
-                              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QrScreen())),
-                            ),
-                          ]),
-                        ),
-                      ]),
-                    ),
-                  ),
-                ),
-              ),
+          body: AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle.light, // the cover is always under the clock
+            child: ListView(padding: EdgeInsets.zero, children: [
+              _ProfileHeader(name: name, initials: ini, asPage: asPage, onEdit: () => _editProfile(context)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Column(children: [
               const SizedBox(height: 12),
               if (kHasBackend && Api.instance.loggedIn) ...[
                 const _Group(children: [AccountsSection()]),
@@ -149,6 +198,8 @@ class YouTab extends StatelessWidget {
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StarredScreen()))),
                 _row(context, Icons.chat_bubble_outline_rounded, 'Chats',
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChatsSettingsScreen()))),
+                _row(context, Icons.bubble_chart_rounded, 'Chat bubbles',
+                    trailing: s.bubbles ? 'All chats' : 'Off', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BubblesScreen()))),
                 _row(context, Icons.notifications_none_rounded, 'Notifications', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()))),
                 _row(context, Icons.data_usage_rounded, 'Storage and data', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StorageDataScreen()))),
                 _row(context, Icons.devices_rounded, 'Linked devices', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LinkedDevicesScreen()))),
@@ -178,6 +229,8 @@ class YouTab extends StatelessWidget {
               const SizedBox(height: 18),
               Center(child: Text('BAATLY v0.1.0', style: TextStyle(fontSize: 12, color: bc.muted))),
               SizedBox(height: asPage ? 32 : 120),
+                ]),
+              ),
             ]),
           ),
         );

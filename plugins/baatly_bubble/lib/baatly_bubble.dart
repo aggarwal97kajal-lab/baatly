@@ -1,0 +1,53 @@
+import 'package:flutter/services.dart';
+
+/// The bubbles drawn by Android on top of other apps. Every call is safe
+/// anywhere: without the permission, or in tests, nothing happens.
+class BaatlyBubble {
+  static const _ch = MethodChannel('baatly/bubble');
+
+  static Future<T?> _call<T>(String m, [Object? a]) async {
+    try {
+      return await _ch.invokeMethod<T>(m, a);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// This isolate answers when someone reads or replies in a bubble.
+  /// [reply] gives the message's id, or null when it couldn't be sent.
+  static Future<void> listen({
+    required Future<List<Map<String, Object?>>> Function(String payload) history,
+    required Future<String?> Function(String payload, String text) reply,
+    required Future<void> Function(String payload) read,
+  }) async {
+    _ch.setMethodCallHandler((c) async {
+      final a = (c.arguments as Map).cast<String, Object?>();
+      final p = a['payload'] as String;
+      switch (c.method) {
+        case 'history':
+          return history(p);
+        case 'reply':
+          return reply(p, a['text'] as String);
+        case 'read':
+          await read(p);
+      }
+      return null;
+    });
+    await _call<void>('ready');
+  }
+
+  static Future<bool> allowed() async => await _call<bool>('allowed') ?? false;
+  static Future<void> ask() => _call<void>('ask');
+  static Future<void> appInfo() => _call<void>('appInfo');
+
+  /// 'shown', 'open' (that chat is open in the bubble right now) or 'no'.
+  static Future<String> show(Map<String, Object?> chat) async => await _call<String>('show', chat) ?? 'no';
+  static Future<void> clear(String key) => _call<void>('clear', key);
+  static Future<void> clearAll() => _call<void>('clearAll');
+
+  /// The chat to open in the app, after "open" or "call" in a bubble.
+  static Future<({String chat, bool call})?> takeOpen() async {
+    final m = await _call<Map<Object?, Object?>>('takeOpen');
+    return m == null ? null : (chat: m['chat'] as String, call: m['call'] == true);
+  }
+}

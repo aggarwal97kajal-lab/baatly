@@ -1,3 +1,4 @@
+import '../settings/bubbles_screen.dart';
 import '../../widgets/common.dart';
 import 'dart:ui' show ImageFilter;
 import '../settings/you_tab.dart';
@@ -75,13 +76,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       unawaited(Birthdays.instance.sync());
       unawaited(Accounts.instance.refresh());
         // One after another, so the tour never sits under another screen.
-        unawaited(restored.catchError((_) {}).then((_) => _birthdays()).then((_) => Notifier.instance.askPermission()).then((_) => _tour()));
+        unawaited(restored.catchError((_) {}).then((_) => _birthdays()).then((_) => Notifier.instance.askPermission()).then((_) => _bubbles()).then((_) => _tour()));
         unawaited(Accounts.instance.ensurePush());
       });
     } else {
       AppState.instance.startDemoActivity();
       _tour();
     }
+  }
+
+  /// Chat bubbles need one permission: explained and asked once.
+  Future<void> _bubbles() async {
+    if (mounted) await askForBubblesOnce(context);
   }
 
   void _tour() {
@@ -159,6 +165,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       Messenger.instance.resume();
       unawaited(Notifier.instance.recheckAnswer());
+      unawaited(Notifier.instance.resumed());
       unawaited(BackupService.instance.maybeAuto());
       unawaited(CallService.instance.syncRecent());
     }

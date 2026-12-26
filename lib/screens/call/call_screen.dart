@@ -61,7 +61,7 @@ class _CallScreenState extends State<CallScreen> {
   Future<void> _more() async {
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF1C1C1F),
+      backgroundColor: const Color(0xFF241C18),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
       builder: (sh) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -169,7 +169,7 @@ class _CallScreenState extends State<CallScreen> {
           final hasLocalVideo = s.local?.getVideoTracks().isNotEmpty == true && !s.cameraOff;
           final videoLayout = (s.video || s.remoteVideo) && s.state != CallState.incoming && s.state != CallState.ended;
           return Scaffold(
-            backgroundColor: const Color(0xFF000000),
+            backgroundColor: const Color(0xFF120E0C),
             body: Stack(children: [
               Positioned.fill(child: videoLayout ? _video(hasLocalVideo) : _voice()),
               if (s.sharing)
@@ -303,7 +303,7 @@ class _CallScreenState extends State<CallScreen> {
       behavior: HitTestBehavior.opaque,
       onTap: () => setState(() => _controls = !_controls),
       child: Stack(children: [
-        Positioned.fill(child: ColoredBox(color: const Color(0xFF0B0B0D), child: big)),
+        Positioned.fill(child: ColoredBox(color: const Color(0xFF120E0C), child: big)),
         if (small != null)
           Positioned(
             left: pos.dx,
@@ -358,7 +358,7 @@ class _CallScreenState extends State<CallScreen> {
                 bottom: pad.bottom + 28,
                 child: LayoutBuilder(builder: (context, box) {
                   final d = ((box.maxWidth - 32) / 5).clamp(44.0, 62.0);
-                  const dark = Color(0xB3303034);
+                  const dark = Color(0xB33A302A);
                   final cam = !s.cameraOff && hasLocalVideo;
                   // White is on, dark is off, like the buttons in a voice call.
                   Widget b(IconData i, VoidCallback f, bool on) => _round(i, null, f, on: on, bg: on ? null : dark, size: d);

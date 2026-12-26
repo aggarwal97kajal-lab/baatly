@@ -26,6 +26,7 @@ import 'capsules.dart';
 import 'calls.dart';
 import 'group_calls.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'status_service.dart';
 import 'channels.dart';
 
@@ -40,14 +41,19 @@ class Peer {
   String profile = '';
   int photoVer = 0;
   String? photo;
+  /// The wide picture behind their photo.
+  int coverVer = 0;
+  String? cover;
   Peer(this.id, this.name, this.phone, this.about, this.key);
 
-  Map<String, dynamic> toJson() => {'name': name, 'phone': phone, 'about': about, 'key': key, 'pv': photoVer, 'photo': photo, if (profile.isNotEmpty) 'pn': profile};
+  Map<String, dynamic> toJson() => {'name': name, 'phone': phone, 'about': about, 'key': key, 'pv': photoVer, 'photo': photo, if (coverVer > 0) 'cv': coverVer, if (cover != null) 'cover': cover, if (profile.isNotEmpty) 'pn': profile};
   factory Peer.fromJson(String id, Map<String, dynamic> j) =>
       Peer(id, j['name'] as String? ?? '', j['phone'] as String? ?? '', j['about'] as String? ?? '', j['key'] as String?)
         ..profile = j['pn'] as String? ?? ''
         ..photoVer = (j['pv'] as int?) ?? 0
-        ..photo = j['photo'] as String?;
+        ..photo = j['photo'] as String?
+        ..coverVer = (j['cv'] as int?) ?? 0
+        ..cover = j['cover'] as String?;
 }
 
 /// Real 1:1 messaging: encrypts on this phone, relays through the server,
@@ -309,8 +315,23 @@ class Messenger {
   }
 
   Future<void> uploadMyPhoto(String path) async {
+    // A tiny one goes ahead, so people who are online see it at once.
+    unawaited(() async {
+      try {
+        final mini = await FlutterImageCompress.compressWithFile(path, minWidth: 192, minHeight: 192, quality: 62);
+        if (mini != null && mini.length < 11500) await Api.instance.request('POST', '/v1/me/photo/live', {'mini': base64Encode(mini)});
+      } catch (_) {}
+    }());
     final bytes = await MediaFiles.photoBytes(path);
     await Api.instance.request('PUT', '/v1/me/photo', {'photo': base64Encode(bytes)});
+  }
+
+  Future<void> uploadMyCover(String path) async {
+    await Api.instance.request('PUT', '/v1/me/cover', {'photo': base64Encode(await File(path).readAsBytes())});
+  }
+
+  Future<void> removeMyCover() async {
+    await Api.instance.request('DELETE', '/v1/me/cover');
   }
 
   Future<void> removeMyPhoto() async {
@@ -326,6 +347,16 @@ class Messenger {
       final path = _s.myPhoto;
       final have = path != null && File(path).existsSync();
       final d = await Api.instance.request('GET', '/v1/users/$uid');
+      final cv = ((d['user'] as Map)['cover_ver'] as num?)?.toInt() ?? 0;
+      final cover = _s.myCover;
+      final haveCover = cover != null && File(cover).existsSync();
+      if (cv == 0 && haveCover) {
+        unawaited(uploadMyCover(cover).catchError((_) {}));
+      } else if (cv > 0 && !haveCover) {
+        final r = await Api.instance.request('GET', '/v1/users/$uid/cover');
+        final p = await _savePhoto('me_cover_$cv.jpg', r['photo'] as String);
+        _s.toggle(() => _s.myCover = p);
+      }
       final ver = ((d['user'] as Map)['photo_ver'] as num?)?.toInt() ?? 0;
       if (ver == 0 && have) {
         await uploadMyPhoto(path!);
@@ -706,6 +737,9 @@ class Messenger {
       case 'profile':
         unawaited(_onProfile(ev['user'] as String));
         ok = false;
+      case 'photo':
+        unawaited(_onLivePhoto(ev['user'] as String, ev['mini'] as String));
+        ok = false;
       case 'status':
         StatusService.instance.refreshSoon();
         ok = false;
@@ -791,7 +825,9 @@ class Messenger {
     final peer = Peer(id, name, phone, u['about'] as String? ?? '', u['x25519'] as String?)
       ..profile = profile
       ..photoVer = p?.photoVer ?? 0
-      ..photo = p?.photo;
+      ..photo = p?.photo
+      ..coverVer = p?.coverVer ?? 0
+      ..cover = p?.cover;
     if (p?.key != null && peer.key != null && p!.key != peer.key && _s.securityNotices) {
       // Like WhatsApp: tell the user their contact's security code changed (new phone / reinstall).
       for (final c in _s.chats) {
@@ -811,6 +847,8 @@ class Messenger {
     final ver = (u['photo_ver'] as int?) ?? 0;
     final gone = peer.photo != null && !File(peer.photo!).existsSync();
     if (ver != peer.photoVer || (ver > 0 && (peer.photo == null || gone))) await _syncPhoto(peer, ver);
+    final cv = (u['cover_ver'] as num?)?.toInt() ?? 0;
+    if (cv != peer.coverVer || (cv > 0 && (peer.cover == null || !File(peer.cover!).existsSync()))) unawaited(_syncCover(peer, cv));
     return peer;
   }
 
@@ -834,6 +872,53 @@ class Messenger {
       if (_applyProfileName(p)) any = true;
     }
     if (any) _s.changed();
+  }
+
+  Future<void> _syncCover(Peer peer, int ver) async {
+    try {
+      String? path;
+      if (ver > 0) {
+        final d = await Api.instance.request('GET', '/v1/users/${peer.id}/cover');
+        path = await _savePhoto('${peer.id}_cover_$ver.jpg', d['photo'] as String);
+      }
+      final old = peer.cover;
+      peer.coverVer = ver;
+      peer.cover = path;
+      _s.changed();
+      if (old != null && old != path) await File(old).delete();
+    } catch (_) {}
+  }
+
+  Future<String> _savePhoto(String name, String data) async {
+    final dir = Directory('${(await getApplicationDocumentsDirectory()).path}/photos');
+    await dir.create(recursive: true);
+    final f = File('${dir.path}/$name');
+    await f.writeAsBytes(base64Decode(data), flush: true);
+    return f.path;
+  }
+
+  /// Someone's cover, when I have one.
+  String? coverOf(String id) {
+    final c = _peers[id]?.cover;
+    return c != null && File(c).existsSync() ? c : null;
+  }
+
+  /// A new photo came as a thumbnail, straight from their phone: show it now.
+  /// The full one follows in a moment ('profile').
+  Future<void> _onLivePhoto(String user, String mini) async {
+    final p = _peers[user];
+    if (p == null) return;
+    try {
+      final path = await _savePhoto('${user}_live_${DateTime.now().millisecondsSinceEpoch}.jpg', mini);
+      final old = p.photo;
+      p.photoVer = -1;
+      p.photo = path;
+      for (final c in _s.chats) {
+        if (c.peerId == user) c.photo = path;
+      }
+      _s.changed();
+      if (old != null) await File(old).delete();
+    } catch (_) {}
   }
 
   Future<void> _syncPhoto(Peer peer, int ver) async {

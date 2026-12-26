@@ -1992,7 +1992,7 @@ class _Composer extends StatelessWidget {
                   constraints: const BoxConstraints(minHeight: 48),
                   padding: const EdgeInsets.only(left: 17),
                   decoration: BoxDecoration(
-                    color: context.isDark ? const Color(0xFF19191B) : bc.surface,
+                    color: bc.surface,
                     borderRadius: BorderRadius.circular(24),
                     border: Border.all(color: context.isDark ? const Color(0x24FFFFFF) : bc.line, width: 0.8),
                   ),

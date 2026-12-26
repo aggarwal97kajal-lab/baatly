@@ -16,8 +16,8 @@ class AppearanceScreen extends StatelessWidget {
       listenable: s,
       builder: (context, _) {
         final bc = context.bc;
-        final lightBg = Surfaces.of(false).bg;
-        final darkBg = Surfaces.of(true).bg;
+        final lightBg = Surfaces.of(false, paletteAt(s.palette)).bg;
+        final darkBg = Surfaces.of(true, paletteAt(s.palette)).bg;
         Widget themeCard(ThemeMode m, String label, Color a, Color b) {
           final sel = s.themeMode == m;
           return Expanded(

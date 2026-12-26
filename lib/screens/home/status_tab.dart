@@ -94,32 +94,6 @@ class StatusTab extends StatelessWidget {
   }
 }
 
-/// Stories above the chat list. Nothing to show: nothing takes up space.
-class StoryStrip extends StatelessWidget {
-  const StoryStrip({super.key});
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: AppState.instance,
-        builder: (context, _) {
-          final s = AppState.instance;
-          final list = s.statuses.where((x) => x.ownerId == null || !s.hiddenStatus.contains(x.ownerId)).toList()
-            ..sort((a, b) => a.seen == b.seen ? 0 : (a.seen ? 1 : -1));
-          if (list.isEmpty && s.myStatuses.isEmpty) return const SizedBox(height: 6);
-          return SizedBox(
-            height: 186,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(20, 18, 11, 10),
-              children: [
-                for (final c in [const _MyCard(small: true), for (final st in list) StoryCard(item: st, small: true)])
-                  Padding(padding: const EdgeInsets.only(right: 9), child: SizedBox(width: 104, child: c)),
-              ],
-            ),
-          );
-        },
-      );
-}
-
 String? ownerPhoto(StatusItem it) => it.ownerId == null ? null : Messenger.instance.photoOf(it.ownerId!);
 
 /// Like WhatsApp: hide someone's statuses (they move to "Hidden").
@@ -248,7 +222,7 @@ class _MyCard extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(small ? 22 : 26),
             color: context.isDark ? null : bc.raised,
-            gradient: context.isDark ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF2A2A2D), Color(0xFF141416)]) : null,
+            gradient: context.isDark ? bc.lit : null,
             border: Border.all(color: context.isDark ? const Color(0x1FFFFFFF) : bc.line, width: 0.8),
           ),
           child: Stack(children: [
@@ -750,7 +724,7 @@ class _TextStatusScreenState extends State<TextStatusScreen> {
   int _color = 0;
   Map<String, dynamic>? _song;
   Set<String> _mentions = {};
-  static const _colors = [0xFFD9482B, 0xFF1C1C1F, 0xFF1F7A5C, 0xFF2B4FB8, 0xFFB5651D, 0xFF7446B8];
+  static const _colors = [0xFFC8553D, 0xFF2A211C, 0xFF1F7A5C, 0xFF2B4FB8, 0xFFB5651D, 0xFF7446B8];
 
   @override
   void dispose() {

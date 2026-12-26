@@ -424,6 +424,7 @@ async function deleteAccount(c: Ctx) {
     c.env.DB.prepare('DELETE FROM user_contacts WHERE user_id = ? OR contact_id = ?').bind(user.id, user.id),
     c.env.DB.prepare('DELETE FROM group_members WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM identities WHERE user_id = ?').bind(user.id),
+    c.env.DB.prepare('DELETE FROM covers WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM user_roles WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM two_step WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM identity_people WHERE user_id = ? OR person_id = ?').bind(user.id, user.id),
@@ -591,7 +592,7 @@ async function route(c: Ctx): Promise<Response> {
     const r = await statusRoute(c, user, m, p);
     if (r) return r;
   }
-  if (/^\/v1\/(keys|contacts|users|messages|receipts|typing|inbox|ws|push|scheduled|reminders|share)(\/|$)/.test(p) || /^\/v1\/(me\/(photo|privacy)|mutes)$/.test(p)) {
+  if (/^\/v1\/(keys|contacts|users|messages|receipts|typing|inbox|ws|push|scheduled|reminders|share)(\/|$)/.test(p) || /^\/v1\/(me\/(photo|photo\/live|cover|privacy)|mutes)$/.test(p)) {
     const { user, sessionId } = await requireUser(c);
     const r = await chatRoute(c, user, m, p, sessionId);
     if (r) return r;

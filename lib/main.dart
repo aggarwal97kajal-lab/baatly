@@ -26,6 +26,7 @@ Future<void> main() async {
     FirebaseMessaging.onBackgroundMessage(firebaseBackgroundHandler);
     try {
       await Notifier.instance.init();
+      await Notifier.instance.resumed();
     } catch (_) {}
   }
   runApp(BaatlyApp(skipOnboarding: AppState.instance.onboarded));

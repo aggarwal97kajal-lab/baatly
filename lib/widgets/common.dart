@@ -339,7 +339,28 @@ class LargeTitle extends StatelessWidget {
       maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 34, height: 1.15, fontWeight: FontWeight.w600, letterSpacing: -1.3, color: context.bc.text));
 }
 
-/// Title and round buttons at the top of a tab.
+/// BAATLY, big, with the name of the tab under it.
+class BrandTitle extends StatelessWidget {
+  final String tab;
+  /// On a photo: white, with a soft shadow.
+  final bool onPhoto;
+  const BrandTitle(this.tab, {super.key, this.onPhoto = false});
+  @override
+  Widget build(BuildContext context) {
+    final bc = context.bc;
+    final shade = onPhoto ? const [Shadow(blurRadius: 14, color: Color(0x99000000))] : null;
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text('BAATLY', maxLines: 1, style: TextStyle(fontSize: 33, height: 1.1, fontWeight: FontWeight.w600, letterSpacing: -0.8, color: onPhoto ? Colors.white : bc.text, shadows: shade)),
+      ),
+      const SizedBox(height: 2),
+      Text(tab, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, height: 1.25, fontWeight: FontWeight.w500, letterSpacing: -0.2, color: onPhoto ? Colors.white : bc.muted, shadows: shade)),
+    ]);
+  }
+}
+
+/// Brand, tab name and round buttons at the top of a tab.
 class TabHeader extends StatelessWidget {
   final String title;
   final List<Widget> actions;
@@ -348,8 +369,8 @@ class TabHeader extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 16, 0),
         child: Row(children: [
-          Expanded(child: LargeTitle(title)),
-          for (final a in actions) Padding(padding: const EdgeInsets.only(left: 9), child: a),
+          Expanded(child: BrandTitle(title)),
+          for (final a in actions) Padding(padding: const EdgeInsets.only(left: 8), child: a),
         ]),
       );
 }
@@ -372,7 +393,7 @@ class RoundIconChrome extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: onPhoto ? const Color(0x80101012) : (strong ? context.primary : (dark ? null : bc.raised)),
-        gradient: dark && !strong && !onPhoto ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF2A2A2D), Color(0xFF161618)]) : null,
+        gradient: dark && !strong && !onPhoto ? bc.lit : null,
         border: strong ? null : Border.all(color: onPhoto || dark ? const Color(0x24FFFFFF) : bc.line, width: 0.8),
       ),
       child: Icon(icon, size: size * 0.5, color: onPhoto ? Colors.white : (strong ? context.onPrimary : bc.text)),

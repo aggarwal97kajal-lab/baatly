@@ -42,8 +42,8 @@ class AppState extends ChangeNotifier {
   }
   static final AppState instance = AppState._();
 
-  ThemeMode themeMode = ThemeMode.dark;
-  /// Index into [palettes] (0 = Black).
+  ThemeMode themeMode = ThemeMode.light;
+  /// Index into [palettes] (0 = Mitti).
   int palette = 0;
   /// My chat lists (filters on the chat list), in order.
   List<String> chatLists = [];
@@ -80,12 +80,16 @@ class AppState extends ChangeNotifier {
   int defaultTimer = 0;
   /// My profile photo on this phone.
   String? myPhoto;
+  /// The wide picture behind it.
+  String? myCover;
   /// Archived chats stay archived when new messages arrive.
   bool keepArchived = true;
   // Notifications
   bool notifMessages = true;
   bool notifGroups = true;
   bool notifPreview = true;
+  /// New messages also float over other apps (needs Android's permission).
+  bool bubbles = true;
   // Security
   bool securityNotices = true;
   // Storage and data: auto-download per kind: 0 never, 1 Wi-Fi only, 2 Wi-Fi + mobile data
@@ -244,16 +248,16 @@ class AppState extends ChangeNotifier {
       phone = p.getString('phone') ?? '';
       lastPhone = p.getString('lastPhone') ?? '';
       hasPasskey = p.getBool('hasPasskey') ?? false;
-      themeMode = ThemeMode.values[(p.getInt('theme') ?? ThemeMode.dark.index).clamp(0, ThemeMode.values.length - 1)];
+      themeMode = ThemeMode.values[(p.getInt('theme') ?? ThemeMode.light.index).clamp(0, ThemeMode.values.length - 1)];
       wallpaper = Wallpaper.values[(p.getInt('wallpaper') ?? Wallpaper.plain.index).clamp(0, Wallpaper.values.length - 1)];
       palette = p.getInt('palette') ?? 0;
       customWallpaper = p.getString('customWallpaper');
-      if (p.getInt('look') != 2) {
-        // The black look arrives once, for everyone. Your own wallpaper photo stays.
-        themeMode = ThemeMode.dark;
+      if (p.getInt('look') != 3) {
+        // Cream and terracotta arrive once, for everyone. Your own wallpaper photo stays.
+        themeMode = ThemeMode.light;
         palette = 0;
         if (wallpaper != Wallpaper.custom) wallpaper = Wallpaper.plain;
-        await p.setInt('look', 2);
+        await p.setInt('look', 3);
         await p.setInt('theme', themeMode.index);
         await p.setInt('palette', palette);
         await p.setInt('wallpaper', wallpaper.index);
@@ -280,11 +284,13 @@ class AppState extends ChangeNotifier {
       } catch (_) {}
       defaultTimer = p.getInt('defaultTimer') ?? 0;
       myPhoto = p.getString('myPhoto');
+      myCover = p.getString('myCover');
       hiddenStatus = (p.getStringList('hiddenStatus') ?? []).toSet();
       keepArchived = p.getBool('keepArchived') ?? true;
       notifMessages = p.getBool('n_msgs') ?? true;
       notifGroups = p.getBool('n_groups') ?? true;
       notifPreview = p.getBool('n_preview') ?? true;
+      bubbles = p.getBool('bubbles') ?? true;
       securityNotices = p.getBool('securityNotices') ?? true;
       autoPhotos = p.getInt('autoPhotos') ?? 2;
       autoAudio = p.getInt('autoAudio') ?? 2;
@@ -331,6 +337,7 @@ class AppState extends ChangeNotifier {
     p.setBool('n_msgs', notifMessages);
     p.setBool('n_groups', notifGroups);
     p.setBool('n_preview', notifPreview);
+    p.setBool('bubbles', bubbles);
     p.setBool('securityNotices', securityNotices);
     p.setInt('autoPhotos', autoPhotos);
     p.setInt('autoAudio', autoAudio);
@@ -343,6 +350,11 @@ class AppState extends ChangeNotifier {
     } else {
       p.setString('myPhoto', myPhoto!);
     }
+    if (myCover == null) {
+      p.remove('myCover');
+    } else {
+      p.setString('myCover', myCover!);
+    }
   }
 
   /// Demo helper: forget the profile and show onboarding again.
@@ -353,6 +365,7 @@ class AppState extends ChangeNotifier {
     final tourDone = _prefs?.getBool('tour_done') ?? false;
     await _prefs?.clear();
     customWallpaper = null;
+    myCover = null;
     await _prefs?.setBool('tour_done', tourDone);
     lastPhone = keepPhone;
     hasPasskey = keepPasskey;

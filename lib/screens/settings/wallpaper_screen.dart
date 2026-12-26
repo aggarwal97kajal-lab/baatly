@@ -99,7 +99,7 @@ class WallpaperScreen extends StatelessWidget {
                             Positioned(
                               right: 8,
                               top: 52,
-                              child: Container(width: 50, height: 14, decoration: BoxDecoration(color: w.asset == null ? bc.outBubble : (w == Wallpaper.raat ? Colors.white : Colors.black), borderRadius: BorderRadius.circular(7))),
+                              child: Container(width: 50, height: 14, decoration: BoxDecoration(color: bc.outBubble, borderRadius: BorderRadius.circular(7))),
                             ),
                             if (s.wallpaper == w)
                               Positioned(

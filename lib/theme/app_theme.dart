@@ -7,7 +7,7 @@ class AppTheme {
   AppTheme._();
 
   static ThemeData light([Palette p = basePalette]) {
-    final sf = Surfaces.of(false);
+    final sf = Surfaces.of(false, p);
     final scheme = ColorScheme.fromSeed(
       seedColor: p.light,
       brightness: Brightness.light,
@@ -40,7 +40,7 @@ class AppTheme {
   }
 
   static ThemeData dark([Palette p = basePalette]) {
-    final sf = Surfaces.of(true);
+    final sf = Surfaces.of(true, p);
     final scheme = ColorScheme.fromSeed(
       seedColor: p.light,
       brightness: Brightness.dark,
@@ -126,19 +126,19 @@ class AppTheme {
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: isDark ? const Color(0xFF1C1C1F) : Colors.white,
+        backgroundColor: sf.menu,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: isDark ? const Color(0xFF1C1C1F) : Colors.white,
+        color: sf.menu,
         surfaceTintColor: Colors.transparent,
         elevation: 12,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: sf.line)),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark ? const Color(0xFF2A2A2E) : Colors.black,
+        backgroundColor: isDark ? sf.raised : sf.text,
         contentTextStyle: const TextStyle(fontFamily: 'Geist', fontSize: 14.5, color: Colors.white),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
@@ -192,6 +192,8 @@ class BaatlyColors extends ThemeExtension<BaatlyColors> {
   final Color outBubble;
   final Color onOutBubble;
   final Color inBubble;
+  /// Menus and dialogs.
+  final Color menu;
   /// Set for gradient themes: paint out-bubbles / send button with it.
   final Gradient? accentGradient;
   /// The colour that asks for attention: unread counts, new stories.
@@ -205,7 +207,9 @@ class BaatlyColors extends ThemeExtension<BaatlyColors> {
   /// Read ticks on my bubble.
   Color get readTick => outBubble.computeLuminance() > 0.5 ? const Color(0xFF1677D8) : const Color(0xFF9FDCFF);
   /// Floating things: menus, the tab bar, round buttons.
-  Color get glass => bg.computeLuminance() < 0.5 ? const Color(0xCC1C1C1F) : const Color(0xE6FFFFFF);
+  Color get glass => menu.withOpacity(bg.computeLuminance() < 0.5 ? 0.82 : 0.9);
+  /// Round buttons and tiles on a dark screen: a little light from above.
+  Gradient get lit => LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color.lerp(raised, Colors.white, 0.05)!, surface]);
 
   const BaatlyColors({
     required this.bg,
@@ -217,6 +221,7 @@ class BaatlyColors extends ThemeExtension<BaatlyColors> {
     required this.outBubble,
     required this.onOutBubble,
     required this.inBubble,
+    required this.menu,
     this.accentGradient,
     required this.accent,
     required this.onAccent,
@@ -231,7 +236,8 @@ class BaatlyColors extends ThemeExtension<BaatlyColors> {
         line: sf.line,
         outBubble: p.main(dark),
         onOutBubble: p.onMain(dark),
-        inBubble: sf.raised,
+        inBubble: sf.bubble,
+        menu: sf.menu,
         accentGradient: p.linear,
         accent: dark ? p.dark : p.light,
         onAccent: p.mono && dark ? const Color(0xFF200500) : p.onPrimary,

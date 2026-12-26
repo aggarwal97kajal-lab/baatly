@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../theme/tokens.dart';
 import 'phone_screen.dart';
 
 /// The first screen. Always dark: the artwork is made for black.
@@ -12,11 +13,11 @@ class WelcomeScreen extends StatelessWidget {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: Mitti.night,
         body: Stack(fit: StackFit.expand, children: [
-          Image.asset('assets/brand/silk_cool.webp', fit: BoxFit.cover, alignment: Alignment.topCenter),
+          Image.asset('assets/brand/silk_tall.webp', fit: BoxFit.cover, alignment: Alignment.topCenter),
           const DecoratedBox(
-            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0x00000000), Colors.black], stops: [0, 0.25, 0.72])),
+            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0x00120E0C), Mitti.night], stops: [0, 0.25, 0.72])),
           ),
           SafeArea(
             child: LayoutBuilder(
@@ -33,16 +34,16 @@ class WelcomeScreen extends StatelessWidget {
                           Text('Say it.\nOnly they hear it.',
                               style: TextStyle(fontSize: MediaQuery.of(context).size.width < 360 ? 34 : 42, height: 1.06, fontWeight: FontWeight.w600, letterSpacing: -2, color: Colors.white)),
                           const SizedBox(height: 16),
-                          const Text('Chats and calls that only you and your people can open.', style: TextStyle(fontSize: 17, height: 1.45, color: Color(0xFFB4B4BA))),
+                          const Text('Chats and calls that only you and your people can open.', style: TextStyle(fontSize: 17, height: 1.45, color: Color(0xFFCBBDB0))),
                           const SizedBox(height: 34),
                           FilledButton(
-                            style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
+                            style: FilledButton.styleFrom(backgroundColor: Mitti.terracottaLight, foregroundColor: Colors.white),
                             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PhoneScreen())),
                             child: const Text('Continue with phone number'),
                           ),
                           const SizedBox(height: 16),
                           const Center(
-                            child: Text('By continuing, you agree to our Terms and Privacy Policy', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Color(0xFF98989F))),
+                            child: Text('By continuing, you agree to our Terms and Privacy Policy', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Color(0xFFA39385))),
                           ),
                         ]),
                       ),
