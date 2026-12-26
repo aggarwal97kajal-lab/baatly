@@ -1,0 +1,35 @@
+
+::group::✅ Passing tests
+✅ /home/runner/work/baatly/baatly/test/mention_test.dart: A mention opens the status, with its id or (older versions) by time
+✅ /home/runner/work/baatly/baatly/test/capsule_test.dart: A capsule survives being saved to the phone
+✅ /home/runner/work/baatly/baatly/test/capsule_test.dart: A locked capsule shows its date and does not open
+✅ /home/runner/work/baatly/baatly/test/capsule_test.dart: An opened capsule shows the message inside
+✅ /home/runner/work/baatly/baatly/test/capsule_test.dart: A shared contact that lost its type is shown as a contact again
+✅ /home/runner/work/baatly/baatly/test/memories_test.dart: Reactions from others are saved and counted
+✅ /home/runner/work/baatly/baatly/test/memories_test.dart: Vanish mode messages never show up in memories
+✅ /home/runner/work/baatly/baatly/test/capsule_test.dart: A box locked with a chosen key opens with that key only
+✅ /home/runner/work/baatly/baatly/test/capsule_test.dart: The locking animation plays through and closes itself
+✅ /home/runner/work/baatly/baatly/test/capsule_test.dart: The opening animation plays through and closes itself
+✅ /home/runner/work/baatly/baatly/test/memories_test.dart: Chat Rewind plays the picked day to the end
+✅ /home/runner/work/baatly/baatly/test/memories_test.dart: Memory Lane goes through all its pages
+✅ /home/runner/work/baatly/baatly/test/e2e_test.dart: message encrypted by A opens only for B, from A
+✅ /home/runner/work/baatly/baatly/test/e2e_test.dart: status key sealed per viewer opens the shared box
+✅ /home/runner/work/baatly/baatly/test/states_test.dart: Empty states and skeletons fit every screen
+✅ /home/runner/work/baatly/baatly/test/states_test.dart: Search and Calls fit every screen
+✅ /home/runner/work/baatly/baatly/test/status_editor_test.dart: The photo opens in the editor, and the pencil draws and undoes
+✅ /home/runner/work/baatly/baatly/test/status_editor_test.dart: A label can be grabbed where it is, also when moved
+✅ /home/runner/work/baatly/baatly/test/states_test.dart: Search waits for a pause in typing
+✅ /home/runner/work/baatly/baatly/test/states_test.dart: Chat bubbles stop growing on wide screens
+✅ /home/runner/work/baatly/baatly/test/status_editor_test.dart: A finished screen share shows how long it was, without Watch
+✅ /home/runner/work/baatly/baatly/test/chat_storage_test.dart: A chat keeps its own colour and its own photo after a restart
+✅ /home/runner/work/baatly/baatly/test/chat_storage_test.dart: Chats saved by older versions can still be read
+✅ /home/runner/work/baatly/baatly/test/widget_test.dart: Splash shows brand and moves to Welcome
+✅ /home/runner/work/baatly/baatly/test/widget_test.dart: Sending a message adds it to the chat
+✅ /home/runner/work/baatly/baatly/test/identities_test.dart: The list shows every identity on a small phone
+✅ /home/runner/work/baatly/baatly/test/identities_test.dart: Editing one: its people are ticked, others say where they are
+✅ /home/runner/work/baatly/baatly/test/identities_test.dart: Strangers get only the first letter to start with
+✅ /home/runner/work/baatly/baatly/test/identities_test.dart: The strip says who I am here, and warns in a mixed group
+✅ /home/runner/work/baatly/baatly/test/identities_test.dart: In a group, the name someone chose there is shown
+::endgroup::
+
+🎉 30 tests passed.
