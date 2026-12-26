@@ -1,3 +1,4 @@
+import 'package:baatly/screens/chat/capsule_animation.dart';
 import 'package:baatly/data/e2e.dart';
 import 'package:baatly/data/capsules.dart';
 import 'package:baatly/data/messenger.dart';
@@ -56,4 +57,31 @@ void main() {
     expect(await E2E.unlockInBackground(box, key), [1, 2, 3]);
     await expectLater(E2E.unlockInBackground(box, List<int>.filled(32, 8)), throwsA(anything));
   });
+
+  for (final lock in [true, false]) {
+    testWidgets('The ${lock ? 'locking' : 'opening'} animation plays through and closes itself', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const pieces = [CapsulePiece('image'), CapsulePiece('video'), CapsulePiece('voice'), CapsulePiece('note', text: 'Merry Christmas')];
+      Widget page(BuildContext context) => TextButton(onPressed: () => CapsuleAnimation.play(context, lock: lock, title: 'Xmas', date: '25 Dec', pieces: pieces), child: const Text('go'));
+      await tester.pumpWidget(app(Scaffold(body: Builder(builder: page))));
+      await tester.tap(find.text('go'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(CapsuleAnimation), findsOneWidget);
+      for (var i = 0; i < 120; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byType(CapsuleAnimation), findsNothing);
+
+      // A tap skips it.
+      await tester.tap(find.text('go'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.byType(CapsuleAnimation));
+      await tester.pumpAndSettle();
+      expect(find.byType(CapsuleAnimation), findsNothing);
+    });
+  }
 }

@@ -1,3 +1,4 @@
+import 'capsule_animation.dart';
 import 'capsule_screens.dart';
 import 'rewind_screen.dart';
 import 'memory_lane_screen.dart';
@@ -624,7 +625,13 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _card(Widget screen) async {
     final md = await Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute(builder: (_) => screen));
     if (md == null) return;
+    // Taken now: sending clears these from the card once it is locked.
+    final pieces = md['type'] == 'capsule' ? CapsulePiece.from(md['src'] as List? ?? [], md['note'] as String? ?? '') : null;
+    final (title, at) = ('${md['title'] ?? ''}', md['at']);
     Messenger.instance.sendCard(chat, Messenger.kindOf(md['type'] as String?), md);
+    if (pieces != null && at is int && mounted) {
+      await CapsuleAnimation.play(context, lock: true, title: title, date: capsuleDate(DateTime.fromMillisecondsSinceEpoch(at)), pieces: pieces);
+    }
   }
 
   Future<void> _shareScreen() async {

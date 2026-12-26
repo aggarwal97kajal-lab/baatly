@@ -11,6 +11,7 @@ import '../../data/media.dart';
 import '../../data/models.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/photo_viewer.dart';
+import 'capsule_animation.dart';
 import 'media_widgets.dart';
 import 'rewind_screen.dart' show longDate;
 
@@ -268,6 +269,7 @@ class _CapsuleContentState extends State<CapsuleContent> {
 
   Future<void> _tap() async {
     final m = widget.m;
+    var first = false; // the opening plays only the first time
     final messenger = ScaffoldMessenger.of(context);
     if (!Capsules.isOpen(m)) {
       if (Capsules.needsSealing(m)) {
@@ -288,8 +290,14 @@ class _CapsuleContentState extends State<CapsuleContent> {
         messenger.showSnackBar(SnackBar(content: Text(problem)));
         return;
       }
+      first = true;
     }
-    if (mounted) await Navigator.of(context).push(MaterialPageRoute(builder: (_) => CapsuleViewScreen(m: m)));
+    if (!mounted) return;
+    unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CapsuleViewScreen(m: m))));
+    if (!first) return;
+    // Over the opened page, so photos go on unlocking behind it.
+    final o = (m.media?['open'] as Map?) ?? {};
+    await CapsuleAnimation.play(context, lock: false, title: '${m.media?['title'] ?? ''}', date: longDate(m.time), pieces: CapsulePiece.from(o['items'] as List? ?? [], '${o['note'] ?? ''}'));
   }
 
   @override
