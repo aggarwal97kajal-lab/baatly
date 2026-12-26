@@ -26,6 +26,7 @@ import 'capsules.dart';
 import 'calls.dart';
 import 'group_calls.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'status_service.dart';
 import 'channels.dart';
 
@@ -735,6 +736,7 @@ class Messenger {
         ok = false;
       case 'profile':
         unawaited(_onProfile(ev['user'] as String));
+        ok = false;
       case 'photo':
         unawaited(_onLivePhoto(ev['user'] as String, ev['mini'] as String));
         ok = false;
