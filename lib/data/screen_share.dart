@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'api.dart';
@@ -9,6 +10,7 @@ import 'calls.dart';
 import 'group_calls.dart';
 import 'messenger.dart';
 import 'models.dart';
+import 'screen_service.dart';
 
 /// Shows my screen to the other person in a chat, without a call. A "live" card
 /// goes into the chat; they tap Watch and see the screen (picture only, phone
@@ -49,22 +51,20 @@ class ScreenShare extends ChangeNotifier {
     if (CallService.instance.current != null || GroupCallService.instance.current != null) return 'You are on a call. Use Share screen in the call instead.';
     _starting = true;
     try {
-      if (!await Helper.requestCapturePermission()) return null;
-      await CallService.instance.startShareService();
-      final disp = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
+      final disp = await ScreenService.capture(onStopped: () => unawaited(stop()));
+      if (disp == null) return null;
       _screen = disp;
       _chat = chat;
       watched = false;
-      // Android's own "stop sharing" also ends it.
       disp.getVideoTracks().first.onEnded = () => unawaited(stop());
       Messenger.instance.sendCard(chat, MsgKind.screen, {'type': 'screen'});
       _card = chat.messages.last;
       _waitForViewer();
       notifyListeners();
       return null;
-    } catch (_) {
-      await CallService.instance.endShareService();
-      return "Couldn't start sharing your screen";
+    } catch (e) {
+      await ScreenService.stop();
+      return "Couldn't start sharing your screen (${e is PlatformException ? e.message ?? e.code : e})";
     } finally {
       _starting = false;
     }
@@ -94,7 +94,7 @@ class ScreenShare extends ChangeNotifier {
       }
       await screen.dispose();
     } catch (_) {}
-    await CallService.instance.endShareService();
+    await ScreenService.stop();
   }
 
   Future<void> _offer(String to, String id) async {

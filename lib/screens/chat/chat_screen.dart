@@ -1757,7 +1757,12 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
             onTap: () => openRepliedStatus(context, '${(m.media!['sr'] as Map)['id']}'),
             child: _StatusQuote(sr: (m.media!['sr'] as Map).cast<String, dynamic>(), me: me, fg: fg),
           ),
-        if (m.media?['mention'] is Map) _MentionCard(md: (m.media!['mention'] as Map).cast<String, dynamic>(), fg: fg, me: me),
+        if (m.media?['mention'] is Map)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => openRepliedStatus(context, '${(m.media!['mention'] as Map)['id'] ?? ''}', owner: me ? null : widget.chat.peerId, near: m.time),
+            child: _MentionCard(md: (m.media!['mention'] as Map).cast<String, dynamic>(), fg: fg, me: me),
+          ),
         if (m.media?['lp'] is Map)
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 280, minWidth: 280),
@@ -2695,6 +2700,8 @@ class _MentionCard extends StatelessWidget {
           const SizedBox(width: 4),
           Flexible(child: Text(me ? 'You mentioned them in your status' : 'Mentioned you in their status', style: TextStyle(fontSize: 13, color: fg.withOpacity(0.85), fontStyle: FontStyle.italic))),
         ]),
+        const SizedBox(height: 4),
+        Text('View status', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: fg)),
       ]),
     );
   }

@@ -350,6 +350,8 @@ class StatusSlide {
   /// Song / audio clip on the status: {start, dur (ms), name, id?, k?}.
   Map<String, dynamic>? audio;
   String? audioPath;
+  /// Own updates: people to tell in their chat once it is posted.
+  Set<String> mentions = {};
   bool uploading = false;
   bool failed = false;
   int views = 0;

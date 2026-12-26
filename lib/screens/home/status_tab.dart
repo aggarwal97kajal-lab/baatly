@@ -768,8 +768,8 @@ class _TextStatusScreenState extends State<TextStatusScreen> {
                             st.audioPath = _song!['path'] as String;
                             st.audio = {'start': _song!['start'], 'dur': _song!['dur'], 'name': _song!['name']};
                           }
+                          st.mentions = {..._mentions};
                           AppState.instance.addMyStatus(st);
-                          if (_mentions.isNotEmpty) unawaited(StatusService.instance.mention(st, _mentions));
                           Navigator.pop(context);
                         },
                   child: const Icon(Icons.send_rounded),
@@ -938,7 +938,7 @@ Future<Set<String>?> pickMentions(BuildContext context, Set<String> current) asy
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-              child: Text("They'll be told in their chat with you", style: TextStyle(fontSize: 12.5, color: ctx.bc.muted)),
+              child: Text("They'll be told in their chat with you, and can see this status", style: TextStyle(fontSize: 12.5, color: ctx.bc.muted)),
             ),
             Flexible(
               child: ListView(shrinkWrap: true, children: [
@@ -983,16 +983,19 @@ class MentionChips extends StatelessWidget {
   }
 }
 
-/// Opens the status a chat reply was about.
-Future<void> openRepliedStatus(BuildContext context, String id) async {
+/// Opens the status a chat reply or mention was about. Mentions from older versions
+/// have no id: then it is the one [owner] posted around [near].
+Future<void> openRepliedStatus(BuildContext context, String id, {String? owner, DateTime? near}) async {
+  bool same(StatusSlide x) => x.remoteId == id || (id.isEmpty && near != null && x.at.difference(near).abs() < const Duration(minutes: 5));
   StatusViewer? find() {
     final s = AppState.instance;
     for (final x in s.myStatuses) {
-      if (x.remoteId == id) return StatusViewer(item: StatusItem('My status', 'M', 2, '', [x], seen: true), mine: true);
+      if (owner == null && same(x)) return StatusViewer(item: StatusItem('My status', 'M', 2, '', [x], seen: true), mine: true);
     }
     for (final i in s.statuses) {
+      if (id.isEmpty && i.ownerId != owner) continue;
       for (final x in i.slides) {
-        if (x.remoteId == id) return StatusViewer(item: StatusItem(i.name, i.initials, i.colorIndex, i.when, [x], seen: x.seen, ownerId: i.ownerId));
+        if (same(x)) return StatusViewer(item: StatusItem(i.name, i.initials, i.colorIndex, i.when, [x], seen: x.seen, ownerId: i.ownerId));
       }
     }
     return null;

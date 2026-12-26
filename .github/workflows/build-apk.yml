@@ -49,7 +49,7 @@ jobs:
           sed -i 's|android:name=".MainActivity"|android:name=".MainActivity"\n            android:showWhenLocked="true"\n            android:turnScreenOn="true"|' android/app/src/main/AndroidManifest.xml
           # Screen share in calls: the foreground service must be of type mediaProjection (Android 14+).
           sed -i '0,/<application/s|<application|<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>\n    <application|' android/app/src/main/AndroidManifest.xml
-          sed -i 's|</application>|    <service android:name="de.julianassmann.flutter_background.IsolateHolderService" android:enabled="true" android:exported="false" android:foregroundServiceType="mediaProjection"/>\n    </application>|' android/app/src/main/AndroidManifest.xml
+          sed -i 's|</application>|    <service android:name=".ScreenShareService" android:enabled="true" android:exported="false" android:foregroundServiceType="mediaProjection"/>\n    </application>|' android/app/src/main/AndroidManifest.xml
           grep -n "mediaProjection" android/app/src/main/AndroidManifest.xml
           grep -n "showWhenLocked\|USE_FULL_SCREEN_INTENT" android/app/src/main/AndroidManifest.xml
           sed -i 's|</manifest>|    <queries>\n        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="sms"/></intent>\n        <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="smsto"/></intent>\n    </queries>\n</manifest>|' android/app/src/main/AndroidManifest.xml
@@ -74,11 +74,11 @@ jobs:
           sed -i '0,/compileOptions {/s//compileOptions {\n        isCoreLibraryDesugaringEnabled = true/' $GRADLE
           printf '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> $GRADLE
           grep -n "Desugaring" $GRADLE
-          # Fingerprint prompt (local_auth) needs a FragmentActivity.
+          # Our own MainActivity (fingerprint prompt, screen sharing) and the screen sharing service.
           MA=$(find android/app/src/main -name 'MainActivity.kt' | head -1)
-          sed -i 's/io.flutter.embedding.android.FlutterActivity/io.flutter.embedding.android.FlutterFragmentActivity/; s/: FlutterActivity()/: FlutterFragmentActivity()/' $MA
+          cp android_overrides/kotlin/*.kt $(dirname $MA)/
           cat $MA
-          grep -q "FlutterFragmentActivity()" $MA
+          grep -q "FlutterFragmentActivity()" $MA && grep -q '^package app.baatly.baatly$' $MA
           # Push notifications: only once google-services.json is committed.
           if [ -f android_overrides/google-services.json ]; then
             cp android_overrides/google-services.json android/app/google-services.json

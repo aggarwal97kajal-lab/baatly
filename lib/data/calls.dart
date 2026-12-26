@@ -1,3 +1,4 @@
+import 'screen_service.dart';
 import 'screen_share.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
@@ -8,7 +9,6 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_background/flutter_background.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -492,9 +492,8 @@ class CallService {
     final s = current;
     if (s == null || s.pc == null || s.local == null || s.sharing || ScreenShare.instance.sharing || s.state != CallState.connected) return false;
     try {
-      if (!await Helper.requestCapturePermission()) return false;
-      await startShareService();
-      final disp = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
+      final disp = await ScreenService.capture(onStopped: () => unawaited(stopScreenShare()));
+      if (disp == null) return false;
       final track = disp.getVideoTracks().first;
       s.screen = disp;
       RTCRtpSender? vs;
@@ -515,7 +514,7 @@ class CallService {
       unawaited(_signal(s, 'cam', 'screen'));
       return true;
     } catch (_) {
-      await _endShareService();
+      await ScreenService.stop();
       return false;
     }
   }
@@ -540,30 +539,8 @@ class CallService {
       await s.screen?.dispose();
     } catch (_) {}
     s.screen = null;
-    await _endShareService();
+    await ScreenService.stop();
     s.changed();
-  }
-
-  /// The "You are sharing your screen" notification: Android only allows
-  /// capturing the screen while it is up, and it keeps sharing alive in the background.
-  Future<void> startShareService() async {
-    const cfg = FlutterBackgroundAndroidConfig(
-      notificationTitle: 'BAATLY',
-      notificationText: 'You are sharing your screen',
-      notificationImportance: AndroidNotificationImportance.normal,
-      notificationIcon: AndroidResource(name: 'ic_launcher', defType: 'mipmap'),
-    );
-    if (await FlutterBackground.initialize(androidConfig: cfg) && !FlutterBackground.isBackgroundExecutionEnabled) {
-      await FlutterBackground.enableBackgroundExecution();
-    }
-  }
-
-  Future<void> endShareService() => _endShareService();
-
-  Future<void> _endShareService() async {
-    try {
-      if (FlutterBackground.isBackgroundExecutionEnabled) await FlutterBackground.disableBackgroundExecution();
-    } catch (_) {}
   }
 
   Future<void> _onReoffer(CallSession s, String data) async {
@@ -629,7 +606,7 @@ class CallService {
         await s.screen?.dispose();
       } catch (_) {}
       s.screen = null;
-      await _endShareService();
+      await ScreenService.stop();
     }
     try {
       for (final t in s.local?.getTracks() ?? <MediaStreamTrack>[]) {

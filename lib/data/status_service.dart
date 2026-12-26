@@ -62,6 +62,11 @@ class StatusService {
     try {
       final me = Api.instance.userId!;
       final audience = await _audience();
+      // Someone I mention can always see it, like WhatsApp.
+      for (final u in st.mentions) {
+        final key = Messenger.instance.keyOf(u);
+        if (key != null) audience.putIfAbsent(u, () => key);
+      }
       final payload = await _payload(st);
       if (st.audioPath != null && st.audio != null) {
         // The song goes to media storage (encrypted with its own key); the status carries the key.
@@ -86,6 +91,8 @@ class StatusService {
       st.remoteId = d['id'] as String;
       unawaited(HapticFeedback.vibrate());
       lastError = null;
+      // Only now: the note in their chat needs the status's id to open it.
+      if (st.mentions.isNotEmpty) unawaited(_mention(st, st.mentions).then((_) {}, onError: (_) {}));
     } on ApiException catch (e) {
       st.failed = true;
       lastError = e.message;
@@ -318,7 +325,7 @@ class StatusService {
 
   /// Reply to someone's status = a normal (encrypted) chat message to them.
   /// @mentions in my status: each person gets a note (with a small copy) in their chat with me.
-  Future<void> mention(StatusSlide st, Set<String> people) async {
+  Future<void> _mention(StatusSlide st, Set<String> people) async {
     String? thumb;
     if (st.isPhoto && st.imagePath != null) thumb = (await MediaFiles.thumb(st.imagePath!))?.$1;
     for (final u in people) {
@@ -326,6 +333,7 @@ class StatusService {
       if (chat == null) continue;
       Messenger.instance.send(chat, '', extra: {
         'mention': {
+          'id': st.remoteId,
           't': (st.isPhoto ? (st.caption ?? '') : (st.text ?? '')).split('\n').first,
           if (!st.isPhoto) 'bg': st.bg,
           if (thumb != null) 'th': thumb,
