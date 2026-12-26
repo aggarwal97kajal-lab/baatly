@@ -5,6 +5,7 @@ import '../settings/you_tab.dart';
 import '../../widgets/tour.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../config.dart';
 import '../../data/api.dart';
@@ -278,7 +279,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       child: GestureDetector(
         key: tourNav[i],
         behavior: HitTestBehavior.opaque,
-        onTap: () => _go(i),
+        onTap: () {
+          HapticFeedback.heavyImpact(); // Android's short, crisp click
+          _go(i);
+        },
         child: AnimatedContainer(
           duration: Mitti.medium,
           curve: Curves.easeOutCubic,
