@@ -106,9 +106,7 @@ jobs:
           yes | $SDKM --install "ndk;29.0.13113456" > /dev/null || true
 
       - name: Build release APK
-        env:
-          OLA_KEY: ${{ secrets.OLA_MAPS_API_KEY }}
-        run: flutter build apk --release --split-per-abi --build-number=${{ github.run_number }} --dart-define=OLA_MAPS_API_KEY="$OLA_KEY" $DART_DEFINES
+        run: flutter build apk --release --split-per-abi --build-number=${{ github.run_number }} $DART_DEFINES
 
       - name: Sign with BAATLY release key
         env:

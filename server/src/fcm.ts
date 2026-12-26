@@ -1,4 +1,6 @@
+import { log } from './log';
 import type { Env } from './util';
+import { fetchT } from './util';
 
 /**
  * Firebase Cloud Messaging (HTTP v1). Credentials come from the
@@ -43,11 +45,11 @@ async function accessToken(a: ServiceAccount): Promise<string> {
   const der = Uint8Array.from(atob(pem), (ch) => ch.charCodeAt(0));
   const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(`${header}.${claims}`));
-  const r = await fetch(aud, {
+  const r = await fetchT(aud, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${header}.${claims}.${b64u(sig)}` }),
-  });
+  }, 8000);
   const j = (await r.json()) as { access_token?: string; expires_in?: number; error?: string };
   if (!j.access_token) throw new Error(`FCM auth failed: ${j.error ?? r.status}`);
   cached = { token: j.access_token, exp: t + (j.expires_in ?? 3600), email: a.client_email };
@@ -58,23 +60,26 @@ async function accessToken(a: ServiceAccount): Promise<string> {
  * Wakes every phone of `userId` with a data-only push. The data carries the
  * still-encrypted message, so the phone decrypts it and shows the text itself;
  * Google and the server never see the plain text.
+ * Returns the phones to try again later (Google was busy or didn't answer).
  */
-export async function notify(env: Env, userId: string, title: string, body: string, data: Record<string, string>) {
+export async function notify(env: Env, userId: string, title: string, body: string, data: Record<string, string>, only?: string[]): Promise<string[]> {
   const a = sa(env);
-  if (!a) return;
+  if (!a) return [];
   if (data.chat) {
     const muted = await env.DB.prepare('SELECT 1 FROM mutes WHERE user_id = ? AND peer_id = ? AND until > ?').bind(userId, data.chat, Date.now()).first();
-    if (muted) return;
+    if (muted) return [];
   }
   const rows = await env.DB.prepare('SELECT token FROM push_tokens WHERE user_id = ?').bind(userId).all<{ token: string }>();
-  if (!rows.results.length) return;
+  const phones = rows.results.map((x) => x.token).filter((x) => !only || only.includes(x));
+  if (!phones.length) return [];
   const at = await accessToken(a);
   // "from" is a reserved FCM key (the whole push is rejected), so it travels as "fromId".
   const { from, ...rest } = data;
   const payload: Record<string, string> = { ...rest, acct: userId, title, preview: body };
   if (from !== undefined) payload.fromId = String(from);
-  for (const { token } of rows.results) {
-    const r = await fetch(`https://fcm.googleapis.com/v1/projects/${a.project_id}/messages:send`, {
+  const again: string[] = [];
+  for (const token of phones) {
+    const r = await fetchT(`${env.FCM_BASE ?? 'https://fcm.googleapis.com'}/v1/projects/${a.project_id}/messages:send`, {
       method: 'POST',
       headers: { authorization: `Bearer ${at}`, 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -84,17 +89,23 @@ export async function notify(env: Env, userId: string, title: string, body: stri
           android: { priority: 'HIGH', ttl: '2419200s' },
         },
       }),
-    });
+    }, 8000).catch(() => null);
+    if (!r) {
+      again.push(token); // no answer in time
+      continue;
+    }
     if (r.status === 404 || r.status === 400) {
       const t = await r.text();
       // Only forget the phone when FCM says the token itself is dead, never for a bad payload.
       if (/UNREGISTERED|registration-token-not-registered|not a valid FCM registration token/i.test(t)) {
         await env.DB.prepare('DELETE FROM push_tokens WHERE token = ?').bind(token).run();
       } else {
-        console.error('FCM send failed', r.status, t.slice(0, 300));
+        log.error('FCM send failed', { status: r.status, answer: t.slice(0, 300) });
       }
     } else if (!r.ok) {
-      console.error('FCM send failed', r.status, (await r.text()).slice(0, 300));
+      log.error('FCM send failed', { status: r.status, answer: (await r.text()).slice(0, 300) });
+      if (r.status === 429 || r.status >= 500) again.push(token);
     }
   }
+  return again;
 }

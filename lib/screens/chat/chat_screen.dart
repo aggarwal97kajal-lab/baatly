@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import '../settings/identities_screen.dart';
 import 'screen_share_ui.dart';
 import 'capsule_animation.dart';
@@ -1802,7 +1803,7 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
           if (me && !m.deleted) ...[const SizedBox(width: 4), Ticks(status: m.status, color: bare ? bc.muted : Colors.white, readColor: kReadBlueOnBubble)],
         ]);
     final bubble = Container(
-      constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
+      constraints: BoxConstraints(maxWidth: chatWidth(context, 0.76)),
       margin: EdgeInsets.only(top: 4, bottom: m.reacted ? 14 : 4),
       padding: bare
           ? const EdgeInsets.fromLTRB(4, 2, 4, 2)
@@ -2608,7 +2609,7 @@ class _InfoBubble extends StatelessWidget {
     return Align(
       alignment: Alignment.centerRight,
       child: Container(
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
+        constraints: BoxConstraints(maxWidth: chatWidth(context, 0.78)),
         padding: const EdgeInsets.fromLTRB(14, 10, 12, 8),
         decoration: BoxDecoration(
           color: bc.outBubble,

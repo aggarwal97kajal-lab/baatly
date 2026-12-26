@@ -1,3 +1,4 @@
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -44,6 +45,24 @@ class MediaFiles {
   }
 
   /// Tiny blurred preview (base64 PNG) + original width/height.
+  /// The photo as WebP: about a quarter smaller at the same look, so it sends faster.
+  /// Null when it wouldn't help (animated, already WebP, or a large HD photo that should stay as it is).
+  static Future<Uint8List?> webp(String path, {int quality = 80}) async {
+    try {
+      if (const {'gif', 'webp', 'heic'}.contains(ext(path))) return null;
+      final before = await File(path).length();
+      if (before > 2 * 1024 * 1024) return null;
+      // The size limits only stop it from shrinking the photo.
+      final out = await FlutterImageCompress.compressWithFile(path, format: CompressFormat.webp, quality: quality, minWidth: 4096, minHeight: 4096);
+      return out != null && out.isNotEmpty && out.length < before * 0.95 ? out : null;
+    } catch (_) {
+      return null; // then it goes as it is
+    }
+  }
+
+  /// A photo's bytes for sending, as small as they get.
+  static Future<Uint8List> photoBytes(String path) async => await webp(path) ?? await File(path).readAsBytes();
+
   static Future<(String, int, int)?> thumb(String path) async {
     try {
       final bytes = await File(path).readAsBytes();

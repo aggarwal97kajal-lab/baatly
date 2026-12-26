@@ -49,7 +49,7 @@ class StatusService {
 
   Future<Map<String, dynamic>> _payload(StatusSlide st) async {
     if (st.isPhoto) {
-      final bytes = await File(st.imagePath!).readAsBytes();
+      final bytes = await MediaFiles.photoBytes(st.imagePath!);
       return {'type': 'photo', 'caption': st.caption ?? '', 'img': base64Encode(bytes)};
     }
     return {'type': 'text', 'text': st.text ?? '', 'bg': st.bg};

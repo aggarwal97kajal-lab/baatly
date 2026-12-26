@@ -1,3 +1,9 @@
+import { log, logCtx } from './log';
+import { mapFile, mapPass, mapsConfigured } from './maps';
+import { checkHealth, record, routeOf } from './metrics';
+import { adminRoute, roleOf } from './rbac';
+import { mail } from './support';
+import { limit } from './safety';
 import { identityRoute } from './identities';
 import { capsuleRoute } from './capsules';
 import {
@@ -64,14 +70,19 @@ async function requireUser(c: Ctx): Promise<{ user: User; sessionId: string }> {
   const h = c.req.headers.get('authorization') ?? '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : '';
   if (!token) throw new HttpError(401, 'UNAUTHENTICATED');
+  const hash = await sha256Hex(token);
+  if (c.env.RL_USER && !(await c.env.RL_USER.limit({ key: hash.slice(0, 32) })).success) throw new HttpError(429, 'SLOW_DOWN', 'Too many requests. Please wait a moment.');
   const row = await c.env.DB.prepare(
-    'SELECT s.id AS sid, u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?',
+    'SELECT s.id AS sid, s.last_seen_at AS seen, u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?',
   )
-    .bind(await sha256Hex(token))
-    .first<User & { sid: string }>();
+    .bind(hash)
+    .first<User & { sid: string; seen: number }>();
   if (!row) throw new HttpError(401, 'UNAUTHENTICATED');
-  await c.env.DB.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').bind(now(), row.sid).run();
-  const { sid, ...user } = row;
+  const { sid, seen, ...user } = row;
+  const ctx = logCtx.getStore();
+  if (ctx) ctx.user = user.id;
+  // "Last active" needn't be exact: one write in 5 minutes instead of one per request.
+  if (now() - seen > 300_000) await c.env.DB.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').bind(now(), sid).run();
   return { user, sessionId: sid };
 }
 
@@ -108,8 +119,9 @@ async function otpVerify(c: Ctx) {
     .first<{ id: string; phone: string; provider_ref: string; attempts: number; verified: number; created_at: number }>();
   if (!r || r.verified) throw new HttpError(400, 'INVALID_REQUEST');
   if (now() - r.created_at > OTP_TTL_MS) throw new HttpError(400, 'OTP_EXPIRED', 'Code expired. Request a new one.');
-  if (r.attempts >= OTP_MAX_ATTEMPTS) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many wrong attempts. Request a new code.');
-  await c.env.DB.prepare('UPDATE otp_requests SET attempts = attempts + 1 WHERE id = ?').bind(r.id).run();
+  // Checked and counted in one step, so guesses sent at the same moment can't slip through.
+  const counted = await c.env.DB.prepare('UPDATE otp_requests SET attempts = attempts + 1 WHERE id = ? AND attempts < ? RETURNING attempts').bind(r.id, OTP_MAX_ATTEMPTS).first();
+  if (!counted) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many wrong attempts. Request a new code.');
 
   const result = await checkOtp(c.env, r.provider_ref, code);
   if (result === 'expired') throw new HttpError(400, 'OTP_EXPIRED', 'Code expired. Request a new one.');
@@ -136,7 +148,7 @@ async function otpVerify(c: Ctx) {
 /** Second step after the SMS code: the user's 6-digit PIN. */
 async function pinVerify(c: Ctx) {
   const b = await readJson<{ ticket: string; pin: string }>(c.req);
-  const { userId, device } = await checkPinTicket(c.env, String(b.ticket ?? ''), String(b.pin ?? ''));
+  const { userId, device } = await checkPinTicket(c.env, String(b.ticket ?? ''), String(b.pin ?? ''), c.later);
   const user = (await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<User>())!;
   const token = await createSession(c.env, user.id, 'otp', device);
   const pk = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?').bind(user.id).first<{ n: number }>();
@@ -343,7 +355,7 @@ async function deviceKeyDelete(c: Ctx, id: string) {
 async function me(c: Ctx) {
   const { user } = await requireUser(c);
   const pk = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?').bind(user.id).first<{ n: number }>();
-  return json({ user: publicUser(user), hasPasskey: (pk?.n ?? 0) > 0 });
+  return json({ user: publicUser(user), hasPasskey: (pk?.n ?? 0) > 0, role: await roleOf(c.env, user) });
 }
 
 async function updateMe(c: Ctx) {
@@ -412,6 +424,8 @@ async function deleteAccount(c: Ctx) {
     c.env.DB.prepare('DELETE FROM user_contacts WHERE user_id = ? OR contact_id = ?').bind(user.id, user.id),
     c.env.DB.prepare('DELETE FROM group_members WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM identities WHERE user_id = ?').bind(user.id),
+    c.env.DB.prepare('DELETE FROM user_roles WHERE user_id = ?').bind(user.id),
+    c.env.DB.prepare('DELETE FROM two_step WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM identity_people WHERE user_id = ? OR person_id = ?').bind(user.id, user.id),
     c.env.DB.prepare('DELETE FROM blocks WHERE user_id = ? OR blocked_id = ?').bind(user.id, user.id),
     c.env.DB.prepare('DELETE FROM challenges WHERE user_id = ?').bind(user.id),
@@ -437,7 +451,26 @@ async function route(c: Ctx): Promise<Response> {
   const m = req.method;
   if (m === 'GET' && p === '/.well-known/assetlinks.json') return assetLinks(c.env);
   if (m === 'GET' && p === '/') {
-    return json({ name: 'baatly-api', ok: true, otp: otpConfigured(c.env) ? 'messagecentral' : demoMode(c.env) ? 'demo' : 'not-configured', push: pushConfigured(c.env), media: mediaConfigured(c.env), rpId: url.hostname });
+    // Asks the database too: "running" is no use if nothing can be read.
+    await c.env.DB.prepare('SELECT COUNT(*) FROM (SELECT 1 FROM users LIMIT 1)').first();
+    return json({ name: 'baatly-api', ok: true, version: c.env.VERSION?.id ?? '', maps: mapsConfigured(c.env), otp: otpConfigured(c.env) ? 'messagecentral' : demoMode(c.env) ? 'demo' : 'not-configured', push: pushConfigured(c.env), media: mediaConfigured(c.env), rpId: url.hostname });
+  }
+  if (p.startsWith('/v1/auth/') || p === '/v1/username/available') {
+    const ip = clientIp(c.req);
+    if (ip && c.env.RL_AUTH && !(await c.env.RL_AUTH.limit({ key: ip })).success) throw new HttpError(429, 'SLOW_DOWN', 'Too many requests. Please wait a moment.');
+  }
+  if (m === 'GET' && p === '/v1/maps') {
+    const { user } = await requireUser(c);
+    return mapPass(c.env, c.url.origin, user.id);
+  }
+  if (m === 'GET' && p.startsWith('/v1/maps/')) {
+    if (c.env.RL_MAPS && !(await c.env.RL_MAPS.limit({ key: p.split('/')[3].split('.')[0] })).success) throw new HttpError(429, 'SLOW_DOWN');
+    return mapFile(c.env, c.url);
+  }
+  if (p.startsWith('/v1/admin/')) {
+    const { user } = await requireUser(c);
+    const r = await adminRoute(c, user, m, p);
+    if (r) return r;
   }
   if (m === 'POST' && p === '/v1/auth/otp/send') return otpSend(c);
   if (m === 'POST' && p === '/v1/auth/otp/verify') return otpVerify(c);
@@ -570,20 +603,73 @@ async function route(c: Ctx): Promise<Response> {
 
 export { UserHub } from './hub';
 
+/** Call and profile links are web pages: only our own script may run, and nobody can frame them. */
+async function secureHtml(r: Response): Promise<Response> {
+  const nonce = randomId();
+  const html = (await r.text()).replaceAll('<script>', `<script nonce="${nonce}">`);
+  const h = new Headers(r.headers);
+  h.set('content-security-policy', `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`);
+  h.set('referrer-policy', 'no-referrer');
+  return new Response(html, { status: r.status, headers: h });
+}
+
 export default {
   async scheduled(_ev: ScheduledController, env: Env): Promise<void> {
-    await expireStatuses(env);
-    await expireMedia(env);
-    await cleanupRateLimits(env);
+    await logCtx.run({ rid: `cron-${randomId(6)}`, route: 'cron' }, async () => {
+      const jobs: [string, () => Promise<unknown>][] = [
+        ['statuses', () => expireStatuses(env)],
+        ['media', () => expireMedia(env)],
+        ['rate limits', () => cleanupRateLimits(env)],
+        [
+          'health',
+          async () => {
+            const bad = await checkHealth(env);
+            if (!bad) return;
+            log.error('health alert', { alert: bad });
+            // One e-mail in 6 hours is enough.
+            const quiet = await limit(env, 'alert', 'health', 1, 6 * 3600).then(() => false, () => true);
+            if (!quiet) await mail(env, `[BAATLY alert] ${bad}`, `<p>${bad}</p><p>Open BAATLY › Settings › Admin to see which requests.</p>`);
+          },
+        ],
+      ];
+      // One failing job must not stop the others.
+      for (const [job, run] of jobs) await run().catch((err) => log.error('cron job failed', { job, err }));
+    });
   },
 
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    try {
-      return await route({ req, env, url: new URL(req.url), later: (p) => ctx.waitUntil(p.catch((e) => console.error('later', e))) });
-    } catch (e) {
-      if (e instanceof HttpError) return json({ error: e.code, message: e.message }, e.status);
-      console.error(e);
-      return json({ error: 'SERVER_ERROR', message: 'Something went wrong. Please try again.' }, 500);
-    }
+    const url = new URL(req.url);
+    const start = Date.now();
+    const rid = (req.headers.get('cf-ray') ?? randomId(8)).slice(0, 40);
+    let name = routeOf(req.method, url.pathname);
+    return logCtx.run({ rid, route: name }, async () => {
+      const later = (p: Promise<unknown>) => ctx.waitUntil(p.catch((err) => log.error('background work failed', { err })));
+      let r: Response;
+      let code: string | undefined;
+      try {
+        r = await route({ req, env, url, later });
+      } catch (e) {
+        if (e instanceof HttpError) {
+          code = e.code;
+          r = json({ error: e.code, message: e.message }, e.status);
+        } else {
+          code = 'SERVER_ERROR';
+          log.error('request crashed', { err: e });
+          r = json({ error: 'SERVER_ERROR', message: 'Something went wrong. Please try again.', rid }, 500);
+        }
+      }
+      const status = r.status;
+      if (status === 101) return r; // a WebSocket: open for hours, not a request to time
+      const ms = Date.now() - start;
+      if (code === 'NOT_FOUND') name = 'unknown'; // made-up addresses must not fill the numbers
+      log[status >= 500 ? 'error' : status === 429 || ms > 2000 ? 'warn' : 'info']('request', { method: req.method, route: name, status, ms, ...(code ? { code } : {}) });
+      record(env, later, name, ms, status);
+      if ((r.headers.get('content-type') ?? '').startsWith('text/html')) r = await secureHtml(r);
+      const h = new Headers(r.headers);
+      h.set('x-request-id', rid);
+      h.set('x-content-type-options', 'nosniff');
+      h.set('strict-transport-security', 'max-age=31536000');
+      return new Response(r.body, { status, headers: h });
+    });
   },
 };

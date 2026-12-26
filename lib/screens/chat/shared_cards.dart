@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/app_state.dart';
@@ -130,7 +131,7 @@ class ChecklistContent extends StatelessWidget {
     final items = [for (final x in (md['items'] as List? ?? [])) (x as Map).cast<String, dynamic>()];
     final done = items.where((x) => x['done'] != null).length;
     return SizedBox(
-      width: MediaQuery.of(context).size.width * 0.68,
+      width: chatWidth(context, 0.68),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         Row(children: [
           Icon(Icons.checklist_rounded, size: 19, color: accent),
@@ -294,7 +295,7 @@ class LedgerContent extends StatelessWidget {
     return InkWell(
       onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => LedgerScreen(chat: chat, msgId: m.id))),
       child: SizedBox(
-        width: MediaQuery.of(context).size.width * 0.62,
+        width: chatWidth(context, 0.62),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Row(children: [
             Icon(Icons.currency_rupee_rounded, size: 18, color: accent),

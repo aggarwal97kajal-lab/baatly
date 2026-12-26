@@ -1,6 +1,8 @@
+import { log } from './log';
 import { deleteOwnMedia } from './media';
 import { notify, pushConfigured } from './fcm';
-import { cleanPrivacy, faceFor, haveFaces, presenceFor, publicView, shownName } from './privacy';
+import { enqueue } from './jobs';
+import { cleanPrivacy, faceFor, presenceFor, publicView, publicViews, shownName } from './privacy';
 import { blocked, limit } from './safety';
 import { Env, HttpError, fromB64url, json, now, randomId, readJson } from './util';
 
@@ -21,7 +23,7 @@ export async function push(env: Env, to: string, event: unknown): Promise<number
     const r = await hub(env, to).fetch('https://hub/push', { method: 'POST', body: JSON.stringify(event) });
     return ((await r.json()) as { live: number }).live ?? 0;
   } catch (e) {
-    console.error('push failed', e);
+    log.error('push failed', { err: e });
     return 0;
   }
 }
@@ -30,9 +32,7 @@ export async function push(env: Env, to: string, event: unknown): Promise<number
 export async function profileChanged(env: Env, userId: string, also: string[] = []) {
   const r = await env.DB.prepare('SELECT user_id FROM user_contacts WHERE contact_id = ?1 UNION SELECT person_id FROM identity_people WHERE user_id = ?1 LIMIT 1000').bind(userId).all<{ user_id: string }>();
   const ids = [...new Set([...r.results.map((x) => x.user_id), ...also])];
-  for (let i = 0; i < ids.length; i += 20) {
-    await Promise.all(ids.slice(i, i + 20).map((id) => push(env, id, { type: 'profile', user: userId })));
-  }
+  await enqueue(env, [{ t: 'live', users: ids, event: { type: 'profile', user: userId } }]);
 }
 
 /** Store an event for `to` and push it live if they are connected. */
@@ -42,10 +42,20 @@ export async function deliver(env: Env, to: string, event: Record<string, unknow
   // Store (for offline phones) and push live at the same time. The phone
   // de-duplicates if it gets the same event both ways.
   const [, live] = await Promise.all([
-    env.DB.prepare('INSERT INTO inbox (id, to_user, event, created_at) VALUES (?,?,?,?)').bind(id, to, JSON.stringify(ev), now()).run(),
+    env.DB.prepare('INSERT INTO inbox (id, to_user, event, created_at) VALUES (?,?,?,?)').bind(id, to, JSON.stringify(ev), ev.at).run(),
     push(env, to, ev),
   ]);
   return { ...ev, live };
+}
+
+/** The same for many people: stored together in one go, then pushed live. */
+export async function deliverMany(env: Env, items: { to: string; event: Record<string, unknown> }[]) {
+  const at = now();
+  const evs = items.map((x) => ({ to: x.to, ev: { ...x.event, id: randomId(), at } }));
+  for (let i = 0; i < evs.length; i += 50) {
+    await env.DB.batch(evs.slice(i, i + 50).map((x) => env.DB.prepare('INSERT INTO inbox (id, to_user, event, created_at) VALUES (?,?,?,?)').bind(x.ev.id, x.to, JSON.stringify(x.ev), at)));
+  }
+  return Promise.all(evs.map(async (x) => ({ to: x.to, id: x.ev.id, at, live: await push(env, x.to, x.ev) })));
 }
 
 export async function userExists(env: Env, id: string) {
@@ -53,19 +63,10 @@ export async function userExists(env: Env, id: string) {
 }
 
 /**
- * A socket can look alive while the phone is gone. If the message went out live,
- * give the phone 3 s to ack it; true = still in the inbox, so send a push.
- * Only call this from background work: it waits.
+ * A socket can look alive while the phone is gone. If the message went out live, the
+ * notification waits 3 s and is skipped when the phone has confirmed it by then.
  */
-export async function needsPush(env: Env, ev: { id: string; live: number }): Promise<boolean> {
-  if (ev.live === 0) return true;
-  await new Promise((r) => setTimeout(r, 3000));
-  try {
-    return !!(await env.DB.prepare('SELECT 1 FROM inbox WHERE id = ?').bind(ev.id).first());
-  } catch {
-    return true;
-  }
-}
+export const ACK_MS = 3000;
 
 /** Accepts numbers as saved in a phone book and returns E.164, or null. */
 function e164(raw: string): string | null {
@@ -107,6 +108,8 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
   }
 
   if (m === 'POST' && p === '/v1/contacts/match') {
+    // Stops someone from trying out the whole country's numbers.
+    await limit(env, 'contacts', me.id, 120, 3600);
     const b = await readJson<{ numbers: string[] }>(c.req);
     const list = Array.isArray(b.numbers) ? b.numbers.slice(0, 5000) : [];
     const want = new Map<string, string>(); // e164 -> as sent
@@ -120,8 +123,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
       const chunk = phones.slice(i, i + 90);
       const q = `SELECT u.id, u.phone, u.name, u.username, u.about, u.photo_ver, k.x25519 FROM users u LEFT JOIN user_keys k ON k.user_id = u.id WHERE u.phone IN (${chunk.map(() => '?').join(',')})`;
       const r = await env.DB.prepare(q).bind(...chunk).all<{ id: string; about: string; photo_ver: number }>();
-      const split = await haveFaces(env, r.results.map((x) => x.id));
-      for (const row of r.results) out.push(await publicView(env, row, me.id, split.has(row.id)));
+      out.push(...(await publicViews(env, r.results, me.id)));
     }
     // The uploaded phone book is not stored. We only remember which BAATLY
     // users are in it, so "My contacts" privacy options can be enforced.
@@ -130,6 +132,19 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     for (const id of ids) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO user_contacts (user_id, contact_id) VALUES (?,?)').bind(me.id, id));
     for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
     return json({ users: out });
+  }
+
+  // Everyone in the chat list at once, instead of one request per chat.
+  if (m === 'POST' && p === '/v1/users/batch') {
+    const b = await readJson<{ ids: string[] }>(c.req);
+    const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(String))].slice(0, 90);
+    if (!ids.length) return json({ users: [] });
+    const r = await env.DB.prepare(
+      `SELECT u.id, u.phone, u.name, u.username, u.about, u.photo_ver, k.x25519 FROM users u LEFT JOIN user_keys k ON k.user_id = u.id WHERE u.id IN (${ids.map(() => '?').join(',')})`,
+    )
+      .bind(...ids)
+      .all<{ id: string; about: string; photo_ver: number }>();
+    return json({ users: await publicViews(env, r.results, me.id) });
   }
 
   const um = p.match(/^\/v1\/users\/([\w-]+)$/);
@@ -160,6 +175,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
   }
 
   if (m === 'PUT' && p === '/v1/me/photo') {
+    await limit(env, 'photo', me.id, 30, 3600);
     const b = await readJson<{ photo: string }>(c.req);
     const photo = String(b.photo ?? '');
     if (photo.length < 100 || photo.length > 1_200_000) throw new HttpError(413, 'PHOTO_TOO_LARGE', 'This photo is too large.');
@@ -250,17 +266,20 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     const ev = await deliver(env, to, { type: 'msg', from: me.id, msgId, body, ...(b.silent ? { silent: true } : {}) });
     if (!b.silent && pushConfigured(env)) {
       const job = (async () => {
-        if (!(await needsPush(env, ev))) return;
-        await notify(env, to, await shownName(env, me, to), 'New message', {
-          type: 'msg',
-          chat: me.id,
-          from: me.id,
-          msgId,
-          phone: me.phone,
-          // FCM data is limited to 4 KB; big ones (photos with previews) just say "New message".
-          body: body.length < 3000 ? body : '',
-        });
-      })().catch((e) => console.error('notify failed', e));
+        await enqueue(
+          env,
+          [
+            {
+              t: 'notify',
+              body: 'New message',
+              // FCM data is limited to 4 KB; big ones (photos with previews) just say "New message".
+              data: { type: 'msg', chat: me.id, from: me.id, msgId, phone: me.phone, body: body.length < 3000 ? body : '' },
+              to: [{ user: to, title: await shownName(env, me, to), ev: ev.id }],
+            },
+          ],
+          ev.live ? ACK_MS : 0,
+        );
+      })().catch((e) => log.error('notify failed', { err: e }));
       // Reply first; the push notification goes out right after.
       if (c.later) c.later(job);
       else await job;
@@ -328,8 +347,15 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
   }
 
   if (m === 'GET' && p === '/v1/inbox') {
-    const r = await env.DB.prepare('SELECT event FROM inbox WHERE to_user = ? ORDER BY created_at LIMIT 500').bind(me.id).all<{ event: string }>();
-    return json({ events: r.results.map((x) => JSON.parse(x.event)) });
+    // Page by page: `next` is where the following page starts, missing on the last one.
+    const size = Math.min(500, Math.max(1, Number(c.url.searchParams.get('limit')) || 500));
+    const [at, id] = (c.url.searchParams.get('after') ?? '').split('~');
+    const r = await env.DB.prepare('SELECT id, event, created_at FROM inbox WHERE to_user = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT ?')
+      .bind(me.id, Number(at) || 0, id ?? '', size + 1)
+      .all<{ id: string; event: string; created_at: number }>();
+    const page = r.results.slice(0, size);
+    const last = page[page.length - 1];
+    return json({ events: page.map((x) => JSON.parse(x.event)), ...(r.results.length > size ? { next: `${last.created_at}~${last.id}` } : {}) });
   }
 
   if (m === 'POST' && p === '/v1/inbox/ack') {

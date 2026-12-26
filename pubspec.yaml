@@ -22,6 +22,7 @@ dependencies:
   google_mlkit_language_id: any
   whisper_ggml: any
   connectivity_plus: ^6.1.0
+  flutter_image_compress: ^2.4.0
   gal: ^2.3.0
   google_sign_in: ^7.0.0
   camera: ^0.12.0

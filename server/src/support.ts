@@ -1,5 +1,6 @@
+import { log } from './log';
 import { limit } from './safety';
-import { Env, HttpError, json, now, randomId, readJson } from './util';
+import { Env, HttpError, json, now, randomId, readJson, fetchT } from './util';
 
 type Me = { id: string; name: string; phone: string };
 type Ctx = { req: Request; env: Env; later?: (p: Promise<unknown>) => void };
@@ -8,6 +9,22 @@ type Ctx = { req: Request; env: Env; later?: (p: Promise<unknown>) => void };
 const SUPPORT_TO = 'aggarwal97kajal@gmail.com';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** E-mail to the team. False when e-mail isn't set up or failed. */
+export async function mail(env: Env, subject: string, html: string, attachments: { filename: string; content: string }[] = []): Promise<boolean> {
+  if (!env.RESEND_KEY) return false;
+  const r = await fetchT(
+    'https://api.resend.com/emails',
+    {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.RESEND_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: env.RESEND_FROM || 'BAATLY Support <onboarding@resend.dev>', to: [SUPPORT_TO], subject, html, attachments }),
+    },
+    10_000,
+  );
+  if (!r.ok) log.error('e-mail failed', { status: r.status });
+  return r.ok;
+}
 
 export async function supportRoute(c: Ctx, me: Me, m: string, p: string): Promise<Response | null> {
   if (m !== 'POST' || p !== '/v1/support') return null;
@@ -30,18 +47,13 @@ export async function supportRoute(c: Ctx, me: Me, m: string, p: string): Promis
         `<p><b>${kind === 'problem' ? 'Problem report' : 'Help request'}</b> · ticket ${id}</p>` +
         `<p>From: ${esc(me.name || '—')} (${esc(me.phone)}) · user ${me.id}<br>Device: ${esc(device)}</p>` +
         `<pre style="white-space:pre-wrap;font:14px sans-serif">${esc(text)}</pre>`;
-      const r = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { authorization: `Bearer ${env.RESEND_KEY}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          from: env.RESEND_FROM || 'BAATLY Support <onboarding@resend.dev>',
-          to: [SUPPORT_TO],
-          subject: `[BAATLY ${kind}] ${text.slice(0, 60).replace(/\s+/g, ' ')}`,
-          html,
-          attachments: shots.map((s, i) => ({ filename: `screenshot-${i + 1}.jpg`, content: s })),
-        }),
-      });
-      if (r.ok) await env.DB.prepare('UPDATE support_tickets SET emailed = 1 WHERE id = ?').bind(id).run();
+      const ok = await mail(
+        env,
+        `[BAATLY ${kind}] ${text.slice(0, 60).replace(/\s+/g, ' ')}`,
+        html,
+        shots.map((x, i) => ({ filename: `screenshot-${i + 1}.jpg`, content: x })),
+      );
+      if (ok) await env.DB.prepare('UPDATE support_tickets SET emailed = 1 WHERE id = ?').bind(id).run();
     };
     c.later ? c.later(send().catch(() => {})) : await send().catch(() => {});
   }

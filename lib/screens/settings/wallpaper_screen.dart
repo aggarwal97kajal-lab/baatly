@@ -80,7 +80,7 @@ class WallpaperScreen extends StatelessWidget {
                           borderRadius: BorderRadius.circular(12),
                           child: Stack(fit: StackFit.expand, children: [
                             if (w == Wallpaper.custom && s.customWallpaper != null)
-                              Image.file(File(s.customWallpaper!), fit: BoxFit.cover)
+                              Image.file(File(s.customWallpaper!), cacheWidth: 400, fit: BoxFit.cover)
                             else if (w == Wallpaper.custom)
                               Container(color: bc.raised, child: Icon(Icons.add_photo_alternate_outlined, color: brandColor, size: 34))
                             else if (w.asset != null)

@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -23,6 +24,7 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   final _ctrl = TextEditingController();
   String _q = '';
+  final _wait = Debouncer();
   String? _chip;
   List<String> _recent = [];
 
@@ -45,6 +47,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   void dispose() {
+    _wait.cancel();
     _ctrl.dispose();
     super.dispose();
   }
@@ -87,7 +90,9 @@ class _SearchScreenState extends State<SearchScreen> {
                   child: TextField(
                     controller: _ctrl,
                     autofocus: true,
-                    onChanged: (v) => setState(() => _q = v.trim()),
+                    onChanged: (v) => _wait(() {
+                      if (mounted) setState(() => _q = v.trim());
+                    }),
                     style: TextStyle(color: bc.text, fontSize: 16),
                     decoration: InputDecoration(
                       hintText: _chip == null ? 'Search' : 'Search ${_chip!.toLowerCase()}',
@@ -100,6 +105,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   IconButton(
                     icon: Icon(Icons.close_rounded, color: bc.muted),
                     onPressed: () => setState(() {
+                      _wait.cancel();
                       _ctrl.clear();
                       _q = '';
                       _chip = null;
@@ -151,14 +157,19 @@ class _SearchScreenState extends State<SearchScreen> {
           if (!m.deleted && m.kind != MsgKind.system && m.kind != MsgKind.call && m.text.toLowerCase().contains(q)) (c, m),
     ]..sort((a, b) => b.$2.time.compareTo(a.$2.time));
     if (chats.isEmpty && msgs.isEmpty) {
-      return Center(child: Text('No results for "$_q"', style: TextStyle(color: bc.muted)));
+      return EmptyState(icon: Icons.search_off_rounded, title: 'No results for "$_q"', hint: 'Check the spelling, or try fewer letters.');
     }
-    return ListView(children: [
-      if (chats.isNotEmpty) _section('Chats', bc),
-      for (final c in chats) _chatTile(c, bc),
-      if (msgs.isNotEmpty) _section('Messages', bc),
-      for (final (c, m) in msgs.take(200))
-        InkWell(
+    // Built as they scroll into view.
+    final rows = <Widget Function()>[
+      if (chats.isNotEmpty) () => _section('Chats', bc),
+      for (final c in chats) () => _chatTile(c, bc),
+      if (msgs.isNotEmpty) () => _section('Messages', bc),
+      for (final (c, m) in msgs.take(200)) () => _messageTile(c, m, q, bc),
+    ];
+    return ListView.builder(itemCount: rows.length, itemBuilder: (_, i) => rows[i]());
+  }
+
+  Widget _messageTile(Chat c, Message m, String q, BaatlyColors bc) => InkWell(
           onTap: () => _open(c),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
@@ -178,9 +189,7 @@ class _SearchScreenState extends State<SearchScreen> {
               _highlight(m.text.replaceAll('\n', ' '), q, TextStyle(fontSize: 15, color: bc.text), maxLines: 2),
             ]),
           ),
-        ),
-    ]);
-  }
+        );
 
   Widget _section(String t, BaatlyColors bc) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
@@ -239,7 +248,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final byId = {for (final c in _chats) c.id: c};
     final recent = [for (final id in _recent) if (byId[id] != null) byId[id]!];
     if (recent.isEmpty) {
-      return Center(child: Text('Search chats, people and messages', style: TextStyle(color: bc.muted)));
+      return const EmptyState(icon: Icons.search_rounded, title: 'Search everything', hint: 'Chats, people, messages, photos, links and documents.');
     }
     return ListView(children: [
       Padding(
@@ -283,7 +292,7 @@ class _SearchScreenState extends State<SearchScreen> {
     switch (_chip) {
       case 'Unread':
         final list = _chats.where((c) => c.unread > 0 && nameOk(c)).toList();
-        if (list.isEmpty) return Center(child: Text('No unread chats', style: TextStyle(color: bc.muted)));
+        if (list.isEmpty) return const EmptyState(icon: Icons.mark_chat_read_outlined, title: 'All caught up', hint: 'You have no unread chats.');
         return ListView(children: [for (final c in list) _chatTile(c, bc)]);
       case 'Photos':
       case 'Videos':
@@ -294,22 +303,21 @@ class _SearchScreenState extends State<SearchScreen> {
               if (!m.deleted && m.kind == kind && m.media?['once'] != true && m.media?['stk'] != true && (q.isEmpty || m.text.toLowerCase().contains(q) || c.name.toLowerCase().contains(q)))
                 (c, m),
         ]..sort((a, b) => b.$2.time.compareTo(a.$2.time));
-        if (items.isEmpty) return Center(child: Text('No ${_chip!.toLowerCase()}', style: TextStyle(color: bc.muted)));
-        return GridView.count(
-          crossAxisCount: 3,
+        if (items.isEmpty) return EmptyState(icon: _chip == 'Photos' ? Icons.photo_outlined : Icons.videocam_outlined, title: 'No ${_chip!.toLowerCase()} found');
+        return GridView.builder(
+          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 160, mainAxisSpacing: 2, crossAxisSpacing: 2),
           padding: const EdgeInsets.all(2),
-          mainAxisSpacing: 2,
-          crossAxisSpacing: 2,
-          children: [
-            for (final (c, m) in items)
-              GestureDetector(
+          itemCount: items.length,
+          itemBuilder: (_, i) {
+            final (c, m) = items[i];
+            return GestureDetector(
                 onTap: () => _open(c, remember: false),
                 child: Stack(fit: StackFit.expand, children: [
                   _thumb(m, bc),
                   if (kind == MsgKind.video) const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 34)),
                 ]),
-              ),
-          ],
+              );
+          },
         );
       case 'Links':
         final items = <(Chat, Message, String)>[
@@ -319,7 +327,7 @@ class _SearchScreenState extends State<SearchScreen> {
                 for (final u in _url.allMatches(m.text))
                   if (q.isEmpty || u.group(0)!.toLowerCase().contains(q) || m.text.toLowerCase().contains(q)) (c, m, u.group(0)!),
         ]..sort((a, b) => b.$2.time.compareTo(a.$2.time));
-        if (items.isEmpty) return Center(child: Text('No links', style: TextStyle(color: bc.muted)));
+        if (items.isEmpty) return const EmptyState(icon: Icons.link_off_rounded, title: 'No links found');
         return ListView(children: [
           for (final (c, m, u) in items)
             ListTile(
@@ -336,7 +344,7 @@ class _SearchScreenState extends State<SearchScreen> {
             for (final m in c.messages)
               if (!m.deleted && m.kind == MsgKind.doc && (q.isEmpty || ((m.media?['name'] as String?) ?? '').toLowerCase().contains(q))) (c, m),
         ]..sort((a, b) => b.$2.time.compareTo(a.$2.time));
-        if (items.isEmpty) return Center(child: Text('No documents', style: TextStyle(color: bc.muted)));
+        if (items.isEmpty) return const EmptyState(icon: Icons.description_outlined, title: 'No documents found');
         return ListView(children: [
           for (final (c, m) in items)
             ListTile(

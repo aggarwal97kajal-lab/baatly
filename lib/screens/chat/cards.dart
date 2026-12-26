@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import '../../data/secure_screen.dart';
 import 'dart:io';
 
@@ -46,7 +47,7 @@ class PollContent extends StatelessWidget {
     final voters = votes.values.where((v) => (v as List).isNotEmpty).length;
     final maxC = counts.fold<int>(0, (a, b) => b > a ? b : a);
     return SizedBox(
-      width: MediaQuery.of(context).size.width * 0.66,
+      width: chatWidth(context, 0.66),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(md['q'] as String? ?? '', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: fg)),
         const SizedBox(height: 2),
@@ -147,7 +148,7 @@ class ContactContent extends StatelessWidget {
         );
 
     return SizedBox(
-      width: MediaQuery.of(context).size.width * 0.66,
+      width: chatWidth(context, 0.66),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         InkWell(
           onTap: () => Navigator.of(context).push(MaterialPageRoute(
@@ -158,7 +159,7 @@ class ContactContent extends StatelessWidget {
               CircleAvatar(
                 radius: 24,
                 backgroundColor: fg.withOpacity(0.18),
-                backgroundImage: photo != null ? FileImage(File(photo)) : null,
+                backgroundImage: photo != null ? ResizeImage(FileImage(File(photo)), width: 150) : null,
                 child: photo != null ? null : Icon(Icons.person_rounded, color: fg, size: 28),
               ),
               const SizedBox(width: 12),
@@ -207,7 +208,7 @@ class ViewContactScreen extends StatelessWidget {
           leading: CircleAvatar(
             radius: 26,
             backgroundColor: cs.primary.withOpacity(0.2),
-            backgroundImage: photo != null ? FileImage(File(photo)) : null,
+            backgroundImage: photo != null ? ResizeImage(FileImage(File(photo)), width: 150) : null,
             child: photo != null ? null : Icon(Icons.person_rounded, color: cs.primary, size: 30),
           ),
           title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
@@ -273,7 +274,7 @@ class EventContent extends StatelessWidget {
     final at = DateTime.fromMillisecondsSinceEpoch((md['at'] as int?) ?? 0);
     final place = md['place'] as String? ?? '';
     return Container(
-      width: MediaQuery.of(context).size.width * 0.64,
+      width: chatWidth(context, 0.64),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: fg.withOpacity(0.08), borderRadius: BorderRadius.circular(12)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -517,8 +518,10 @@ class _ShareContactScreenState extends State<ShareContactScreen> {
       body: _err != null
           ? Center(child: Text(_err!))
           : _all == null
-              ? const Center(child: CircularProgressIndicator())
-              : ListView.builder(
+              ? const SkeletonList()
+              : list.isEmpty
+                  ? EmptyState(icon: Icons.person_search_rounded, title: _q.isEmpty ? 'No contacts' : 'Nobody called "$_q"')
+                  : ListView.builder(
                   itemCount: list.length,
                   itemBuilder: (_, i) {
                     final c = list[i];

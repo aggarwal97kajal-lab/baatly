@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -51,7 +52,7 @@ class ImageContent extends StatelessWidget {
     var w = (md['w'] as int?) ?? 4, h = (md['h'] as int?) ?? 3;
     if (rot.isOdd) (w, h) = (h, w);
     // WhatsApp-like size: wide, and portrait photos stand tall.
-    final maxW = MediaQuery.of(context).size.width * 0.72;
+    final maxW = chatWidth(context, 0.72);
     final ratio = (w / h).clamp(0.8, 1.9); // tall photos are cropped in the chat; tap for the full one
     final path = m.mediaPath;
     final has = path != null && File(path).existsSync();
@@ -148,7 +149,7 @@ class DocContent extends StatelessWidget {
         }
       },
       child: Container(
-        width: MediaQuery.of(context).size.width * 0.62,
+        width: chatWidth(context, 0.62),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(color: fg.withOpacity(0.08), borderRadius: BorderRadius.circular(10)),
         child: Row(children: [
@@ -435,7 +436,7 @@ class VideoContent extends StatelessWidget {
     final size = (md['size'] as int?) ?? (m.mediaPath != null && File(m.mediaPath!).existsSync() ? File(m.mediaPath!).lengthSync() : 0);
     final dur = (md['dur'] as int?) ?? 0;
     final has = m.mediaPath != null && File(m.mediaPath!).existsSync();
-    final w = MediaQuery.of(context).size.width * 0.64;
+    final w = chatWidth(context, 0.64);
     return GestureDetector(
       onTap: () async {
         final p = has ? m.mediaPath : await Messenger.instance.downloadMedia(m);

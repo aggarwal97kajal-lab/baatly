@@ -2,6 +2,9 @@ import { DurableObject } from 'cloudflare:workers';
 import { chatRoute, userExists } from './chat';
 import { notify, pushConfigured } from './fcm';
 import { groupRoute } from './groups';
+import { JobQueue, type Job } from './jobs';
+import { log, logCtx } from './log';
+import { record, routeOf } from './metrics';
 import { presenceFor } from './privacy';
 import { blocked } from './safety';
 import { HttpError } from './util';
@@ -16,8 +19,11 @@ const GATE_MS = 10 * 60_000;
  * online/offline (instantly, respecting privacy). Uses hibernation.
  */
 export class UserHub extends DurableObject<Env> {
+  private jobs: JobQueue;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.jobs = new JobQueue(ctx.storage, env);
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
 
@@ -77,6 +83,11 @@ export class UserHub extends DurableObject<Env> {
         } catch {}
       }
       return Response.json({ live: n });
+    }
+    if (url.pathname === '/jobs') {
+      const b = (await req.json()) as { jobs: Job[]; delayMs: number };
+      await this.jobs.add(b.jobs, b.delayMs);
+      return Response.json({ ok: true });
     }
     if (url.pathname === '/gate-reset') {
       const { other } = (await req.json()) as { other: string };
@@ -264,12 +275,21 @@ export class UserHub extends DurableObject<Env> {
       later: (p: Promise<unknown>) => this.ctx.waitUntil(p.catch(() => {})),
       gate: (to: string) => this.gate(me.id, to),
     };
+    // Messages come in over the open connection, not as requests: time them here.
+    const route = routeOf('LIVE', item.path);
+    const start = Date.now();
+    const done = (status: number) => record(this.env, (p) => this.ctx.waitUntil(p), route, Date.now() - start, status);
     try {
-      if (item.path === '/v1/messages') await chatRoute(c, me, 'POST', item.path, '');
-      else await groupRoute(c, me, 'POST', item.path);
+      await logCtx.run({ rid: item.rid, route, user: me.id }, async () => {
+        if (item.path === '/v1/messages') await chatRoute(c, me, 'POST', item.path, '');
+        else await groupRoute(c, me, 'POST', item.path);
+      });
+      done(200);
       await this.ctx.storage.delete(key);
     } catch (e) {
       const status = e instanceof HttpError ? e.status : 0;
+      done(status || 500);
+      if (!status) log.error('live message failed', { rid: item.rid, route, user: me.id, err: e, tries: item.tries });
       // Bad request / not allowed: give up and tell the phone.
       if ((status >= 400 && status < 500 && status !== 429) || item.tries >= 8) {
         await this.ctx.storage.delete(key);
@@ -291,6 +311,8 @@ export class UserHub extends DurableObject<Env> {
   }
 
   async alarm() {
+    // The instances named jobs:N are queues; the others belong to a person.
+    if ((await this.ctx.storage.list({ prefix: 'job:', limit: 1 })).size) return logCtx.run({ rid: `job-${Date.now()}` }, () => this.jobs.run());
     await this.fireDue();
     const pending = await this.ctx.storage.list({ prefix: 'q:' });
     for (const key of pending.keys()) await this.run(key);

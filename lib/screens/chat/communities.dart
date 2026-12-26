@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/api.dart';
@@ -106,15 +107,12 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
           if (_error != null)
             Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: bc.muted)))
           else if (_list == null)
-            const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+            const SkeletonList(count: 5, nested: true)
           else if (_list!.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(32),
-              child: Text(
-                'Communities keep related groups in one place, with an announcement group to reach everyone at once.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: bc.muted),
-              ),
+            const EmptyState(
+              icon: Icons.groups_outlined,
+              title: 'No communities yet',
+              hint: 'A community keeps related groups in one place, with an announcement group to reach everyone at once.',
             )
           else
             for (final c in _list!)

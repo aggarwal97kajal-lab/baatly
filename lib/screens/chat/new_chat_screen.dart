@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'package:flutter/material.dart';
 
 import 'package:share_plus/share_plus.dart';
@@ -218,7 +219,7 @@ class _RealNewChatScreenState extends State<RealNewChatScreen> {
     if (_error != null) {
       return _message(context, Icons.wifi_off_rounded, _error!, 'Try again', _load);
     }
-    if (r == null) return const Center(child: CircularProgressIndicator());
+    if (r == null) return const SkeletonList();
     if (!r.permission) {
       return _message(context, Icons.contacts_rounded,
           'Allow BAATLY to read your contacts to see who is on BAATLY. Your contact list is only matched, never stored on our server.',

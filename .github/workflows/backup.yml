@@ -1,0 +1,65 @@
+name: Backup
+
+# Every night: the whole database into a private Cloudflare bucket, kept for 35 days.
+# (Besides this, D1 itself can go back to any minute of the last days: "wrangler d1 time-travel".)
+# Never as a GitHub artifact: this repository is public.
+on:
+  schedule:
+    - cron: "23 20 * * *" # 1:53 at night in India
+  push:
+    branches: [main]
+    paths: [".github/workflows/backup.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: backup
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Export the database
+        run: |
+          ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const db=JSON.parse(s).find(x=>x.name==="baatly-db");console.log(db?db.uuid:"")})')
+          sed -i "s/00000000-0000-0000-0000-000000000000/$ID/" wrangler.toml
+          npx wrangler d1 export baatly-db --remote --skip-confirmation --output "$RUNNER_TEMP/db.sql" > /dev/null
+      - name: Check that it can be restored
+        run: |
+          python3 - <<'PY'
+          import os, sqlite3
+          db = sqlite3.connect(':memory:')
+          db.executescript(open(os.environ['RUNNER_TEMP'] + '/db.sql', encoding='utf-8').read())
+          assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+          tables = [r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+          for t in ('users', 'sessions', 'groups', 'group_members', 'inbox', 'user_keys'):
+              assert t in tables, f'{t} is missing'
+          assert db.execute('SELECT COUNT(*) FROM users').fetchone()[0] > 0, 'no users in the backup'
+          print(f'Restored into a test database: {len(tables)} tables, all fine')
+          PY
+      - name: Store it
+        run: |
+          B=baatly-backups
+          npx wrangler r2 bucket list | grep -q "$B" || npx wrangler r2 bucket create "$B"
+          npx wrangler r2 bucket lifecycle list "$B" | grep -q old-backups || npx wrangler r2 bucket lifecycle add "$B" old-backups db/ --expire-days 35 --force
+          gzip -9 "$RUNNER_TEMP/db.sql"
+          NAME="db/$(date -u +%Y-%m-%d).sql.gz"
+          npx wrangler r2 object put "$B/$NAME" --file "$RUNNER_TEMP/db.sql.gz" --remote
+          # Read it back: a backup that can't be fetched isn't one.
+          npx wrangler r2 object get "$B/$NAME" --file "$RUNNER_TEMP/back.gz" --remote
+          cmp "$RUNNER_TEMP/db.sql.gz" "$RUNNER_TEMP/back.gz"
+          echo "::notice::Backup $NAME stored and checked"
+      - name: Clean up
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/db.sql* "$RUNNER_TEMP/back.gz"

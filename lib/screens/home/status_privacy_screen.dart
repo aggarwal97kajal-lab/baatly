@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'package:flutter/material.dart';
 
 import '../../config.dart';
@@ -194,7 +195,7 @@ class _ContactPickerScreenState extends State<ContactPickerScreen> {
       body: _error != null
           ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: bc.muted))))
           : _list == null
-              ? const Center(child: CircularProgressIndicator())
+              ? const SkeletonList()
               : ListView(children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -210,10 +211,7 @@ class _ContactPickerScreenState extends State<ContactPickerScreen> {
                     ),
                   ),
                   if (_list!.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text('None of your contacts are on BAATLY yet.', textAlign: TextAlign.center, style: TextStyle(color: bc.muted)),
-                    ),
+                    const EmptyState(icon: Icons.group_outlined, title: 'No contacts on BAATLY yet', hint: 'People from your phone book show up here when they join.'),
                   for (final c in list)
                     CheckboxListTile(
                       enabled: !widget.already.contains(c.userId),

@@ -1,4 +1,4 @@
-import { Env, HttpError } from './util';
+import { Env, HttpError, fetchT } from './util';
 
 /**
  * Message Central VerifyNow (v3) client.
@@ -25,7 +25,7 @@ async function token(env: Env): Promise<string> {
   if (cachedToken && Date.now() - cachedToken.at < 20 * 60 * 1000) return cachedToken.token;
   const key = btoa(env.MC_PASSWORD!);
   const url = `${BASE}/auth/v1/authentication/token?customerId=${encodeURIComponent(env.MC_CUSTOMER_ID!)}&key=${encodeURIComponent(key)}&scope=NEW&country=91`;
-  const r = await fetch(url, { headers: { accept: '*/*' } });
+  const r = await fetchT(url, { headers: { accept: '*/*' } }, 10000);
   const body = (await r.json().catch(() => ({}))) as { token?: string };
   if (!r.ok || !body.token) throw new HttpError(502, 'OTP_PROVIDER_AUTH_FAILED');
   cachedToken = { token: body.token, at: Date.now() };
@@ -40,7 +40,7 @@ export async function sendOtp(env: Env, e164: string): Promise<string> {
   if (!m) throw new HttpError(400, 'INVALID_PHONE');
   const [, cc, num] = m;
   const url = `${BASE}/verification/v3/send?countryCode=${cc}&customerId=${encodeURIComponent(env.MC_CUSTOMER_ID!)}&flowType=SMS&mobileNumber=${num}&otpLength=6`;
-  const r = await fetch(url, { method: 'POST', headers: { authToken: await token(env) } });
+  const r = await fetchT(url, { method: 'POST', headers: { authToken: await token(env) } }, 10000);
   const body = (await r.json().catch(() => ({}))) as { responseCode?: number; data?: { verificationId?: string | number } };
   const vid = body.data?.verificationId;
   if (body.responseCode === 506) throw new HttpError(429, 'OTP_ALREADY_SENT');
@@ -58,7 +58,7 @@ export async function checkOtp(env: Env, providerRef: string, code: string): Pro
   if (providerRef === 'demo') return demoMode(env) && code === '123456' ? 'ok' : 'wrong';
   if (!otpConfigured(env)) throw new HttpError(503, 'OTP_NOT_CONFIGURED');
   const url = `${BASE}/verification/v3/validateOtp?verificationId=${encodeURIComponent(providerRef)}&code=${encodeURIComponent(code)}`;
-  const r = await fetch(url, { headers: { authToken: await token(env) } });
+  const r = await fetchT(url, { headers: { authToken: await token(env) } }, 10000);
   const body = (await r.json().catch(() => ({}))) as { responseCode?: number; data?: { verificationStatus?: string } };
   if (body.responseCode === 200 && body.data?.verificationStatus === 'VERIFICATION_COMPLETED') return 'ok';
   if (body.responseCode === 703) return 'ok'; // already verified

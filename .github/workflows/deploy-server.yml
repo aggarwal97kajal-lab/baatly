@@ -13,7 +13,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: server
@@ -25,6 +25,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
       - name: Check Cloudflare secrets
         id: cf
         run: |
@@ -34,10 +36,11 @@ jobs:
           else
             echo "ok=true" >> $GITHUB_OUTPUT
           fi
-      - if: steps.cf.outputs.ok == 'true'
-        run: npm ci
-      - if: steps.cf.outputs.ok == 'true'
-        run: npx tsc --noEmit
+      - run: npm ci
+      - run: npx tsc --noEmit
+      # The real server with a fresh local database: nothing goes live when one of these fails.
+      - name: Integration tests
+        run: npm test
       - name: Ensure D1 database
         if: steps.cf.outputs.ok == 'true'
         run: |
@@ -46,6 +49,15 @@ jobs:
           if [ -z "$ID" ]; then npx wrangler d1 create baatly-db; ID=$(find_id); fi
           echo "D1 id: $ID"
           sed -i "s/00000000-0000-0000-0000-000000000000/$ID/" wrangler.toml
+      - name: Remember what is live now
+        id: prev
+        if: steps.cf.outputs.ok == 'true'
+        run: |
+          V=$(npx wrangler deployments status --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s.slice(s.indexOf("{")));console.log((j.versions||[])[0]?.version_id||"")}catch{console.log("")}})')
+          echo "Live before: ${V:-unknown}"
+          echo "version=$V" >> $GITHUB_OUTPUT
+          npx wrangler d1 time-travel info baatly-db || true
+      # Only ever add tables and columns: after a rollback the previous server must still work with them.
       - name: Apply migrations
         if: steps.cf.outputs.ok == 'true'
         run: npx wrangler d1 migrations apply baatly-db --remote
@@ -64,70 +76,33 @@ jobs:
       - name: Deploy worker
         if: steps.cf.outputs.ok == 'true'
         run: npx wrangler deploy
-      - name: Set OTP provider secrets
+      - name: Set secrets
         if: steps.cf.outputs.ok == 'true'
         env:
           MC_CUSTOMER_ID: ${{ secrets.MC_CUSTOMER_ID }}
           MC_PASSWORD: ${{ secrets.MC_PASSWORD }}
-        run: |
-          if [ -n "$MC_CUSTOMER_ID" ] && [ -n "$MC_PASSWORD" ]; then
-            node -e 'console.log(JSON.stringify({MC_CUSTOMER_ID:process.env.MC_CUSTOMER_ID,MC_PASSWORD:process.env.MC_PASSWORD}))' > /tmp/s.json
-            npx wrangler secret bulk /tmp/s.json
-            rm /tmp/s.json
-            echo "Message Central configured - demo OTP disabled automatically"
-          else
-            echo "::notice::MC_CUSTOMER_ID / MC_PASSWORD not set - server runs in TEST mode (OTP 123456)"
-          fi
-      - name: Set push notification secret
-        if: steps.cf.outputs.ok == 'true'
-        env:
           FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
-        run: |
-          if [ -n "$FCM_SERVICE_ACCOUNT" ]; then
-            node -e 'const v=process.env.FCM_SERVICE_ACCOUNT;const j=JSON.parse(v);if(!j.private_key||!j.client_email||!j.project_id)throw new Error("FCM_SERVICE_ACCOUNT is not a Firebase service-account JSON");console.log(JSON.stringify({FCM_SERVICE_ACCOUNT:v}))' > /tmp/f.json
-            npx wrangler secret bulk /tmp/f.json
-            rm /tmp/f.json
-            echo "Push notifications configured"
-          else
-            echo "::notice::FCM_SERVICE_ACCOUNT not set - push notifications off"
-          fi
-      - name: Set call relay (TURN) secrets
-        if: steps.cf.outputs.ok == 'true'
-        env:
           TURN_KEY_ID: ${{ secrets.TURN_KEY_ID }}
           TURN_KEY_TOKEN: ${{ secrets.TURN_KEY_TOKEN }}
-        run: |
-          if [ -n "$TURN_KEY_ID" ] && [ -n "$TURN_KEY_TOKEN" ]; then
-            node -e 'console.log(JSON.stringify({TURN_KEY_ID:process.env.TURN_KEY_ID,TURN_KEY_TOKEN:process.env.TURN_KEY_TOKEN}))' > /tmp/t.json
-            npx wrangler secret bulk /tmp/t.json
-            rm /tmp/t.json
-            echo "TURN configured"
-          else
-            echo "::notice::TURN_KEY_ID / TURN_KEY_TOKEN not set - calls use STUN only (may fail on some mobile networks)"
-          fi
-      - name: Set support e-mail (RESEND) secret
-        if: steps.cf.outputs.ok == 'true'
-        env:
           RESEND_KEY: ${{ secrets.RESEND_KEY }}
-        run: |
-          if [ -n "$RESEND_KEY" ]; then
-            node -e 'console.log(JSON.stringify({RESEND_KEY:process.env.RESEND_KEY}))' > /tmp/r.json
-            npx wrangler secret bulk /tmp/r.json
-            rm /tmp/r.json
-            echo "RESEND configured"
-          else
-            echo "::notice::RESEND_KEY not set - support messages are stored but not e-mailed"
-          fi
-      - name: Set GIF search (KLIPY) secret
-        if: steps.cf.outputs.ok == 'true'
-        env:
           KLIPY_KEY: ${{ secrets.KLIPY_KEY }}
+          OLA_MAPS_KEY: ${{ secrets.OLA_MAPS_API_KEY }}
+          ADMIN_PHONES: ${{ secrets.ADMIN_PHONES }}
         run: |
-          if [ -n "$KLIPY_KEY" ]; then
-            node -e 'console.log(JSON.stringify({KLIPY_KEY:process.env.KLIPY_KEY}))' > /tmp/k.json
-            npx wrangler secret bulk /tmp/k.json
-            rm /tmp/k.json
-            echo "KLIPY configured"
-          else
-            echo "::notice::KLIPY_KEY not set - GIF search off"
-          fi
+          # Without this list we can't tell whether SERVER_SECRET exists; stop rather than replace it.
+          HAVE=$(npx wrangler secret list --format json)
+          node ops/secrets.mjs "$HAVE" /tmp/s.json
+          npx wrangler secret bulk /tmp/s.json
+          rm -f /tmp/s.json
+      - name: Check the live server
+        id: smoke
+        if: steps.cf.outputs.ok == 'true'
+        run: |
+          V=$(npx wrangler deployments status --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s.slice(s.indexOf("{")));console.log((j.versions||[])[0]?.version_id||"")}catch{console.log("")}})')
+          node ops/smoke.mjs https://baatly-api.pitaragames.workers.dev "$V"
+      - name: Roll back
+        if: failure() && steps.smoke.outcome == 'failure' && steps.prev.outputs.version != ''
+        run: |
+          npx wrangler rollback "${{ steps.prev.outputs.version }}" --yes --message "Automatic: the new version failed its health check"
+          sleep 10
+          curl -fsS -m 20 https://baatly-api.pitaragames.workers.dev/ > /dev/null && echo "::warning::The new version was unhealthy, so the previous one is live again."

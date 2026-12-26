@@ -88,13 +88,17 @@ class ChannelService extends ChangeNotifier {
     _soon = Timer(const Duration(seconds: 2), refresh);
   }
 
-  Future<List<Channel>> explore(String q) async {
-    final d = await Api.instance.request('GET', '/v1/channels/explore${q.isEmpty ? '' : '?q=${Uri.encodeQueryComponent(q)}'}');
-    return [for (final x in (d['channels'] as List? ?? [])) Channel.fromJson((x as Map).cast<String, dynamic>())];
+  /// One page of channels, and whether there are more.
+  Future<(List<Channel>, bool)> explore(String q, int page) async {
+    final d = await Api.instance.request('GET', '/v1/channels/explore?page=$page&q=${Uri.encodeQueryComponent(q)}');
+    return ([for (final x in (d['channels'] as List? ?? [])) Channel.fromJson((x as Map).cast<String, dynamic>())], d['more'] == true);
   }
 
-  Future<(Channel, List<ChannelPost>)> open(String id) async {
-    final d = await Api.instance.request('GET', '/v1/channels/$id');
+  static const pageSize = 50;
+
+  /// The newest posts, or the ones older than [before].
+  Future<(Channel, List<ChannelPost>)> open(String id, {DateTime? before}) async {
+    final d = await Api.instance.request('GET', '/v1/channels/$id${before == null ? '' : '?before=${before.millisecondsSinceEpoch}'}');
     return (
       Channel.fromJson((d['channel'] as Map).cast<String, dynamic>()),
       [for (final x in (d['posts'] as List? ?? [])) ChannelPost.fromJson((x as Map).cast<String, dynamic>())],

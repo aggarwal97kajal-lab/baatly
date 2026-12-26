@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -22,6 +23,13 @@ class ChatSearchScreen extends StatefulWidget {
 
 class _ChatSearchScreenState extends State<ChatSearchScreen> {
   String _q = '';
+  final _wait = Debouncer();
+
+  @override
+  void dispose() {
+    _wait.cancel();
+    super.dispose();
+  }
   DateTime? _day;
 
   @override
@@ -39,7 +47,9 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
       appBar: AppBar(
         title: TextField(
           autofocus: true,
-          onChanged: (v) => setState(() => _q = v.trim()),
+          onChanged: (v) => _wait(() {
+            if (mounted) setState(() => _q = v.trim());
+          }),
           decoration: const InputDecoration(hintText: 'Search…', border: InputBorder.none),
         ),
         actions: [
@@ -58,7 +68,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
         photoPath: chat.themePhoto,
         wallpaper: chat.themeWallpaper == null ? null : Wallpaper.values[chat.themeWallpaper!.clamp(0, Wallpaper.values.length - 1)],
         child: list.isEmpty
-            ? Center(child: Text('No messages found', style: TextStyle(color: bc.muted)))
+            ? EmptyState(icon: Icons.search_off_rounded, title: 'No messages found', hint: _day != null ? 'Nothing was sent on this day.' : 'Try another word, or go to a date.')
             : ListView.builder(
                 reverse: true,
                 padding: const EdgeInsets.all(12),
@@ -202,7 +212,6 @@ class ChatMediaScreen extends StatelessWidget {
         if (!m.deleted)
           for (final u in _url.allMatches(m.text)) (u.group(0)!, m),
     ];
-    Widget empty(String t) => Center(child: Text(t, style: TextStyle(color: bc.muted)));
     return DefaultTabController(
       length: 3,
       child: Scaffold(
@@ -212,15 +221,14 @@ class ChatMediaScreen extends StatelessWidget {
         ),
         body: TabBarView(children: [
           media.isEmpty
-              ? empty('No media yet')
-              : GridView.count(
-                  crossAxisCount: 3,
+              ? const EmptyState(icon: Icons.photo_library_outlined, title: 'No media yet', hint: 'Photos and videos from this chat collect here.')
+              : GridView.builder(
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 160, mainAxisSpacing: 2, crossAxisSpacing: 2),
                   padding: const EdgeInsets.all(2),
-                  mainAxisSpacing: 2,
-                  crossAxisSpacing: 2,
-                  children: [
-                    for (final m in media)
-                      GestureDetector(
+                  itemCount: media.length,
+                  itemBuilder: (_, i) {
+                    final m = media[i];
+                    return GestureDetector(
                         onTap: () async {
                           final p = (m.mediaPath != null && File(m.mediaPath!).existsSync()) ? m.mediaPath : await Messenger.instance.downloadMedia(m);
                           if (p == null || !context.mounted) return;
@@ -236,11 +244,11 @@ class ChatMediaScreen extends StatelessWidget {
                               ? Image.file(File(m.mediaPath!), fit: BoxFit.cover, cacheWidth: 300)
                               : Icon(m.kind == MsgKind.video ? Icons.play_circle_outline_rounded : Icons.photo_outlined, color: bc.muted, size: 34),
                         ),
-                      ),
-                  ],
+                      );
+                  },
                 ),
           docs.isEmpty
-              ? empty('No documents yet')
+              ? const EmptyState(icon: Icons.description_outlined, title: 'No documents yet', hint: 'Files from this chat collect here.')
               : ListView(children: [
                   for (final m in docs)
                     ListTile(
@@ -252,7 +260,7 @@ class ChatMediaScreen extends StatelessWidget {
                     ),
                 ]),
           links.isEmpty
-              ? empty('No links yet')
+              ? const EmptyState(icon: Icons.link_rounded, title: 'No links yet', hint: 'Links from this chat collect here.')
               : ListView(children: [
                   for (final l in links)
                     ListTile(

@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -37,7 +38,7 @@ class _RewindScreenState extends State<RewindScreen> {
     if (_days.isEmpty || picked == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Chat Rewind')),
-        body: Center(child: Text('No messages to replay yet', style: TextStyle(color: bc.muted))),
+        body: const EmptyState(icon: Icons.fast_rewind_rounded, title: 'No messages to replay yet'),
       );
     }
     final first = _days.keys.reduce((a, b) => a.isBefore(b) ? a : b);

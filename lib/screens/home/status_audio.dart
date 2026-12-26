@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -197,9 +198,11 @@ class _MusicScreenState extends State<_MusicScreen> {
         ),
         Expanded(
           child: _loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const SkeletonList()
               : _error != null
                   ? Center(child: Text(_error!))
+                  : _songs.isEmpty
+                  ? const EmptyState(icon: Icons.music_off_rounded, title: 'No songs found', hint: 'Try the singer, or fewer words.')
                   : ListView.builder(
                       itemCount: _songs.length,
                       itemBuilder: (_, i) {
@@ -209,7 +212,7 @@ class _MusicScreenState extends State<_MusicScreen> {
                           onTap: _busy == null ? () => _pick(s) : null,
                           leading: ClipRRect(
                             borderRadius: BorderRadius.circular(8),
-                            child: Image.network(s.art, width: 50, height: 50, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(width: 50, height: 50, child: Icon(Icons.music_note_rounded))),
+                            child: Image.network(s.art, cacheWidth: 150, width: 50, height: 50, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(width: 50, height: 50, child: Icon(Icons.music_note_rounded))),
                           ),
                           title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                           subtitle: Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis),

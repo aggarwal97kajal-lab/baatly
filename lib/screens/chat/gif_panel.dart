@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -119,9 +120,17 @@ class _GifPanelState extends State<GifPanel> {
     } else if (_error != null && _items.isEmpty) {
       body = Center(child: TextButton(onPressed: () => _load(reset: true), child: Text('$_error  ·  Retry')));
     } else if (_items.isEmpty && _loading) {
-      body = const Center(child: CircularProgressIndicator());
+      // The grid it will become.
+      body = GridView.count(
+        crossAxisCount: _stickers ? 4 : 3,
+        mainAxisSpacing: 4,
+        crossAxisSpacing: 4,
+        padding: const EdgeInsets.all(4),
+        physics: const NeverScrollableScrollPhysics(),
+        children: [for (var i = 0; i < 12; i++) DecoratedBox(decoration: BoxDecoration(color: bc.raised, borderRadius: BorderRadius.circular(8)))],
+      );
     } else if (_items.isEmpty) {
-      body = Center(child: Text('Nothing found', style: TextStyle(color: bc.muted)));
+      body = const EmptyState(icon: Icons.gif_box_outlined, title: 'Nothing found', hint: 'Try another word.');
     } else {
       body = GridView.builder(
         controller: _scroll,
@@ -138,6 +147,7 @@ class _GifPanelState extends State<GifPanel> {
                 if (!_stickers) ColoredBox(color: bc.raised),
                 Image.network(
                   g.thumb,
+                  cacheWidth: 360,
                   fit: _stickers ? BoxFit.contain : BoxFit.cover,
                   gaplessPlayback: true,
                   errorBuilder: (_, __, ___) => Icon(Icons.broken_image_outlined, color: bc.muted),

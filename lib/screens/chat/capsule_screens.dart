@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'package:gal/gal.dart';
 import 'package:file_picker/file_picker.dart';
 import 'dart:async';
@@ -313,7 +314,7 @@ class _CapsuleContentState extends State<CapsuleContent> {
     return InkWell(
       onTap: _tap,
       child: SizedBox(
-        width: MediaQuery.of(context).size.width * 0.62,
+        width: chatWidth(context, 0.62),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Column(mainAxisSize: MainAxisSize.min, children: [

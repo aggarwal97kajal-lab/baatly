@@ -1,4 +1,4 @@
-import { faceFor, haveFaces } from './privacy';
+import { facesFor } from './privacy';
 import { push } from './chat';
 import { blocked } from './safety';
 import { Env, HttpError, json, now, randomId, readJson } from './util';
@@ -63,15 +63,8 @@ export async function statusRoute(c: Ctx, me: Me, m: string, p: string): Promise
       .bind(me.id, me.id, me.id, t)
       .all<{ owner_id: string }>();
     // The name each owner shows me (Split Identity).
-    const split = await haveFaces(env, [...new Set(r.results.map((x) => x.owner_id))]);
-    const names = new Map<string, string>();
-    await Promise.all(
-      [...split].map(async (o) => {
-        const f = await faceFor(env, o, me.id);
-        if (f) names.set(o, f.name);
-      }),
-    );
-    return json({ statuses: r.results.map((x) => (names.has(x.owner_id) ? { ...x, name: names.get(x.owner_id) } : x)) });
+    const faces = await facesFor(env, r.results.map((x) => x.owner_id), me.id);
+    return json({ statuses: r.results.map((x) => (faces.has(x.owner_id) ? { ...x, name: faces.get(x.owner_id)!.name } : x)) });
   }
 
   if (m === 'GET' && p === '/v1/status/mine') {

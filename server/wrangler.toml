@@ -16,6 +16,41 @@ ANDROID_CERT_SHA256 = "78:58:9C:EA:18:FE:F9:5B:CE:36:4B:7C:B2:A8:F5:D5:3F:9A:D6:
 # Demo OTP (123456) works ONLY while Message Central secrets are missing.
 DEMO_OTP = "true"
 
+# Logs (one JSON object per line) and OpenTelemetry traces: every outside call, database
+# object and push of a request with its time. See them in Cloudflare › Workers › baatly-api › Observability.
+# To also send traces elsewhere (Grafana, Honeycomb…), add the destination there and name it in "destinations".
+[observability]
+enabled = true
+# Addresses of outside services carry keys and codes in their query.
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false # our own "request" line says the same without the full address
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.1
+
+[version_metadata]
+binding = "VERSION"
+
+# Fast limits in front of everything (per Cloudflare location). Stricter ones per action are in the code.
+[[ratelimits]]
+name = "RL_AUTH"   # login routes, per internet address (mobile networks share one between many people)
+namespace_id = "7301"
+simple = { limit = 100, period = 60 }
+
+[[ratelimits]]
+name = "RL_USER"   # everything else, per login
+namespace_id = "7302"
+simple = { limit = 900, period = 60 }
+
+[[ratelimits]]
+name = "RL_MAPS"   # map tiles, per person
+namespace_id = "7303"
+simple = { limit = 1500, period = 60 }
+
 [[d1_databases]]
 binding = "DB"
 database_name = "baatly-db"

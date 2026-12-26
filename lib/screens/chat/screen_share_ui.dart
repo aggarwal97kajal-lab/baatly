@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -60,7 +61,7 @@ class ScreenContent extends StatelessWidget {
                   ? (s.isMine(m) && s.watched ? '${chat.name} is watching' : 'Waiting for ${chat.name}…')
                   : 'Sharing now';
           return SizedBox(
-            width: MediaQuery.of(context).size.width * 0.62,
+            width: chatWidth(context, 0.62),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
                 Icon(over ? Icons.stop_screen_share_outlined : Icons.screen_share_rounded, color: accent, size: 28),

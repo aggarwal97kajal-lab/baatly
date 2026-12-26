@@ -252,7 +252,7 @@ class _StoryCard extends StatelessWidget {
           color: Color(item.slides.first.bg),
           borderRadius: BorderRadius.circular(16),
           image: item.slides.first.isPhoto
-              ? DecorationImage(image: FileImage(File(item.slides.first.imagePath!)), fit: BoxFit.cover, opacity: 0.85)
+              ? DecorationImage(image: ResizeImage(FileImage(File(item.slides.first.imagePath!)), width: 300), fit: BoxFit.cover, opacity: 0.85)
               : null,
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

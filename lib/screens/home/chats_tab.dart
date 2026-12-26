@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import '../../widgets/mini_bubble.dart';
 import '../chat/memory_lane_screen.dart';
 import 'dart:async';
@@ -243,13 +244,9 @@ class _ChatsTabState extends State<ChatsTab> {
               if (list.isEmpty)
                 SliverFillRemaining(
                   hasScrollBody: false,
-                  child: Center(
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.forum_outlined, size: 56, color: bc.muted.withOpacity(0.5)),
-                      const SizedBox(height: 10),
-                      Text(_q.isEmpty ? 'No chats here yet' : 'No results for "$_q"', style: TextStyle(color: bc.muted)),
-                    ]),
-                  ),
+                  child: _q.isNotEmpty
+                      ? EmptyState(icon: Icons.search_off_rounded, title: 'No results for "$_q"')
+                      : const EmptyState(icon: Icons.forum_outlined, title: 'No chats here yet', hint: 'Tap the button below to message someone.'),
                 )
               else
                 SliverList.builder(
@@ -685,7 +682,7 @@ class _ChatPreview extends StatelessWidget {
                         photoPath: chat.themePhoto,
                         wallpaper: chat.themeWallpaper == null ? null : Wallpaper.values[chat.themeWallpaper!.clamp(0, Wallpaper.values.length - 1)],
                         child: list.isEmpty
-                            ? Center(child: Text('No messages yet', style: TextStyle(color: bc.muted)))
+                            ? const EmptyState(icon: Icons.chat_bubble_outline_rounded, title: 'No messages yet')
                             : ListView.builder(
                                 reverse: true,
                                 padding: const EdgeInsets.all(12),

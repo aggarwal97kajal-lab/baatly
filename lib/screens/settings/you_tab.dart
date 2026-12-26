@@ -1,3 +1,4 @@
+import 'admin_screen.dart';
 import 'identities_screen.dart';
 import 'package:flutter/material.dart';
 import '../../data/accounts.dart';
@@ -164,6 +165,7 @@ class YouTab extends StatelessWidget {
               ]),
               const SizedBox(height: 12),
               _Group(children: [
+                const _AdminRow(),
                 _row(context, Icons.help_outline_rounded, 'Help', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HelpScreen()))),
                 _row(context, Icons.info_outline_rounded, 'About BAATLY', onTap: () => _about(context)),
                 _row(context, Icons.logout_rounded, 'Log out', onTap: () async {
@@ -345,3 +347,34 @@ class _PopBack extends StatelessWidget {
 }
 
 
+
+/// Only there for people with a role.
+class _AdminRow extends StatefulWidget {
+  const _AdminRow();
+  @override
+  State<_AdminRow> createState() => _AdminRowState();
+}
+
+class _AdminRowState extends State<_AdminRow> {
+  String _role = 'user';
+
+  @override
+  void initState() {
+    super.initState();
+    if (!kHasBackend || !Api.instance.loggedIn) return;
+    Api.instance.request('GET', '/v1/me').then((d) {
+      if (mounted) setState(() => _role = d['role'] as String? ?? 'user');
+    }, onError: (_) {});
+  }
+
+  @override
+  Widget build(BuildContext context) => _role == 'user'
+      ? const SizedBox.shrink()
+      : ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+          leading: const IconTile(icon: Icons.admin_panel_settings_outlined, color: Color(0xFF6673E0)),
+          title: const Text('Admin', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500)),
+          trailing: Icon(Icons.chevron_right_rounded, color: context.bc.muted),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AdminScreen(role: _role))),
+        );
+}

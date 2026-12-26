@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -200,11 +201,13 @@ class CallsTab extends StatelessWidget {
                 },
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(calls.isEmpty ? 'No calls yet. Start one from any chat.' : 'Calls are encrypted and go directly between phones.',
-                textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: bc.muted)),
-          ),
+          if (calls.isEmpty)
+            const EmptyState(icon: Icons.call_outlined, title: 'No calls yet', hint: 'Start one with the phone or camera button in any chat.')
+          else
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text('Calls are encrypted and go directly between phones.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: bc.muted)),
+            ),
         ]),
       ),
     );

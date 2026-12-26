@@ -3,6 +3,10 @@ export interface Env {
   HUB: DurableObjectNamespace;
   MEDIA?: R2Bucket; // chat media (ciphertext); optional until R2 is enabled
   // vars (wrangler.toml)
+  VERSION?: { id: string };
+  RL_AUTH?: RateLimit; // per IP, login routes
+  RL_USER?: RateLimit; // per login
+  RL_MAPS?: RateLimit;
   RP_NAME: string;
   ANDROID_PACKAGE: string;
   ANDROID_CERT_SHA256: string; // colon-separated hex, comma-separated if several
@@ -13,6 +17,11 @@ export interface Env {
   FCM_SERVICE_ACCOUNT?: string;
   TURN_KEY_ID?: string; // Cloudflare Realtime TURN (optional)
   KLIPY_KEY?: string; // KLIPY GIF/sticker search (optional)
+  OLA_MAPS_KEY?: string;
+  OLA_BASE?: string; // tests only
+  FCM_BASE?: string; // tests only
+  SERVER_SECRET?: string; // made once by the deploy; never change it (PINs depend on it)
+  ADMIN_PHONES?: string; // owners, E.164, comma separated
   RESEND_KEY?: string; // e-mail for in-app support (optional)
   RESEND_FROM?: string;
   TURN_KEY_TOKEN?: string; // Firebase service-account JSON (secret) // "true" only while Message Central is not configured
@@ -57,7 +66,20 @@ export async function sha256Hex(s: string): Promise<string> {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** fetch() that gives up: a stuck outside service must not keep our users waiting. Covers reading the answer too. */
+export async function fetchT(url: string, init: RequestInit = {}, ms = 8000): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
+  } catch (e) {
+    if ((e as Error).name === 'TimeoutError') throw new HttpError(504, 'UPSTREAM_TIMEOUT', 'This is taking too long. Please try again.');
+    throw e;
+  }
+}
+
+const MAX_JSON = 12 * 1024 * 1024;
+
 export async function readJson<T>(req: Request): Promise<T> {
+  if (Number(req.headers.get('content-length') ?? 0) > MAX_JSON) throw new HttpError(413, 'TOO_LARGE', 'This is too large to send.');
   try {
     return (await req.json()) as T;
   } catch {

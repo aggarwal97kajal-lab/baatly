@@ -1,4 +1,4 @@
-import { shownName } from './privacy';
+import { shownNames } from './privacy';
 import { push } from './chat';
 import { notify, pushConfigured } from './fcm';
 import { limit } from './safety';
@@ -46,10 +46,11 @@ export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Prom
     ];
     await env.DB.batch(stmts);
     const upgrade = String(b.upgrade ?? '');
+    const names = await shownNames(env, me);
     bg(
       Promise.all(
         people.map(async (u) => {
-          const name = await shownName(env, me, u);
+          const name = names(u);
           const live = await push(env, u, { type: 'gcall', action: 'ring', callId: id, groupId: gid, from: me.id, video: !!b.video, upgrade: u === b.upgradePeer ? upgrade : '', name });
           if (pushConfigured(env) && !(upgrade && u === b.upgradePeer)) {
             try {
@@ -80,13 +81,14 @@ export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Prom
     await env.DB.prepare('INSERT INTO group_calls (id, group_id, creator, video, created_at) VALUES (?,?,?,?,?)').bind(id, gid, me.id, b.video ? 1 : 0, t).run();
     const g = await env.DB.prepare('SELECT name FROM groups WHERE id = ?').bind(gid).first<{ name: string }>();
     const others = members.filter((u) => u !== me.id);
+    const names = await shownNames(env, me, gid);
     bg(
       Promise.all(
         others.map(async (u) => {
           const live = await push(env, u, { type: 'gcall', action: 'ring', callId: id, groupId: gid, from: me.id, video: !!b.video });
           if (pushConfigured(env)) {
             try {
-              await notify(env, u, g?.name || 'Group call', `${await shownName(env, me, u, gid)} · ${b.video ? 'group video call' : 'group voice call'}`, {
+              await notify(env, u, g?.name || 'Group call', `${names(u)} · ${b.video ? 'group video call' : 'group voice call'}`, {
                 type: 'call',
                 callId: id,
                 from: me.id,

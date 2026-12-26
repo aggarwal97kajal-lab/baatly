@@ -309,7 +309,7 @@ class Messenger {
   }
 
   Future<void> uploadMyPhoto(String path) async {
-    final bytes = await File(path).readAsBytes();
+    final bytes = await MediaFiles.photoBytes(path);
     await Api.instance.request('PUT', '/v1/me/photo', {'photo': base64Encode(bytes)});
   }
 
@@ -364,13 +364,16 @@ class Messenger {
     final ids = [for (final c in _s.chats) if (c.peerId != null && !c.isNotes && c.groupId == null) c.peerId!]
       // Chats without a photo first.
       ..sort((a, b) => ((_peers[a]?.photo == null) ? 0 : 1).compareTo((_peers[b]?.photo == null) ? 0 : 1));
-    for (var i = 0; i < ids.length; i += 6) {
-      await Future.wait(ids.skip(i).take(6).map((id) async {
-        try {
-          await _peer(id, refresh: true);
-        } catch (_) {}
-      }));
+    for (var i = 0; i < ids.length; i += 80) {
+      try {
+        final d = await Api.instance.request('POST', '/v1/users/batch', {'ids': ids.skip(i).take(80).toList()});
+        final users = (d['users'] as List).cast<Map<String, dynamic>>();
+        for (var k = 0; k < users.length; k += 6) {
+          await Future.wait(users.skip(k).take(6).map(_takePeer));
+        }
+      } catch (_) {}
     }
+    _s.changed();
   }
 
   /// Replies sent from a notification while the app was closed.
@@ -626,13 +629,18 @@ class Messenger {
     if (_uid == null || _syncing) return;
     _syncing = true;
     try {
-      final d = await Api.instance.request('GET', '/v1/inbox');
-      final done = <String>[];
-      for (final e in (d['events'] as List? ?? [])) {
-        final ev = e as Map<String, dynamic>;
-        if (await _handle(ev)) done.add(ev['id'] as String);
+      // Page by page, until everything that waited is here.
+      String? next = '';
+      while (next != null) {
+        final d = await Api.instance.request('GET', '/v1/inbox?limit=200${next.isEmpty ? '' : '&after=${Uri.encodeQueryComponent(next)}'}');
+        final done = <String>[];
+        for (final e in (d['events'] as List? ?? [])) {
+          final ev = e as Map<String, dynamic>;
+          if (await _handle(ev)) done.add(ev['id'] as String);
+        }
+        if (done.isNotEmpty) await Api.instance.request('POST', '/v1/inbox/ack', {'ids': done});
+        next = d['next'] as String?;
       }
-      if (done.isNotEmpty) await Api.instance.request('POST', '/v1/inbox/ack', {'ids': done});
       for (final c in _s.chats.where((c) => c.isReal).toList()) {
         for (final m in c.messages.where((m) => m.fromMe && m.status == MsgStatus.sending && !m.busy && m.media?['paused'] != true).toList()) {
           // Files go in the background so text messages aren't stuck behind them.
@@ -770,7 +778,13 @@ class Messenger {
     final p = _peers[id];
     if (p != null && !refresh && p.key != null) return p;
     final d = await Api.instance.request('GET', '/v1/users/$id');
-    final u = d['user'] as Map<String, dynamic>;
+    return _takePeer(d['user'] as Map<String, dynamic>);
+  }
+
+  /// Keeps what the server says about a person.
+  Future<Peer> _takePeer(Map<String, dynamic> u) async {
+    final id = u['id'] as String;
+    final p = _peers[id];
     final phone = u['phone'] as String? ?? '';
     final profile = u['name'] as String? ?? '';
     final name = ContactBook.instance.names[phone] ?? p?.name ?? (profile.isNotEmpty ? profile : ContactBook.pretty(phone));
@@ -2245,7 +2259,7 @@ class Messenger {
     chat.photo = local.path;
     _s.changed();
     try {
-      final d = await Api.instance.request('PUT', '/v1/groups/${chat.groupId}/photo', {'photo': base64Encode(bytes)});
+      final d = await Api.instance.request('PUT', '/v1/groups/${chat.groupId}/photo', {'photo': base64Encode(await MediaFiles.photoBytes(local.path))});
       chat.photoVer = (d['ver'] as int?) ?? chat.photoVer + 1;
       if (old != null && old != local.path) {
         try {
@@ -2425,7 +2439,14 @@ class Messenger {
         }, cancelled: () => _cancel.contains(m.id));
         m.media!.addAll(r);
       } else {
-        final bytes = await file.readAsBytes();
+        final small = m.kind == MsgKind.image && m.media!['stk'] != true && m.media!['gif'] != true ? await MediaFiles.webp(file.path) : null;
+        if (small != null) {
+          final name = '${m.media!['name'] ?? 'photo'}';
+          final dot = name.lastIndexOf('.');
+          m.media!['name'] = '${dot > 0 ? name.substring(0, dot) : name}.webp';
+          m.media!['mime'] = 'image/webp';
+        }
+        final bytes = small ?? await file.readAsBytes();
         final (key, blob) = await E2E.lockInBackground(bytes);
         final id = await Api.instance.upload(blob, onProgress: (p) {
           m.progress = p;

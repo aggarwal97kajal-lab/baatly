@@ -1,8 +1,9 @@
+import { log } from './log';
 import { shownName } from './privacy';
 import { push } from './chat';
 import { notify, pushConfigured } from './fcm';
 import { blocked, limit } from './safety';
-import { Env, HttpError, json, now, readJson } from './util';
+import { Env, HttpError, json, now, readJson, fetchT } from './util';
 
 type Me = { id: string; name: string; phone: string };
 type Ctx = { req: Request; env: Env; url: URL };
@@ -14,18 +15,18 @@ async function iceServers(env: Env) {
   const servers: unknown[] = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
   if (env.TURN_KEY_ID && env.TURN_KEY_TOKEN) {
     try {
-      const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
+      const r = await fetchT(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
         method: 'POST',
         headers: { authorization: `Bearer ${env.TURN_KEY_TOKEN}`, 'content-type': 'application/json' },
         body: JSON.stringify({ ttl: 86400 }),
-      });
+      }, 5000);
       if (r.ok) {
         const j = (await r.json()) as { iceServers?: unknown };
         if (Array.isArray(j.iceServers)) servers.push(...j.iceServers);
         else if (j.iceServers) servers.push(j.iceServers);
       }
     } catch (e) {
-      console.error('TURN credentials failed', e);
+      log.error('TURN credentials failed', { err: e });
     }
   }
   return servers;

@@ -64,62 +64,104 @@ export async function presenceFor(env: Env, owner: string, viewer: string, onlin
 
 export type Face = { kind: string; name: string; about: string; photo_ver: number };
 
-/**
- * Split Identity: the identity of `owner` that `viewer` gets. Null = the normal profile.
- * A chosen circle comes first; then "unknown", for people the owner hasn't saved.
- */
-export async function faceFor(env: Env, owner: string, viewer: string): Promise<Face | null> {
-  if (owner === viewer) return null;
-  return env.DB.prepare(
-    `SELECT kind, name, about, photo_ver FROM identities WHERE user_id = ?1 AND kind = COALESCE(
-       (SELECT kind FROM identity_people WHERE user_id = ?1 AND person_id = ?2),
-       CASE WHEN EXISTS (SELECT 1 FROM user_contacts WHERE user_id = ?1 AND contact_id = ?2) THEN NULL ELSE 'unknown' END)`,
-  )
-    .bind(owner, viewer)
-    .first<Face>();
-}
-
-/** Of these people, the ones who use Split Identity (almost nobody: saves a query for each of the rest). */
-export async function haveFaces(env: Env, ids: string[]): Promise<Set<string>> {
-  const out = new Set<string>();
-  for (let i = 0; i < ids.length; i += 90) {
-    const part = ids.slice(i, i + 90);
-    const r = await env.DB.prepare(`SELECT DISTINCT user_id FROM identities WHERE user_id IN (${part.map(() => '?').join(',')})`).bind(...part).all<{ user_id: string }>();
-    for (const x of r.results) out.add(x.user_id);
-  }
+async function inChunks<T, R>(ids: T[], run: (part: T[]) => Promise<R[]>): Promise<R[]> {
+  const out: R[] = [];
+  const all = [...new Set(ids)];
+  for (let i = 0; i < all.length; i += 90) out.push(...(await run(all.slice(i, i + 90))));
   return out;
 }
 
-/** The name to show `viewer` in a notification from `me`; in a group, the one chosen there. */
-export async function shownName(env: Env, me: { id: string; name: string; phone: string }, viewer: string, group?: string): Promise<string> {
-  if (group) {
-    const g = await env.DB.prepare(
-      `SELECT gm.identity, i.name FROM group_members gm LEFT JOIN identities i ON i.user_id = gm.user_id AND i.kind = gm.identity
-        WHERE gm.group_id = ? AND gm.user_id = ?`,
-    )
-      .bind(group, me.id)
-      .first<{ identity: string | null; name: string | null }>();
-    if (g?.identity === 'main') return me.name || me.phone;
-    if (g?.name) return g.name;
-  }
-  return (await faceFor(env, me.id, viewer))?.name || me.name || me.phone;
+/** What each of these people lets `viewer` see: one query for all of them, not one each. */
+async function rulesOf(env: Env, owners: string[], viewer: string) {
+  const rows = await inChunks(owners, async (ids) =>
+    (
+      await env.DB.prepare(
+        `SELECT u.id, u.privacy, EXISTS (SELECT 1 FROM user_contacts c WHERE c.user_id = u.id AND c.contact_id = ?) AS saved FROM users u WHERE u.id IN (${ids.map(() => '?').join(',')})`,
+      )
+        .bind(viewer, ...ids)
+        .all<{ id: string; privacy: string; saved: number }>()
+    ).results,
+  );
+  const m = new Map(rows.map((x) => [x.id, { privacy: parsePrivacy(x.privacy), saved: x.saved === 1 }]));
+  return (owner: string, what: 'lastSeen' | 'photo' | 'about') => {
+    const x = m.get(owner);
+    const r = (x?.privacy ?? def)[what];
+    if (owner === viewer || r.m === 0) return true;
+    return r.m !== 3 && !!x?.saved && (r.m === 1 || !(r.x ?? []).includes(viewer));
+  };
 }
+
+/** May `viewer` see these people's photos? */
+export async function photoAllowed(env: Env, owners: string[], viewer: string) {
+  const ok = owners.length ? await rulesOf(env, owners, viewer) : () => false;
+  return (owner: string) => ok(owner, 'photo');
+}
+
+/**
+ * Split Identity: the identity of each owner that `viewer` gets. Missing = the normal profile.
+ * A chosen circle comes first; then "unknown", for people the owner hasn't saved.
+ */
+export async function facesFor(env: Env, owners: string[], viewer: string): Promise<Map<string, Face>> {
+  const rows = await inChunks(owners.filter((o) => o !== viewer), async (ids) =>
+    (
+      await env.DB.prepare(
+        `SELECT i.user_id, i.kind, i.name, i.about, i.photo_ver FROM identities i WHERE i.user_id IN (${ids.map(() => '?').join(',')}) AND i.kind = COALESCE(
+           (SELECT p.kind FROM identity_people p WHERE p.user_id = i.user_id AND p.person_id = ?),
+           CASE WHEN EXISTS (SELECT 1 FROM user_contacts c WHERE c.user_id = i.user_id AND c.contact_id = ?) THEN NULL ELSE 'unknown' END)`,
+      )
+        .bind(...ids, viewer, viewer)
+        .all<Face & { user_id: string }>()
+    ).results,
+  );
+  return new Map(rows.map(({ user_id, ...face }) => [user_id, face]));
+}
+
+export async function faceFor(env: Env, owner: string, viewer: string): Promise<Face | null> {
+  return (await facesFor(env, [owner], viewer)).get(owner) ?? null;
+}
+
+/** The names to show these people in a notification from `me`; in a group, the one chosen there. */
+export async function shownNames(env: Env, me: { id: string; name: string; phone: string }, group?: string): Promise<(viewer: string) => string> {
+  const main = me.name || me.phone;
+  const [ids, people, saved, g] = await env.DB.batch([
+    env.DB.prepare('SELECT kind, name FROM identities WHERE user_id = ?').bind(me.id),
+    env.DB.prepare('SELECT person_id, kind FROM identity_people WHERE user_id = ?').bind(me.id),
+    env.DB.prepare("SELECT contact_id FROM user_contacts WHERE user_id = ?1 AND EXISTS (SELECT 1 FROM identities WHERE user_id = ?1 AND kind = 'unknown')").bind(me.id),
+    env.DB.prepare('SELECT identity FROM group_members WHERE group_id = ? AND user_id = ?').bind(group ?? '', me.id),
+  ]);
+  const name = new Map((ids.results as { kind: string; name: string }[]).map((x) => [x.kind, x.name]));
+  if (!name.size) return () => main;
+  const chosen = (g.results[0] as { identity: string | null } | undefined)?.identity;
+  if (chosen === 'main') return () => main;
+  if (chosen && name.has(chosen)) return () => name.get(chosen)!;
+  const circle = new Map((people.results as { person_id: string; kind: string }[]).map((x) => [x.person_id, x.kind]));
+  const known = new Set((saved.results as { contact_id: string }[]).map((x) => x.contact_id));
+  return (v) => name.get(circle.get(v) ?? (known.has(v) ? '' : 'unknown')) ?? main;
+}
+
+export const shownName = async (env: Env, me: { id: string; name: string; phone: string }, viewer: string, group?: string) => (await shownNames(env, me, group))(viewer);
 
 type Row = { id: string; name?: string; username?: string | null; about?: string | null; photo_ver?: number | null };
 
-/** What `viewer` may see of a person: the identity meant for them, minus the about/photo Privacy hides. */
-export async function publicView<T extends Row>(env: Env, row: T, viewer: string, hasFace = true): Promise<T> {
-  const p = await privacyOf(env, row.id);
-  const out = { ...row };
-  const face = hasFace ? await faceFor(env, row.id, viewer) : null;
-  if (face) {
-    if ('name' in row) out.name = face.name;
-    out.about = face.about;
-    out.photo_ver = face.photo_ver;
-    // The username is the same everywhere and may give the real name away.
-    if ('username' in row) out.username = null;
-  }
-  if (!(await allowed(env, row.id, viewer, p.about))) out.about = '';
-  if (!(await allowed(env, row.id, viewer, p.photo))) out.photo_ver = 0;
-  return out;
+/** What `viewer` may see of these people: the identity meant for them, minus the about/photo Privacy hides. */
+export async function publicViews<T extends Row>(env: Env, rows: T[], viewer: string): Promise<T[]> {
+  if (!rows.length) return [];
+  const ids = rows.map((x) => x.id);
+  const [ok, faces] = await Promise.all([rulesOf(env, ids, viewer), facesFor(env, ids, viewer)]);
+  return rows.map((row) => {
+    const out = { ...row };
+    const face = faces.get(row.id);
+    if (face) {
+      if ('name' in row) out.name = face.name;
+      out.about = face.about;
+      out.photo_ver = face.photo_ver;
+      // The username is the same everywhere and may give the real name away.
+      if ('username' in row) out.username = null;
+    }
+    if (!ok(row.id, 'about')) out.about = '';
+    if (!ok(row.id, 'photo')) out.photo_ver = 0;
+    return out;
+  });
 }
+
+export const publicView = async <T extends Row>(env: Env, row: T, viewer: string): Promise<T> => (await publicViews(env, [row], viewer))[0];

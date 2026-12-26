@@ -1,3 +1,4 @@
+import 'media.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -136,7 +137,7 @@ class Identities extends ChangeNotifier {
     await _take(await Api.instance.request('PUT', '/v1/me/identities/$kind', {
       'name': name,
       'about': about,
-      if (photo != null) 'photo': photo.isEmpty ? null : base64Encode(await File(photo).readAsBytes()),
+      if (photo != null) 'photo': photo.isEmpty ? null : base64Encode(await MediaFiles.photoBytes(photo)),
       if (members != null) 'people': members.toList(),
     }));
   }

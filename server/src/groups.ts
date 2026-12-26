@@ -1,6 +1,7 @@
-import { deliver, needsPush, push } from './chat';
-import { notify, pushConfigured } from './fcm';
-import { allowed, faceFor, haveFaces, privacyOf, shownName } from './privacy';
+import { ACK_MS, deliverMany, push } from './chat';
+import { enqueue } from './jobs';
+import { pushConfigured } from './fcm';
+import { allowed, facesFor, photoAllowed, privacyOf, shownNames } from './privacy';
 import { blocked, limit } from './safety';
 import { Env, HttpError, json, now, randomId, readJson } from './util';
 
@@ -18,40 +19,50 @@ async function memberIds(env: Env, gid: string) {
   return r.results.map((x) => x.user_id);
 }
 
-async function info(env: Env, gid: string, viewer: string) {
-  const g = await env.DB.prepare('SELECT id, name, about, photo_ver, created_by, created_at, edit_info, send_messages, community_id FROM groups WHERE id = ?').bind(gid).first();
-  if (!g) return null;
-  const m = await env.DB.prepare(
-    `SELECT gm.user_id AS id, gm.role, gm.identity, u.name, u.phone, u.photo_ver, k.x25519
-       FROM group_members gm JOIN users u ON u.id = gm.user_id LEFT JOIN user_keys k ON k.user_id = gm.user_id
-      WHERE gm.group_id = ? ORDER BY gm.added_at`,
-  )
-    .bind(gid)
-    .all<Member>();
-  const split = await haveFaces(env, m.results.map((x) => x.id));
-  const members = await Promise.all(m.results.map((x) => (split.has(x.id) ? memberView(env, x, viewer) : { ...x, identity: undefined })));
-  return { ...g, members };
+type Member = { group_id: string; id: string; role: string; name: string; phone: string; photo_ver: number; x25519: string | null; identity: string | null; as_name: string | null; as_ver: number | null };
+
+/** Several groups with their members, in a few queries however many groups there are. */
+async function infos(env: Env, gids: string[], viewer: string) {
+  const groups: Record<string, unknown>[] = [];
+  const rows: Member[] = [];
+  for (let i = 0; i < gids.length; i += 90) {
+    const ids = gids.slice(i, i + 90);
+    const [g, m] = await env.DB.batch([
+      env.DB.prepare(`SELECT id, name, about, photo_ver, created_by, created_at, edit_info, send_messages, community_id FROM groups WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids),
+      env.DB.prepare(
+        `SELECT gm.group_id, gm.user_id AS id, gm.role, gm.identity, u.name, u.phone, u.photo_ver, k.x25519, i.name AS as_name, i.photo_ver AS as_ver
+           FROM group_members gm JOIN users u ON u.id = gm.user_id
+           LEFT JOIN user_keys k ON k.user_id = gm.user_id
+           LEFT JOIN identities i ON i.user_id = gm.user_id AND i.kind = gm.identity
+          WHERE gm.group_id IN (${ids.map(() => '?').join(',')}) ORDER BY gm.added_at`,
+      ).bind(...ids),
+    ]);
+    groups.push(...(g.results as Record<string, unknown>[]));
+    rows.push(...(m.results as Member[]));
+  }
+  const chose = (x: Member) => x.id !== viewer && (x.identity === 'main' || !!x.as_name);
+  const [faces, photoOk] = await Promise.all([facesFor(env, rows.map((x) => x.id), viewer), photoAllowed(env, rows.filter(chose).map((x) => x.id), viewer)]);
+  const byGroup = new Map<string, unknown[]>();
+  for (const x of rows) {
+    const { group_id, identity, as_name, as_ver, ...rest } = x;
+    const face = faces.get(x.id);
+    // `name` is what the viewer sees of them anyway; `as` is how they chose to appear in this group.
+    const seen = {
+      ...rest,
+      ...(face ? { name: face.name, photo_ver: face.photo_ver } : {}),
+      ...(chose(x) ? { as: { name: identity === 'main' ? x.name : as_name, photo_ver: photoOk(x.id) ? (identity === 'main' ? x.photo_ver : as_ver) : 0 } } : {}),
+    };
+    byGroup.set(group_id, [...(byGroup.get(group_id) ?? []), seen]);
+  }
+  return groups.map((g) => ({ ...g, members: byGroup.get(g.id as string) ?? [] }));
 }
 
-type Member = { id: string; role: string; identity: string | null; name: string; phone: string; photo_ver: number; x25519: string | null };
-
-/** `name` is what the viewer sees of them anyway; `as` is how they chose to appear in this group. */
-async function memberView(env: Env, x: Member, viewer: string) {
-  const { identity, ...rest } = x;
-  if (x.id === viewer) return rest;
-  const face = await faceFor(env, x.id, viewer);
-  const seen = face ? { ...rest, name: face.name, photo_ver: face.photo_ver } : rest;
-  if (!identity) return seen;
-  const f = identity === 'main' ? x : await env.DB.prepare('SELECT name, photo_ver FROM identities WHERE user_id = ? AND kind = ?').bind(x.id, identity).first<{ name: string; photo_ver: number }>();
-  if (!f) return seen;
-  const photo = await allowed(env, x.id, viewer, (await privacyOf(env, x.id)).photo);
-  return { ...seen, as: { name: f.name, photo_ver: photo ? f.photo_ver : 0 } };
-}
+const info = async (env: Env, gid: string, viewer: string) => (await infos(env, [gid], viewer))[0] ?? null;
 
 /** Tell members (and anyone just removed) that the group changed. Stored, so offline phones get it too. */
 export async function groupEvent(env: Env, gid: string, ev: Record<string, unknown>, extra: string[] = []) {
   const ids = new Set([...(await memberIds(env, gid)), ...extra]);
-  await Promise.all([...ids].map((u) => deliver(env, u, { type: 'group', group: gid, ...ev })));
+  await deliverMany(env, [...ids].map((to) => ({ to, event: { type: 'group', group: gid, ...ev } })));
 }
 
 async function validUsers(env: Env, ids: string[]) {
@@ -92,9 +103,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
 
   if (m === 'GET' && p === '/v1/groups') {
     const r = await env.DB.prepare('SELECT group_id FROM group_members WHERE user_id = ?').bind(me.id).all<{ group_id: string }>();
-    const out = [];
-    for (const x of r.results) out.push(await info(env, x.group_id, me.id));
-    return json({ groups: out.filter(Boolean) });
+    return json({ groups: await infos(env, r.results.map((x) => x.group_id), me.id) });
   }
 
   const g = p.match(/^\/v1\/groups\/([\w-]+)(\/.*)?$/);
@@ -213,35 +222,31 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     await limit(env, 'gmsg', me.id, 120, 60);
     const members = new Set(await memberIds(env, gid));
     const name = (await env.DB.prepare('SELECT name FROM groups WHERE id = ?').bind(gid).first<{ name: string }>())?.name ?? 'Group';
-    let at = t;
     // Only a control message gets this far from a non-admin here; flag it so apps never show it as chat.
     const ctl = settings.send_messages === 'admins' && !admin;
-    await Promise.all(
-      Object.entries(b.bodies ?? {})
-        .filter(([u, body]) => u !== me.id && members.has(u) && typeof body === 'string' && body.length < 64 * 1024)
-        .map(async ([u, body]) => {
-          const ev = await deliver(env, u, { type: 'msg', from: me.id, group: gid, msgId, body, ...(b.silent ? { silent: true } : {}), ...(ctl ? { ctl: true } : {}) });
-          at = ev.at as number;
-          if (!b.silent && !ctl && pushConfigured(env)) {
-            bg(
-              needsPush(env, ev).then(async (yes) => {
-                if (!yes) return;
-                const sender = await shownName(env, me, u, gid);
-                await notify(env, u, name, `${sender}: New message`, {
-                type: 'msg',
-                chat: gid,
-                group: gid,
-                from: me.id,
-                msgId,
-                phone: me.phone,
-                sender,
-                body: body.length < 3000 ? body : '',
-                });
-              }).catch(() => {}),
-            );
-          }
-        }),
+    const sealed = Object.entries(b.bodies ?? {}).filter(([u, body]) => u !== me.id && members.has(u) && typeof body === 'string' && body.length < 64 * 1024);
+    const sent = await deliverMany(
+      env,
+      sealed.map(([to, body]) => ({ to, event: { type: 'msg', from: me.id, group: gid, msgId, body, ...(b.silent ? { silent: true } : {}), ...(ctl ? { ctl: true } : {}) } })),
     );
+    const at = sent[0]?.at ?? t;
+    if (!b.silent && !ctl && pushConfigured(env)) {
+      bg(
+        (async () => {
+          const names = await shownNames(env, me, gid);
+          const bodies = new Map(sealed);
+          const to = (list: typeof sent) =>
+            list.map((x) => {
+              const sender = names(x.to);
+              const body = bodies.get(x.to)!;
+              return { user: x.to, title: name, ev: x.id, body: `${sender}: New message`, data: { sender, body: body.length < 3000 ? body : '' } };
+            });
+          const job = { t: 'notify' as const, body: 'New message', data: { type: 'msg', chat: gid, group: gid, from: me.id, msgId, phone: me.phone } };
+          await enqueue(env, [{ ...job, to: to(sent.filter((x) => !x.live)) }]);
+          await enqueue(env, [{ ...job, to: to(sent.filter((x) => x.live)) }], ACK_MS);
+        })(),
+      );
+    }
     return json({ ok: true, at });
   }
 

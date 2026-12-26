@@ -1,5 +1,5 @@
 // Deploy note: KLIPY_KEY comes from the GitHub secret of the same name (redeploy: TURN keys).
-import { Env, HttpError, json } from './util';
+import { Env, HttpError, json, fetchT } from './util';
 
 type Me = { id: string };
 type Ctx = { req: Request; env: Env; url: URL };
@@ -21,7 +21,7 @@ export async function gifRoute(c: Ctx, me: Me, m: string, p: string): Promise<Re
   const qs = new URLSearchParams({ page: String(page), per_page: '30', customer_id: customer, locale: 'in', content_filter: 'medium' });
   if (q) qs.set('q', q);
   const url = `https://api.klipy.com/api/v1/${encodeURIComponent(key)}/${kind}/${q ? 'search' : 'trending'}?${qs}`;
-  const r = await fetch(url, { cf: { cacheTtl: q ? 300 : 900, cacheEverything: true } } as RequestInit);
+  const r = await fetchT(url, { cf: { cacheTtl: q ? 300 : 900, cacheEverything: true } } as RequestInit, 8000);
   if (!r.ok) throw new HttpError(502, 'GIFS_FAILED', "Couldn't load GIFs. Try again.");
   const j = (await r.json()) as { data?: { data?: Item[]; has_next?: boolean } };
   const pick = (it: Item, size: string, fmt: string) => it.file?.[size]?.[fmt];

@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -129,20 +130,53 @@ class _ExploreChannelsScreenState extends State<ExploreChannelsScreen> {
   void initState() {
     super.initState();
     _load();
+    _scroll.addListener(() {
+      if (_scroll.position.extentAfter < 400) _load(next: true);
+    });
   }
 
-  Future<void> _load() async {
+  final _scroll = ScrollController();
+  int _page = 0, _gen = 0;
+  bool _more = false, _loading = false, _failed = false;
+
+  /// The first page, or with [next] the one after what's shown.
+  Future<void> _load({bool next = false}) async {
+    if (next && (_loading || !_more)) return;
+    final gen = next ? _gen : ++_gen;
+    _loading = true;
     try {
-      final l = await ChannelService.instance.explore(_q);
-      if (mounted) setState(() => _list = l);
+      final (l, more) = await ChannelService.instance.explore(_q, next ? _page + 1 : 0);
+      if (!mounted || gen != _gen) return; // typed on meanwhile
+      setState(() {
+        _page = next ? _page + 1 : 0;
+        final have = {if (next) for (final c in _list ?? <Channel>[]) c.id};
+        _list = [if (next) ...?_list, ...l.where((c) => !have.contains(c.id))];
+        _more = more;
+        _failed = false;
+      });
     } catch (_) {
-      if (mounted) setState(() => _list = []);
+      if (mounted && gen == _gen && !next) setState(() => _failed = true);
+    } finally {
+      if (gen == _gen) _loading = false;
+    }
+  }
+
+  /// Shown as followed right away; undone if the server didn't get it.
+  Future<void> _follow(Channel c) async {
+    setState(() => c.following = true);
+    try {
+      await ChannelService.instance.follow(c.id, true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => c.following = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e is ApiException ? e.message : "Couldn't follow. Check your internet.")));
     }
   }
 
   @override
   void dispose() {
     _deb?.cancel();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -172,13 +206,24 @@ class _ExploreChannelsScreenState extends State<ExploreChannelsScreen> {
           ),
         ),
         Expanded(
-          child: _list == null
-              ? const Center(child: CircularProgressIndicator())
+          child: _failed && (_list ?? []).isEmpty
+              ? EmptyState(icon: Icons.cloud_off_rounded, title: "Couldn't load channels", hint: 'Check your internet.', action: 'Try again', onAction: _load)
+              : _list == null
+              ? const SkeletonList()
               : _list!.isEmpty
-                  ? Center(child: Text(_q.isEmpty ? 'No channels yet. Create the first one!' : 'No channels found', style: TextStyle(color: bc.muted)))
-                  : ListView(children: [
-                      for (final c in _list!)
-                        ListTile(
+                  ? EmptyState(
+                      icon: Icons.campaign_outlined,
+                      title: _q.isEmpty ? 'No channels yet' : 'No channels found',
+                      hint: _q.isEmpty ? 'Be the first: share updates with anyone who follows.' : 'Try another name.',
+                      action: _q.isEmpty ? 'Create a channel' : null,
+                      onAction: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const NewChannelScreen())),
+                    )
+                  : ListView.builder(
+                      controller: _scroll,
+                      itemCount: _list!.length,
+                      itemBuilder: (_, i) {
+                        final c = _list![i];
+                        return ListTile(
                           leading: _ChannelAvatar(name: c.name, size: 46),
                           title: Text(c.name, style: TextStyle(fontWeight: FontWeight.w700, color: bc.text)),
                           subtitle: Text('${_count(c.followers)} followers${c.description.isEmpty ? '' : ' · ${c.description}'}',
@@ -187,15 +232,13 @@ class _ExploreChannelsScreenState extends State<ExploreChannelsScreen> {
                               ? Icon(Icons.check_circle_rounded, color: context.primary)
                               : FilledButton.tonal(
                                   style: FilledButton.styleFrom(minimumSize: const Size(80, 36)),
-                                  onPressed: () async {
-                                    await ChannelService.instance.follow(c.id, true);
-                                    setState(() => c.following = true);
-                                  },
+                                  onPressed: () => _follow(c),
                                   child: const Text('Follow'),
                                 ),
                           onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChannelScreen(id: c.id, name: c.name))),
-                        ),
-                    ]),
+                        );
+                      },
+                    ),
         ),
       ]),
     );
@@ -275,11 +318,15 @@ class _ChannelScreenState extends State<ChannelScreen> {
     super.initState();
     _load();
     ChannelService.instance.listen(widget.id, _load);
+    _scroll.addListener(() {
+      if (_scroll.position.extentAfter < 600) _loadOlder();
+    });
   }
 
   @override
   void dispose() {
     ChannelService.instance.unlisten(widget.id);
+    _scroll.dispose();
     _ctrl.dispose();
     super.dispose();
   }
@@ -290,13 +337,75 @@ class _ChannelScreenState extends State<ChannelScreen> {
       if (!mounted) return;
       setState(() {
         _ch = c;
-        _posts = p;
+        // Older pages that were already loaded stay.
+        final oldest = p.isEmpty ? null : p.last.at;
+        final kept = oldest == null ? <ChannelPost>[] : _posts.where((x) => x.at.isBefore(oldest)).toList();
+        _posts = [...p, ...kept];
+        if (kept.isEmpty) _older = p.length >= ChannelService.pageSize;
         _error = null;
       });
       unawaited(ChannelService.instance.markSeen(widget.id));
     } catch (e) {
       if (mounted) setState(() => _error = e is ApiException ? e.message : "Couldn't load. Pull to try again.");
     }
+  }
+
+  final _scroll = ScrollController();
+  bool _older = false, _loadingOlder = false;
+
+  Future<void> _loadOlder() async {
+    if (!_older || _loadingOlder || _posts.isEmpty) return;
+    _loadingOlder = true;
+    try {
+      final (_, p) = await ChannelService.instance.open(widget.id, before: _posts.last.at);
+      if (mounted) {
+        setState(() {
+          _posts = [..._posts, ...p];
+          _older = p.length >= ChannelService.pageSize;
+        });
+      }
+    } catch (_) {
+      // The next scroll tries again.
+    } finally {
+      _loadingOlder = false;
+    }
+  }
+
+  /// Changes the screen at once, tells the server, and puts it back if that failed.
+  Future<void> _now(void Function() change, void Function() undo, Future<void> Function() send) async {
+    setState(change);
+    try {
+      await send();
+    } catch (e) {
+      if (!mounted) return;
+      setState(undo);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e is ApiException ? e.message : "That didn't work. Check your internet.")));
+    }
+  }
+
+  Future<void> _follow(Channel c, bool on) => _now(() {
+        c.following = on;
+        c.followers += on ? 1 : -1;
+      }, () {
+        c.following = !on;
+        c.followers += on ? -1 : 1;
+      }, () => ChannelService.instance.follow(c.id, on));
+
+  Future<void> _delete(ChannelPost p) {
+    final i = _posts.indexOf(p);
+    return _now(() => _posts = [..._posts]..remove(p), () => _posts = [..._posts]..insert(i.clamp(0, _posts.length), p), () => ChannelService.instance.deletePost(widget.id, p.id));
+  }
+
+  /// The reactions of a post after I choose [e] (null = take mine back).
+  static List<({String e, int n, bool mine})> _reacted(List<({String e, int n, bool mine})> l, String? e) {
+    final out = [
+      for (final r in l)
+        if (r.mine ? r.n > 1 : true) (e: r.e, n: r.mine ? r.n - 1 : r.n, mine: false)
+    ];
+    if (e == null) return out;
+    final i = out.indexWhere((r) => r.e == e);
+    i < 0 ? out.add((e: e, n: 1, mine: true)) : out[i] = (e: e, n: out[i].n + 1, mine: true);
+    return out;
   }
 
   Future<void> _post({String? photo}) async {
@@ -338,10 +447,10 @@ class _ChannelScreenState extends State<ChannelScreen> {
       ),
     );
     if (e == null) return;
-    try {
-      await ChannelService.instance.react(widget.id, p.id, e == mine ? null : e);
-      await _load();
-    } catch (_) {}
+    if (!mounted) return;
+    final before = p.reactions;
+    final now = e == mine ? null : e;
+    await _now(() => p.reactions = _reacted(before, now), () => p.reactions = before, () => ChannelService.instance.react(widget.id, p.id, now));
   }
 
   @override
@@ -375,8 +484,7 @@ class _ChannelScreenState extends State<ChannelScreen> {
                     ),
                   );
                 } else if (v == 'unfollow') {
-                  await ChannelService.instance.follow(c.id, false);
-                  await _load();
+                  await _follow(c, false);
                 } else if (v == 'delete') {
                   final ok = await showDialog<bool>(
                     context: context,
@@ -407,28 +515,27 @@ class _ChannelScreenState extends State<ChannelScreen> {
         child: Column(children: [
           Expanded(
             child: _error != null && c == null
-                ? Center(child: Text(_error!, style: TextStyle(color: bc.muted)))
+                ? EmptyState(icon: Icons.cloud_off_rounded, title: "Couldn't open this channel", hint: _error, action: 'Try again', onAction: _load)
                 : c == null
-                    ? const Center(child: CircularProgressIndicator())
+                    ? const SkeletonList()
                     : RefreshIndicator(
                         onRefresh: _load,
                         child: _posts.isEmpty
                             ? ListView(children: [
                                 const SizedBox(height: 120),
-                                Center(child: Text(c.mine ? 'Write your first update below' : 'No updates yet', style: TextStyle(color: bc.muted))),
+                                EmptyState(icon: Icons.campaign_outlined, title: 'No updates yet', hint: c.mine ? 'Write your first one below.' : 'New posts show up here.'),
                               ])
                             : ListView.builder(
+                                controller: _scroll,
                                 reverse: true,
                                 padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
                                 itemCount: _posts.length,
                                 itemBuilder: (_, i) => _PostBubble(
+                                  key: ValueKey(_posts[i].id),
                                   post: _posts[i],
                                   owner: c.mine,
                                   onReact: () => _react(_posts[i]),
-                                  onDelete: () async {
-                                    await ChannelService.instance.deletePost(widget.id, _posts[i].id);
-                                    await _load();
-                                  },
+                                  onDelete: () => _delete(_posts[i]),
                                 ),
                               ),
                       ),
@@ -485,10 +592,7 @@ class _ChannelScreenState extends State<ChannelScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
                 child: FilledButton(
-                  onPressed: () async {
-                    await ChannelService.instance.follow(c.id, true);
-                    await _load();
-                  },
+                  onPressed: () => _follow(c, true),
                   child: const Text('Follow'),
                 ),
               ),
@@ -504,7 +608,7 @@ class _PostBubble extends StatefulWidget {
   final bool owner;
   final VoidCallback onReact;
   final VoidCallback onDelete;
-  const _PostBubble({required this.post, required this.owner, required this.onReact, required this.onDelete});
+  const _PostBubble({super.key, required this.post, required this.owner, required this.onReact, required this.onDelete});
 
   @override
   State<_PostBubble> createState() => _PostBubbleState();
@@ -559,16 +663,20 @@ class _PostBubbleState extends State<_PostBubble> {
         onDoubleTap: widget.onReact,
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 5),
-          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.82),
+          constraints: BoxConstraints(maxWidth: chatWidth(context, 0.82)),
           padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
           decoration: BoxDecoration(color: bc.inBubble, borderRadius: BorderRadius.circular(16)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             if (md != null)
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: _photo != null
-                    ? Image.file(File(_photo!), fit: BoxFit.cover, width: double.infinity)
-                    : AspectRatio(aspectRatio: 4 / 3, child: Container(color: bc.raised, child: const Center(child: CircularProgressIndicator(strokeWidth: 2)))),
+                // Its size is known before it is here, so the posts don't jump.
+                child: AspectRatio(
+                  aspectRatio: (((md['w'] as num?) ?? 4) / ((md['h'] as num?) ?? 3)).clamp(0.6, 2.2).toDouble(),
+                  child: _photo != null
+                      ? Image.file(File(_photo!), fit: BoxFit.cover, cacheWidth: 1000, width: double.infinity)
+                      : Container(color: bc.raised, child: const Center(child: CircularProgressIndicator(strokeWidth: 2))),
+                ),
               ),
             if (p.text.isNotEmpty)
               Padding(

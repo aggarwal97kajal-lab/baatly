@@ -1,3 +1,4 @@
+import '../../widgets/states.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -524,7 +525,7 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
           if (_error != null)
             Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: bc.muted)))
           else if (list == null)
-            const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+            const SkeletonList(count: 3, nested: true)
           else ...[
             for (final s in list)
               ListTile(
@@ -695,7 +696,7 @@ class _SupportScreenState extends State<SupportScreen> {
               Wrap(spacing: 10, runSpacing: 10, children: [
                 for (final p in _shots)
                   Stack(clipBehavior: Clip.none, children: [
-                    ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(File(p), width: 96, height: 120, fit: BoxFit.cover)),
+                    ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.file(File(p), cacheWidth: 300, width: 96, height: 120, fit: BoxFit.cover)),
                     Positioned(
                       right: -8,
                       top: -8,

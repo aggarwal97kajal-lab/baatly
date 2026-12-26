@@ -1,5 +1,6 @@
 import { push } from './chat';
 import { limit } from './safety';
+import { enqueue } from './jobs';
 import { Env, HttpError, json, now, randomId, readJson } from './util';
 
 type Me = { id: string; name: string; phone: string };
@@ -16,6 +17,25 @@ const pub = (c: Ch, me: string, following: boolean) => ({
   following,
 });
 
+const PAGE = 30;
+const CACHE_MS = 30_000;
+const cache = new Map<string, { at: number; rows: Ch[] }>();
+
+/** The same list for everybody who browses, so it's kept in memory for half a minute. One more than a page: is there a next one? */
+async function topChannels(env: Env, q: string, page: number): Promise<Ch[]> {
+  const k = `${page}|${q}`;
+  const hit = cache.get(k);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.rows;
+  const rows = (
+    await env.DB.prepare('SELECT * FROM channels WHERE instr(lower(name), ?) > 0 OR ? = \'\' ORDER BY followers DESC, last_post DESC, id LIMIT ? OFFSET ?')
+      .bind(q, q, PAGE + 1, page * PAGE)
+      .all<Ch>()
+  ).results;
+  if (cache.size > 200) cache.clear();
+  cache.set(k, { at: Date.now(), rows });
+  return rows;
+}
+
 export async function channelRoute(c: Ctx, me: Me, m: string, p: string): Promise<Response | null> {
   const env = c.env;
   const t = now();
@@ -31,6 +51,7 @@ export async function channelRoute(c: Ctx, me: Me, m: string, p: string): Promis
       env.DB.prepare('INSERT INTO channels (id, name, description, owner, followers, created_at) VALUES (?,?,?,?,1,?)').bind(id, name, String(b.description ?? '').slice(0, 500), me.id, t),
       env.DB.prepare('INSERT INTO channel_followers (channel_id, user_id, at) VALUES (?,?,?)').bind(id, me.id, t),
     ]);
+    cache.clear();
     const ch = (await env.DB.prepare('SELECT * FROM channels WHERE id = ?').bind(id).first<Ch>())!;
     return json({ channel: pub(ch, me.id, true) });
   }
@@ -45,15 +66,15 @@ export async function channelRoute(c: Ctx, me: Me, m: string, p: string): Promis
 
   if (m === 'GET' && p === '/v1/channels/explore') {
     const q = (c.url.searchParams.get('q') ?? '').trim().toLowerCase().slice(0, 40);
-    const r = q
-      ? await env.DB.prepare('SELECT * FROM channels WHERE lower(name) LIKE ? ORDER BY followers DESC LIMIT 50').bind(`%${q}%`).all<Ch>()
-      : await env.DB.prepare('SELECT * FROM channels ORDER BY followers DESC, last_post DESC LIMIT 50').all<Ch>();
+    const page = Math.min(200, Math.max(0, Number(c.url.searchParams.get('page')) || 0));
+    const found = await topChannels(env, q, page);
+    const r = { results: found.slice(0, PAGE) };
     const ids = r.results.map((x) => x.id);
     const mine = ids.length
       ? await env.DB.prepare(`SELECT channel_id FROM channel_followers WHERE user_id = ? AND channel_id IN (${ids.map(() => '?').join(',')})`).bind(me.id, ...ids).all<{ channel_id: string }>()
       : { results: [] as { channel_id: string }[] };
     const f = new Set(mine.results.map((x) => x.channel_id));
-    return json({ channels: r.results.map((x) => pub(x, me.id, f.has(x.id))) });
+    return json({ channels: r.results.map((x) => pub(x, me.id, f.has(x.id))), more: found.length > PAGE });
   }
 
   const g = p.match(/^\/v1\/channels\/([\w-]+)(?:\/(follow|posts)(?:\/([\w-]+)(?:\/(react))?)?)?$/);
@@ -124,10 +145,7 @@ export async function channelRoute(c: Ctx, me: Me, m: string, p: string): Promis
     ]);
     // Tell followers who are online (no notification, like WhatsApp channels).
     bg(
-      (async () => {
-        const f = await env.DB.prepare('SELECT user_id FROM channel_followers WHERE channel_id = ? AND user_id != ? LIMIT 1000').bind(ch.id, me.id).all<{ user_id: string }>();
-        await Promise.all(f.results.map((x) => push(env, x.user_id, { type: 'channel', channel: ch.id }).catch(() => 0)));
-      })(),
+      enqueue(env, [{ t: 'channel', channel: ch.id, skip: me.id, after: '' }]),
     );
     return json({ post: { id, text, media: b.media ?? null, at: t, reactions: [] } });
   }

@@ -1,4 +1,5 @@
-import 'dart:convert';
+import '../../data/api.dart';
+import '../../widgets/states.dart';
 import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 import 'package:http/http.dart' as http;
 import 'dart:async';
@@ -19,42 +20,20 @@ const _ua = 'app.baatly.baatly';
 
 TileLayer _tileLayer() => TileLayer(urlTemplate: _tiles, userAgentPackageName: _ua, maxZoom: 19);
 
-/// Set at build time from the OLA_MAPS_API_KEY secret. Empty: OpenStreetMap.
-const _olaKey = String.fromEnvironment('OLA_MAPS_API_KEY');
-
-/// Ola wants the key on every request. The plug-in downloads tiles with its own
-/// client, so the key is also written into the tile links of the style.
-class _OlaClient extends http.BaseClient {
-  final _inner = http.Client();
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    final url = request.url;
-    if (!url.host.endsWith('olamaps.io')) return _inner.send(request);
-    final keyed = url.replace(queryParameters: {...url.queryParameters, 'api_key': _olaKey});
-    final res = await _inner.send(http.Request(request.method, keyed)..headers.addAll(request.headers));
-    if (res.statusCode != 200 || !(res.headers['content-type'] ?? '').contains('json')) return res;
-    var body = await res.stream.bytesToString();
-    try {
-      final json = jsonDecode(body) as Map<String, dynamic>;
-      // TileJSON has "tiles" at the top, a style has it inside each source.
-      for (final src in [json, ...?(json['sources'] as Map?)?.values]) {
-        final tiles = (src as Map)['tiles'];
-        if (tiles is List) {
-          src['tiles'] = [for (final t in tiles) '$t'.contains('api_key=') ? t : '$t${'$t'.contains('?') ? '&' : '?'}api_key=$_olaKey'];
-        }
-      }
-      body = jsonEncode(json);
-    } catch (_) {}
-    final bytes = utf8.encode(body);
-    return http.StreamedResponse(Stream.value(bytes), res.statusCode, contentLength: bytes.length, headers: res.headers, request: res.request);
-  }
-}
-
+/// Ola Maps, by way of our server: the key stays there. Null when it isn't set up (then OpenStreetMap).
 Future<vt.Style>? _olaLoad;
-Future<vt.Style> _loadOla() => _olaLoad ??= vt.StyleReader(uri: 'https://api.olamaps.io/tiles/vector/v1/styles/default-light-standard/style.json', httpClient: _OlaClient(), cache: false).read().catchError((Object e) {
-      _olaLoad = null;
-      throw e;
-    });
+final _olaOn = ValueNotifier(false);
+Future<vt.Style> _loadOla() => _olaLoad ??= () async {
+      try {
+        final d = await Api.instance.request('GET', '/v1/maps');
+        final style = await vt.StyleReader(uri: d['style'] as String, httpClient: http.Client(), cache: false).read().timeout(const Duration(seconds: 15));
+        _olaOn.value = true;
+        return style;
+      } catch (_) {
+        _olaLoad = null;
+        rethrow;
+      }
+    }();
 
 class _BaseMap extends StatefulWidget {
   const _BaseMap();
@@ -63,10 +42,9 @@ class _BaseMap extends StatefulWidget {
 }
 
 class _BaseMapState extends State<_BaseMap> {
-  late final Future<vt.Style>? _style = _olaKey.isEmpty ? null : _loadOla();
+  late final Future<vt.Style> _style = _loadOla();
   @override
   Widget build(BuildContext context) {
-    if (_style == null) return _tileLayer();
     return FutureBuilder<vt.Style>(
       future: _style,
       builder: (context, snap) {
@@ -84,7 +62,10 @@ Widget _attribution() => Positioned(
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
         color: Colors.white70,
-        child: const Text(_olaKey == '' ? '© OpenStreetMap' : '© Ola Maps · © OpenStreetMap', style: TextStyle(fontSize: 9, color: Colors.black87)),
+        child: ValueListenableBuilder(
+          valueListenable: _olaOn,
+          builder: (_, on, __) => Text(on ? '© Ola Maps · © OpenStreetMap' : '© OpenStreetMap', style: const TextStyle(fontSize: 9, color: Colors.black87)),
+        ),
       ),
     );
 
@@ -248,7 +229,7 @@ class LocationContent extends StatelessWidget {
     final live = md['live'] == true;
     final until = DateTime.fromMillisecondsSinceEpoch((md['until'] as int?) ?? 0);
     final active = live && md['stopped'] != true && until.isAfter(DateTime.now());
-    final w = MediaQuery.of(context).size.width * 0.64;
+    final w = chatWidth(context, 0.64);
     String hm(DateTime t) => '${t.hour % 12 == 0 ? 12 : t.hour % 12}:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'AM' : 'PM'}';
     return SizedBox(
       width: w,

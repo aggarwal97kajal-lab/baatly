@@ -1,20 +1,9 @@
+import { log } from './log';
+import { hashPin, isCurrent, pbkdf2, pinMatches } from './pin';
 import { Env, HttpError, json, now, randomId, readJson } from './util';
 
 const RESET_WAIT_MS = 7 * 86400_000;
 const TICKET_MS = 15 * 60_000;
-
-function b64(buf: ArrayBuffer | Uint8Array) {
-  const u = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-  let s = '';
-  for (const x of u) s += String.fromCharCode(x);
-  return btoa(s);
-}
-
-export async function hashPin(pin: string, salt: string) {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: 100_000 }, key, 256);
-  return b64(bits);
-}
 
 type Row = { user_id: string; hash: string; salt: string; reset_at: number | null; fails: number; locked_until: number | null };
 
@@ -33,8 +22,17 @@ export async function needsPin(env: Env, userId: string, device: string): Promis
   return { ticket: id, resetAt: r.reset_at };
 }
 
+/**
+ * Replaces a PIN's hash by Argon2id. Runs after the reply: if this server isn't allowed
+ * enough computing time for it, the old hash simply stays and the PIN keeps working.
+ */
+async function upgrade(env: Env, userId: string, pin: string, salt: string, old: string) {
+  const hash = await hashPin(env, pin, salt);
+  await env.DB.prepare('UPDATE two_step SET hash = ? WHERE user_id = ? AND hash = ?').bind(hash, userId, old).run();
+}
+
 /** POST /v1/auth/pin {ticket, pin} → user id when right. */
-export async function checkPinTicket(env: Env, ticket: string, pin: string): Promise<{ userId: string; device: string }> {
+export async function checkPinTicket(env: Env, ticket: string, pin: string, later?: (p: Promise<unknown>) => void): Promise<{ userId: string; device: string }> {
   const t = await env.DB.prepare('SELECT * FROM pin_tickets WHERE id = ?').bind(ticket).first<{ user_id: string; device: string; expires_at: number }>();
   if (!t || t.expires_at < now()) throw new HttpError(400, 'TICKET_EXPIRED', 'Please verify your number again.');
   const r = await env.DB.prepare('SELECT * FROM two_step WHERE user_id = ?').bind(t.user_id).first<Row>();
@@ -43,11 +41,19 @@ export async function checkPinTicket(env: Env, ticket: string, pin: string): Pro
     const mins = Math.ceil((r.locked_until - now()) / 60000);
     throw new HttpError(429, 'PIN_LOCKED', `Too many wrong PINs. Try again in ${mins} min.`);
   }
-  if ((await hashPin(pin, r.salt)) !== r.hash) {
-    const fails = r.fails + 1;
+  // Counted before checking, in one step: many guesses sent at the same moment can't slip under the limit.
+  const n = await env.DB.prepare('UPDATE two_step SET fails = fails + 1 WHERE user_id = ? AND fails = ? RETURNING fails').bind(t.user_id, r.fails).first<{ fails: number }>();
+  if (!n) throw new HttpError(429, 'SLOW_DOWN', 'Please try again.');
+  if (!(await pinMatches(env, pin, r.salt, r.hash))) {
+    const fails = n.fails;
     const lock = fails >= 5 ? now() + Math.min(24 * 3600_000, 2 ** (fails - 5) * 3600_000) : null;
-    await env.DB.prepare('UPDATE two_step SET fails = ?, locked_until = ? WHERE user_id = ?').bind(fails, lock, t.user_id).run();
+    if (lock) await env.DB.prepare('UPDATE two_step SET locked_until = ? WHERE user_id = ?').bind(lock, t.user_id).run();
+    log.warn('wrong PIN', { user: t.user_id, fails });
     throw new HttpError(400, 'WRONG_PIN', fails >= 5 ? 'Wrong PIN. Locked for a while.' : 'Wrong PIN');
+  }
+  if (!isCurrent(env, r.hash)) {
+    const up = upgrade(env, t.user_id, pin, r.salt, r.hash);
+    later ? later(up) : await up;
   }
   await env.DB.prepare('UPDATE two_step SET fails = 0, locked_until = NULL, reset_at = NULL WHERE user_id = ?').bind(t.user_id).run();
   await env.DB.prepare('DELETE FROM pin_tickets WHERE id = ?').bind(ticket).run();
@@ -69,7 +75,7 @@ export async function startPinReset(env: Env, c: { req: Request }) {
 }
 
 /** Signed-in: GET/PUT/DELETE /v1/me/two-step */
-export async function twoStepRoute(c: { req: Request; env: Env }, userId: string, m: string): Promise<Response> {
+export async function twoStepRoute(c: { req: Request; env: Env; later?: (p: Promise<unknown>) => void }, userId: string, m: string): Promise<Response> {
   const env = c.env;
   if (m === 'GET') {
     const r = await env.DB.prepare('SELECT reset_at FROM two_step WHERE user_id = ?').bind(userId).first<{ reset_at: number | null }>();
@@ -80,10 +86,12 @@ export async function twoStepRoute(c: { req: Request; env: Env }, userId: string
     const pin = String(b.pin ?? '');
     if (!/^\d{6}$/.test(pin)) throw new HttpError(400, 'BAD_PIN', 'PIN must be 6 digits');
     const salt = randomId();
-    const hash = await hashPin(pin, salt);
+    const hash = await pbkdf2(pin, salt);
     await env.DB.prepare(
       'INSERT INTO two_step (user_id, hash, salt) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET hash = excluded.hash, salt = excluded.salt, reset_at = NULL, fails = 0, locked_until = NULL',
     ).bind(userId, hash, salt).run();
+    const up = upgrade(env, userId, pin, salt, hash);
+    c.later ? c.later(up) : await up;
     return json({ ok: true });
   }
   if (m === 'DELETE') {

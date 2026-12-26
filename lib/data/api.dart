@@ -187,7 +187,7 @@ class Api {
     if (_token != null) req.headers['authorization'] = 'Bearer $_token';
     http.Response r;
     try {
-      r = await http.Response.fromStream(await _http.send(req).timeout(const Duration(minutes: 4)));
+      r = await _http.send(req).then(http.Response.fromStream).timeout(const Duration(minutes: 4));
     } catch (_) {
       throw ApiException(0, 'NETWORK', "Couldn't upload. Check your internet.");
     }
@@ -276,7 +276,7 @@ class Api {
     if (_token != null) req.headers['authorization'] = 'Bearer $_token';
     http.Response r;
     try {
-      r = await http.Response.fromStream(await _http.send(req).timeout(const Duration(minutes: 4)));
+      r = await _http.send(req).then(http.Response.fromStream).timeout(const Duration(minutes: 4));
     } catch (_) {
       throw ApiException(0, 'NETWORK', "Couldn't download. Check your internet.");
     }
@@ -301,7 +301,7 @@ class Api {
     if (body != null) req.body = jsonEncode(body);
     http.Response r;
     try {
-      r = await http.Response.fromStream(await _http.send(req).timeout(const Duration(seconds: 20)));
+      r = await _http.send(req).then(http.Response.fromStream).timeout(const Duration(seconds: 20));
     } catch (_) {
       throw ApiException(0, 'NETWORK', "Can't reach the server. Check your internet and try again.");
     }
@@ -354,7 +354,7 @@ class Api {
     try {
       final req = http.Request(method, uri)..headers.addAll(headers);
       if (body != null) req.body = jsonEncode(body);
-      r = await http.Response.fromStream(await _http.send(req).timeout(const Duration(seconds: 20)));
+      r = await _http.send(req).then(http.Response.fromStream).timeout(const Duration(seconds: 20));
     } catch (_) {
       throw ApiException(0, 'NETWORK', 'Can\'t reach the server. Check your internet and try again.');
     }
