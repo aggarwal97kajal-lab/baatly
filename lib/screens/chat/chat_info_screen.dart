@@ -97,6 +97,7 @@ class ChatInfoScreen extends StatelessWidget {
           return AppBar(
           backgroundColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,
+          shape: const Border(), // no line across the photo
           scrolledUnderElevation: 0,
           systemOverlayStyle: barsFor(context, d),
           flexibleSpace: Opacity(opacity: title, child: const SizedBox.expand(child: TopFade())),
