@@ -1880,6 +1880,9 @@ class Messenger {
 
   String? get myId => _uid;
 
+  /// Someone's encryption key, if this phone knows it.
+  String? keyOf(String user) => _peers[user]?.key;
+
   // ------------------------------------------------------------------ screen share
   /// My sharing is over: the card says so on both phones.
   Future<void> endScreen(Chat chat, Message m) async {

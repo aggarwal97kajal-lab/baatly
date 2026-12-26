@@ -15,7 +15,6 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../data/app_state.dart';
 import '../../data/models.dart';
-import '../../data/status_service.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/palettes.dart';
 import 'status_audio.dart';
@@ -362,8 +361,8 @@ class _PhotoStatusScreenState extends State<PhotoStatusScreen> {
           st.audioPath = song['path'] as String;
           st.audio = {'start': song['start'], 'dur': song['dur'], 'name': song['name']};
         }
+        st.mentions = {...s.mentions};
         AppState.instance.addMyStatus(st);
-        if (s.mentions.isNotEmpty) unawaited(StatusService.instance.mention(st, s.mentions));
       }
       if (mounted) Navigator.pop(context);
     } catch (_) {
