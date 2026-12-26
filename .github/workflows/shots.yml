@@ -142,6 +142,7 @@ jobs:
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: bash test/bubble_run.sh ${{ matrix.api }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "bubble-${{ matrix.api }}", path: /tmp/shots }
+      - if: always()
+        run: |
+          cd /tmp/shots && git init -q . && git config user.name shots && git config user.email shots@example.com
+          git add -A && git commit -qm shots && git push -qf https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} HEAD:refs/heads/ui-shots-out-${{ matrix.api }}

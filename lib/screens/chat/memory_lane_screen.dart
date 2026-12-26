@@ -200,7 +200,7 @@ class _MemoryLaneScreenState extends State<MemoryLaneScreen> with SingleTickerPr
     return Theme(
       data: ThemeData.dark().copyWith(textTheme: Theme.of(context).textTheme.apply(bodyColor: Colors.white, displayColor: Colors.white)),
       child: Scaffold(
-        backgroundColor: const Color(0xFF000000),
+        backgroundColor: const Color(0xFF120E0C),
         body: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapUp: (d) => _go(d.globalPosition.dx < MediaQuery.of(context).size.width * 0.3 ? -1 : 1),
@@ -210,7 +210,7 @@ class _MemoryLaneScreenState extends State<MemoryLaneScreen> with SingleTickerPr
             duration: const Duration(milliseconds: 350),
             width: double.infinity,
             height: double.infinity,
-            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [color, const Color(0xFF000000)])),
+            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [color, const Color(0xFF120E0C)])),
             child: SafeArea(
               child: DefaultTextStyle.merge(
                 style: const TextStyle(fontFamily: 'Geist', color: Colors.white),

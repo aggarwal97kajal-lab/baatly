@@ -94,7 +94,7 @@ void main() {
   one('02stories', () => const HomeShell(), then: (t) => t.tap(find.byIcon(Icons.amp_stories_outlined)));
   one('03calls', () => const HomeShell(), then: (t) => t.tap(find.byIcon(Icons.call_outlined).last));
   one('04community', () => const HomeShell(), then: (t) => t.tap(find.byIcon(Icons.groups_outlined).last));
-  one('05you', () => const HomeShell(), then: (t) => t.tap(find.byIcon(Icons.person_outline_rounded).last));
+  one('05you', () => const YouTab());
   one('06chat', () => ChatScreen(chat: c[0]));
   one('07chatsdark', () => const HomeShell(), dark: true);
   one('08youdark', () => const YouTab(), dark: true);
