@@ -19,15 +19,16 @@ class PrivacyShield extends StatefulWidget {
   static const off = 0, blur = 1, hide = 2;
   static const _ch = MethodChannel('baatly/privacy');
 
-  /// "Hide completely": Android itself keeps the picture out of recent apps.
-  /// Before Android 13 that is only possible by blocking screenshots as well.
+  /// Android often takes its picture for recent apps before any blur is drawn (seen in
+  /// 3 of 4 tries after Home), so Android 13+ is told to take none, in both modes.
+  /// Before Android 13 that is only possible by blocking screenshots as well: "Hide completely".
   static Future<void> apply() async {
-    final want = AppState.instance.shield == hide;
+    final mode = AppState.instance.shield;
     var done = false;
     try {
-      done = await _ch.invokeMethod<bool>('hideInRecents', want) ?? false;
+      done = await _ch.invokeMethod<bool>('hideInRecents', mode != off) ?? false;
     } catch (_) {}
-    SecureScreen.forRecents = want && !done;
+    SecureScreen.forRecents = mode == hide && !done;
     await SecureScreen.refresh();
   }
 
@@ -43,6 +44,13 @@ class _PrivacyShieldState extends State<PrivacyShield> with WidgetsBindingObserv
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     PrivacyShield.apply();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Ready before it is needed: there is time for one frame only.
+    precacheImage(const AssetImage('assets/brand/mark_white.png'), context);
   }
 
   @override

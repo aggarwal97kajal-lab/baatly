@@ -132,8 +132,8 @@ class PrivacyScreen extends StatelessWidget {
               child: Text('Privacy Shield, when you leave BAATLY', style: TextStyle(color: bc.muted)),
             ),
             for (final (v, t, d) in const [
-              (PrivacyShield.blur, 'Blur', 'Chats are blurred in recent apps. A few phones may show them for a moment.'),
-              (PrivacyShield.hide, 'Hide completely', 'Recent apps show an empty screen. On Android 12 and older this also blocks screenshots.'),
+              (PrivacyShield.blur, 'Blur', 'Chats blur as you leave, and recent apps show an empty screen. On Android 12 and older, recent apps may still show the chat.'),
+              (PrivacyShield.hide, 'Hide completely', 'For Android 12 and older: recent apps never show a chat, but screenshots are blocked too'),
               (PrivacyShield.off, 'Off', 'Recent apps show what was open'),
             ])
               ListTile(

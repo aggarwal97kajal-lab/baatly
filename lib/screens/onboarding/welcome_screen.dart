@@ -40,7 +40,7 @@ class WelcomeScreen extends StatelessWidget {
                         FilledButton(
                           style: FilledButton.styleFrom(backgroundColor: Mitti.terracottaLight, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(60)),
                           onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PhoneScreen())),
-                          child: const Text('Continue with phone number'),
+                          child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Continue with phone number')),
                         ),
                         const SizedBox(height: 18),
                         const Center(
@@ -75,10 +75,7 @@ class _Friends extends StatelessWidget {
           LayoutId(id: 1, child: Image.asset('assets/brand/welcome.webp', fit: BoxFit.fill, excludeFromSemantics: true, filterQuality: FilterQuality.medium)),
           LayoutId(
             id: 2,
-            child: const Padding(
-              padding: EdgeInsets.only(left: 13), // the last letter's spacing
-              child: Text('BAATLY', style: TextStyle(fontSize: 33, height: 1, fontWeight: FontWeight.w600, letterSpacing: 13, color: Color(0xFFF9EBD2))),
-            ),
+            child: const Text('BAATLY', style: TextStyle(fontSize: 33, height: 1, fontWeight: FontWeight.w600, letterSpacing: 13, color: Color(0xFFF9EBD2))),
           ),
         ],
       );
