@@ -180,7 +180,10 @@ class _MeltingPhotoState extends State<MeltingPhoto> {
         final p = (s / widget.over).clamp(0.0, 1.0);
         return Transform.translate(
           offset: Offset(0, s * widget.lag),
-          child: ClipRect(
+          // Gone means gone: no hair-thin edge left over.
+          child: Opacity(
+            opacity: p < 1 ? 1 : 0,
+            child: ClipRect(
             child: Stack(fit: StackFit.expand, children: [
               Transform.scale(
                 scale: 1 + 0.14 * p,
@@ -193,7 +196,7 @@ class _MeltingPhotoState extends State<MeltingPhoto> {
               // Fading into the page's own colour costs less than making it see-through.
               if (p > 0) IgnorePointer(child: ColoredBox(color: bg.withOpacity(ease01((p - 0.35) / 0.65)))),
             ]),
-          ),
+          )),
         );
       },
     );

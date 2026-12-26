@@ -102,7 +102,7 @@ void main() {
     await g.up();
   }
   one('01stories', () => const HomeShell(), then: (t) => t.tap(find.byIcon(Icons.amp_stories_outlined)));
-  one('02storiesend', () => const HomeShell(), then: (t) async { AppState.instance.hiddenStatus = {'u2', 'u3'}; await t.tap(find.byIcon(Icons.amp_stories_outlined)); await t.pump(const Duration(milliseconds: 600)); await t.drag(find.text('Add\nstory'), const Offset(-900, 0)); });
+  one('02storiesend', () { AppState.instance.hiddenStatus = {'u2', 'u3'}; return const StatusTab(); }, then: (t) => t.drag(find.text('Add\nstory'), const Offset(-900, 0)));
   one('03hidden', () => const HiddenUpdatesScreen());
   one('04you', () => const YouTab());
   one('05you80', () => const YouTab(), then: (t) => up(t, 80));
