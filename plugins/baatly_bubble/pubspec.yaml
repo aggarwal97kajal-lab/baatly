@@ -1,0 +1,16 @@
+name: baatly_bubble
+description: Chat bubbles over other apps (Android). A plugin, so the background part of BAATLY can use it too.
+version: 1.0.0
+publish_to: "none"
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+  flutter: ">=3.3.0"
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: app.baatly.bubble
+        pluginClass: BaatlyBubblePlugin

@@ -97,6 +97,24 @@ export async function photoAllowed(env: Env, owners: string[], viewer: string) {
   return (owner: string) => ok(owner, 'photo');
 }
 
+/** Everyone who has me saved and sees my main photo: not hidden by Privacy, no other identity for them. */
+export async function photoViewers(env: Env, me: string): Promise<string[]> {
+  const rule = (await privacyOf(env, me)).photo;
+  if (rule.m === 3) return [];
+  const [who, mine, circle, kinds, blocks] = await env.DB.batch([
+    env.DB.prepare('SELECT user_id AS id FROM user_contacts WHERE contact_id = ? LIMIT 1000').bind(me),
+    env.DB.prepare('SELECT contact_id AS id FROM user_contacts WHERE user_id = ?').bind(me),
+    env.DB.prepare('SELECT p.person_id AS id FROM identity_people p JOIN identities i ON i.user_id = p.user_id AND i.kind = p.kind WHERE p.user_id = ?').bind(me),
+    env.DB.prepare("SELECT kind AS id FROM identities WHERE user_id = ? AND kind = 'unknown'").bind(me),
+    env.DB.prepare('SELECT blocked_id AS id FROM blocks WHERE user_id = ?').bind(me),
+  ]);
+  const set = (r: { results: unknown[] }) => new Set((r.results as { id: string }[]).map((x) => x.id));
+  const [saved, other, off] = [set(mine), set(circle), set(blocks)];
+  return [...set(who)].filter(
+    (v) => v !== me && !other.has(v) && !off.has(v) && (saved.has(v) || !kinds.results.length) && (rule.m === 0 || (saved.has(v) && (rule.m === 1 || !(rule.x ?? []).includes(v)))),
+  );
+}
+
 /**
  * Split Identity: the identity of each owner that `viewer` gets. Missing = the normal profile.
  * A chosen circle comes first; then "unknown", for people the owner hasn't saved.
@@ -141,7 +159,7 @@ export async function shownNames(env: Env, me: { id: string; name: string; phone
 
 export const shownName = async (env: Env, me: { id: string; name: string; phone: string }, viewer: string, group?: string) => (await shownNames(env, me, group))(viewer);
 
-type Row = { id: string; name?: string; username?: string | null; about?: string | null; photo_ver?: number | null };
+type Row = { id: string; name?: string; username?: string | null; about?: string | null; photo_ver?: number | null; cover_ver?: number | null };
 
 /** What `viewer` may see of these people: the identity meant for them, minus the about/photo Privacy hides. */
 export async function publicViews<T extends Row>(env: Env, rows: T[], viewer: string): Promise<T[]> {
@@ -155,11 +173,16 @@ export async function publicViews<T extends Row>(env: Env, rows: T[], viewer: st
       if ('name' in row) out.name = face.name;
       out.about = face.about;
       out.photo_ver = face.photo_ver;
+      // The cover belongs to the main profile and could give it away.
+      if ('cover_ver' in row) out.cover_ver = 0;
       // The username is the same everywhere and may give the real name away.
       if ('username' in row) out.username = null;
     }
     if (!ok(row.id, 'about')) out.about = '';
-    if (!ok(row.id, 'photo')) out.photo_ver = 0;
+    if (!ok(row.id, 'photo')) {
+      out.photo_ver = 0;
+      if ('cover_ver' in row) out.cover_ver = 0;
+    }
     return out;
   });
 }

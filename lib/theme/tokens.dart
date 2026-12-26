@@ -6,13 +6,13 @@ class Mitti {
 
   // Brand
   static const terracotta = Color(0xFFC8553D);
-  static const terracottaLight = Color(0xFFE0694F); // accent on dark backgrounds
+  static const terracottaLight = Color(0xFFD9614A); // on dark backgrounds
 
   // Dark surfaces
-  static const night = Color(0xFF000000);
-  static const nightSurface = Color(0xFF141416);
-  static const nightRaised = Color(0xFF222225);
-  static const nightText = Color(0xFFFFFFFF);
+  static const night = Color(0xFF120E0C);
+  static const nightSurface = Color(0xFF1C1613);
+  static const nightRaised = Color(0xFF2A201B);
+  static const nightText = Color(0xFFF5ECE3);
 
   // Semantic — kept separate from the brand colour on purpose
   static const error = Color(0xFFE5392F);

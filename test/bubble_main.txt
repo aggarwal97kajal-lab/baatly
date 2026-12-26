@@ -1,0 +1,36 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:baatly_bubble/baatly_bubble.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+const colors = {'bg': 0xFFFBF6EF, 'surface': 0xFFFFFFFF, 'raised': 0xFFF1E7DB, 'inBubble': 0xFFFFFFFF, 'text': 0xFF2A211C, 'muted': 0xFF7F6F63, 'line': 0xFFEAE0D5, 'accent': 0xFFC8553D, 'onAccent': 0xFFFFFFFF};
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final f = File('${Directory.systemTemp.path}/a.webp');
+  await f.writeAsBytes((await rootBundle.load('a.webp')).buffer.asUint8List());
+  await BaatlyBubble.listen(
+    history: (p) async => [
+      {'id': 'h1', 'text': 'Did you see the sunset at the ghat?', 'me': false},
+      {'id': 'h2', 'text': 'So good! Next time I am coming too', 'me': true},
+      {'id': 'm1', 'text': 'Tomorrow at 5, right?', 'me': false},
+    ],
+    reply: (p, t) async { print('BB reply $p $t'); return t.contains('fail') ? null : 'r1'; },
+    read: (p) async => print('BB read $p'),
+  );
+  runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('BAATLY')))));
+  Future<void> msg(String k, String name, String id, String text, {bool photo = false}) async => print('BB $id ${await BaatlyBubble.show({
+        'key': k, 'title': name, 'preview': text, 'payload': jsonEncode({'chat': k}), 'photo': photo ? f.path : null, 'initials': name[0],
+        'shade1': 0xFFB4502F, 'shade2': 0xFF4A1A10, 'inApp': false, 'secure': false, 'group': false, 'line': {'id': id, 'text': text, 'me': false, 'who': ''}, 'colors': colors})}');
+  await msg('s', 'Shivani', 'm0', 'app is open');
+  await Future<void>.delayed(const Duration(seconds: 12));
+  await msg('s', 'Shivani', 'm1', 'Tomorrow at 5, right?', photo: true);
+  await Future<void>.delayed(const Duration(seconds: 30));
+  await msg('m', 'Mummy', 'm2', 'Have you eaten?');
+  await msg('s', 'Shivani', 'm3', 'Bring the camera', photo: true);
+  for (;;) {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final o = await BaatlyBubble.takeOpen();
+    if (o != null) print('BB open $o');
+  }
+}

@@ -29,7 +29,7 @@ class Palette {
       : LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: gradient!);
 }
 
-const basePalette = Palette('Black', Color(0xFFD63E1A), Color(0xFFFF5B35), mono: true);
+const basePalette = Palette('Mitti', Mitti.terracotta, Mitti.terracottaLight);
 
 const palettes = <Palette>[
   basePalette,
@@ -59,21 +59,23 @@ const palettes = <Palette>[
   Palette('Aurora', Color(0xFF6A45C4), Color(0xFF8A63D8), gradient: [Color(0xFF7B4FC9), Color(0xFF2F80ED)]),
   Palette('Aam Ras', Color(0xFFE0661A), Color(0xFFF79A2E), gradient: [Color(0xFFF7B733), Color(0xFFFC4A1A)]),
   // Saved choices are numbers: only ever add at the end.
-  Palette('Mitti', Mitti.terracotta, Mitti.terracottaLight),
+  Palette('Black', Color(0xFFD63E1A), Color(0xFFFF5B35), mono: true),
 ];
 
 /// Current brand colour (light shade) for places without a BuildContext. Kept in sync by AppState.
-Color brandColor = const Color(0xFFFF5B35);
+Color brandColor = Mitti.terracottaLight;
 
 Palette paletteAt(int i) => palettes[i.clamp(0, palettes.length - 1)];
 
-/// Surfaces are the same for every palette: true black, or clean white.
+/// What everything is painted on: cream and clay for Mitti, clean white and true black for the rest.
 class Surfaces {
-  final Color bg, surface, raised, text, muted, line;
-  const Surfaces(this.bg, this.surface, this.raised, this.text, this.muted, this.line);
+  final Color bg, surface, raised, bubble, text, muted, line, menu;
+  const Surfaces(this.bg, this.surface, this.raised, this.bubble, this.text, this.muted, this.line, this.menu);
 
-  static const _dark = Surfaces(Color(0xFF000000), Color(0xFF141416), Color(0xFF222225), Color(0xFFFFFFFF), Color(0xFF98989F), Color(0xFF27272A));
-  static const _light = Surfaces(Color(0xFFFFFFFF), Color(0xFFF5F5F7), Color(0xFFECECEF), Color(0xFF000000), Color(0xFF6B6B73), Color(0xFFE4E4E8));
+  static const _clayDark = Surfaces(Color(0xFF120E0C), Color(0xFF1C1613), Color(0xFF2A201B), Color(0xFF2A201B), Color(0xFFF5ECE3), Color(0xFFA39385), Color(0xFF2E2520), Color(0xFF241C18));
+  static const _cream = Surfaces(Color(0xFFFBF6EF), Color(0xFFFFFFFF), Color(0xFFF1E7DB), Color(0xFFFFFFFF), Color(0xFF2A211C), Color(0xFF7F6F63), Color(0xFFEAE0D5), Color(0xFFFFFFFF));
+  static const _dark = Surfaces(Color(0xFF000000), Color(0xFF141416), Color(0xFF222225), Color(0xFF222225), Color(0xFFFFFFFF), Color(0xFF98989F), Color(0xFF27272A), Color(0xFF1C1C1F));
+  static const _light = Surfaces(Color(0xFFFFFFFF), Color(0xFFF5F5F7), Color(0xFFECECEF), Color(0xFFECECEF), Color(0xFF000000), Color(0xFF6B6B73), Color(0xFFE4E4E8), Color(0xFFFFFFFF));
 
-  static Surfaces of(bool dark) => dark ? _dark : _light;
+  static Surfaces of(bool dark, [Palette p = basePalette]) => identical(p, basePalette) || p.name == basePalette.name ? (dark ? _clayDark : _cream) : (dark ? _dark : _light);
 }

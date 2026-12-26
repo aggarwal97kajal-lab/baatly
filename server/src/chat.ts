@@ -2,7 +2,7 @@ import { log } from './log';
 import { deleteOwnMedia } from './media';
 import { notify, pushConfigured } from './fcm';
 import { enqueue } from './jobs';
-import { cleanPrivacy, faceFor, presenceFor, publicView, publicViews, shownName } from './privacy';
+import { cleanPrivacy, faceFor, photoViewers, presenceFor, publicView, publicViews, shownName } from './privacy';
 import { blocked, limit } from './safety';
 import { Env, HttpError, fromB64url, json, now, randomId, readJson } from './util';
 
@@ -121,7 +121,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     const out: unknown[] = [];
     for (let i = 0; i < phones.length; i += 90) {
       const chunk = phones.slice(i, i + 90);
-      const q = `SELECT u.id, u.phone, u.name, u.username, u.about, u.photo_ver, k.x25519 FROM users u LEFT JOIN user_keys k ON k.user_id = u.id WHERE u.phone IN (${chunk.map(() => '?').join(',')})`;
+      const q = `SELECT u.id, u.phone, u.name, u.username, u.about, u.photo_ver, u.cover_ver, k.x25519 FROM users u LEFT JOIN user_keys k ON k.user_id = u.id WHERE u.phone IN (${chunk.map(() => '?').join(',')})`;
       const r = await env.DB.prepare(q).bind(...chunk).all<{ id: string; about: string; photo_ver: number }>();
       out.push(...(await publicViews(env, r.results, me.id)));
     }
@@ -140,7 +140,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(String))].slice(0, 90);
     if (!ids.length) return json({ users: [] });
     const r = await env.DB.prepare(
-      `SELECT u.id, u.phone, u.name, u.username, u.about, u.photo_ver, k.x25519 FROM users u LEFT JOIN user_keys k ON k.user_id = u.id WHERE u.id IN (${ids.map(() => '?').join(',')})`,
+      `SELECT u.id, u.phone, u.name, u.username, u.about, u.photo_ver, u.cover_ver, k.x25519 FROM users u LEFT JOIN user_keys k ON k.user_id = u.id WHERE u.id IN (${ids.map(() => '?').join(',')})`,
     )
       .bind(...ids)
       .all<{ id: string; about: string; photo_ver: number }>();
@@ -150,7 +150,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
   const um = p.match(/^\/v1\/users\/([\w-]+)$/);
   if (m === 'GET' && um) {
     const row = await env.DB.prepare(
-      'SELECT u.id, u.phone, u.name, u.username, u.about, u.photo_ver, k.x25519 FROM users u LEFT JOIN user_keys k ON k.user_id = u.id WHERE u.id = ?',
+      'SELECT u.id, u.phone, u.name, u.username, u.about, u.photo_ver, u.cover_ver, k.x25519 FROM users u LEFT JOIN user_keys k ON k.user_id = u.id WHERE u.id = ?',
     )
       .bind(um[1])
       .first<{ id: string; about: string; photo_ver: number }>();
@@ -172,6 +172,48 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     }
     if (!row.photo) throw new HttpError(404, 'NO_PHOTO');
     return json({ photo: row.photo, ver: row.photo_ver });
+  }
+
+  // A new photo, thumbnail first: straight to everyone who may see it and is online,
+  // while the full one is still on its way up. Nothing is stored.
+  if (m === 'POST' && p === '/v1/me/photo/live') {
+    await limit(env, 'photo', me.id, 60, 3600);
+    const mini = String((await readJson<{ mini: string }>(c.req)).mini ?? '');
+    if (!/^[A-Za-z0-9+/=]{40,16000}$/.test(mini)) throw new HttpError(400, 'BAD_PHOTO');
+    const users = await photoViewers(env, me.id);
+    const event = { type: 'photo', user: me.id, mini };
+    await Promise.all(users.slice(0, 30).map((u) => push(env, u, event)));
+    if (users.length > 30) await enqueue(env, [{ t: 'live', users: users.slice(30), event }]);
+    return json({ ok: true });
+  }
+
+  const cv = p.match(/^\/v1\/users\/([\w-]+)\/cover$/);
+  if (m === 'GET' && cv) {
+    const row = await env.DB.prepare('SELECT u.id, u.cover_ver, c.photo FROM users u JOIN covers c ON c.user_id = u.id WHERE u.id = ?').bind(cv[1]).first<{ id: string; cover_ver: number; photo: string }>();
+    if (!row || !(await publicView(env, { id: row.id, cover_ver: row.cover_ver }, me.id)).cover_ver) throw new HttpError(404, 'NO_COVER');
+    return json({ photo: row.photo, ver: row.cover_ver });
+  }
+
+  if (m === 'PUT' && p === '/v1/me/cover') {
+    await limit(env, 'photo', me.id, 30, 3600);
+    const photo = String((await readJson<{ photo: string }>(c.req)).photo ?? '');
+    if (photo.length < 100 || photo.length > 1_200_000) throw new HttpError(413, 'PHOTO_TOO_LARGE', 'This photo is too large.');
+    const ver = now();
+    await env.DB.batch([
+      env.DB.prepare('INSERT OR REPLACE INTO covers (user_id, photo, ver) VALUES (?,?,?)').bind(me.id, photo, ver),
+      env.DB.prepare('UPDATE users SET cover_ver = ? WHERE id = ?').bind(ver, me.id),
+    ]);
+    await profileChanged(env, me.id);
+    return json({ ver });
+  }
+
+  if (m === 'DELETE' && p === '/v1/me/cover') {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM covers WHERE user_id = ?').bind(me.id),
+      env.DB.prepare('UPDATE users SET cover_ver = 0 WHERE id = ?').bind(me.id),
+    ]);
+    await profileChanged(env, me.id);
+    return json({ ok: true });
   }
 
   if (m === 'PUT' && p === '/v1/me/photo') {

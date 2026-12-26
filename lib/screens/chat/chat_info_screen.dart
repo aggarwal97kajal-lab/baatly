@@ -54,7 +54,7 @@ class ChatInfoScreen extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(22),
               color: strong ? context.primary : (context.isDark ? null : bc.raised),
-              gradient: strong || !context.isDark ? null : const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF2A2A2D), Color(0xFF161618)]),
+              gradient: strong || !context.isDark ? null : bc.lit,
               border: strong ? null : Border.all(color: context.isDark ? const Color(0x1FFFFFFF) : bc.line, width: 0.8),
             ),
             child: InkWell(
@@ -81,7 +81,9 @@ class ChatInfoScreen extends StatelessWidget {
     final heroH = (MediaQuery.of(context).size.height * 0.52).clamp(300.0, 520.0);
     return ListenableBuilder(
       listenable: s,
-      builder: (context, _) => Scaffold(
+      builder: (context, _) {
+        final cover = chat.peerId == null || chat.isGroup || chat.isNotes ? null : Messenger.instance.coverOf(chat.peerId!);
+        return Scaffold(
         backgroundColor: bc.bg,
         extendBodyBehindAppBar: true,
         appBar: AppBar(
@@ -116,6 +118,7 @@ class ChatInfoScreen extends StatelessWidget {
         body: ListView(
           padding: EdgeInsets.zero,
           children: [
+            if (cover != null) CoverHero(chat: chat, cover: cover) else
             GestureDetector(
               onTap: chat.photo == null ? null : () => PhotoViewerScreen.open(context, chat.photo, chat.name),
               child: SizedBox(
@@ -127,7 +130,7 @@ class ChatInfoScreen extends StatelessWidget {
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [const Color(0x73000000), const Color(0x00000000), const Color(0x00000000), context.isDark ? Colors.black : const Color(0xCC000000)],
+                        colors: [const Color(0x73000000), const Color(0x00000000), const Color(0x00000000), context.isDark ? bc.bg : const Color(0xCC000000)],
                         stops: const [0, 0.25, 0.5, 1],
                       ),
                     ),
@@ -359,8 +362,68 @@ class ChatInfoScreen extends StatelessWidget {
             const SizedBox(height: 30),
           ],
         ),
-      ),
+      );
+      },
     );
+  }
+}
+
+/// Cover on top, the round photo half over it, name below.
+class CoverHero extends StatelessWidget {
+  final Chat chat;
+  final String cover;
+  const CoverHero({required this.chat, required this.cover});
+  @override
+  Widget build(BuildContext context) {
+    final bc = context.bc;
+    return Column(children: [
+      SizedBox(
+        height: 366,
+        child: Stack(children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: 290,
+            child: GestureDetector(
+              onTap: () => PhotoViewerScreen.open(context, cover, chat.name),
+              child: Stack(fit: StackFit.expand, children: [
+                Image.file(File(cover), fit: BoxFit.cover, cacheWidth: 1080, errorBuilder: (_, __, ___) => ColoredBox(color: bc.raised)),
+                const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x80000000), Color(0x00000000)], stops: [0, 0.45]))),
+              ]),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Center(
+              child: GestureDetector(
+                onTap: chat.photo == null ? null : () => PhotoViewerScreen.open(context, chat.photo, chat.name),
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(color: bc.bg, shape: BoxShape.circle),
+                  child: Avatar(initials: chat.initials, colorIndex: chat.colorIndex, photo: chat.photo, size: 132),
+                ),
+              ),
+            ),
+          ),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+        child: Column(children: [
+          Text(chat.name,
+              textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 35, height: 1.1, letterSpacing: -1.5, fontWeight: FontWeight.w600, color: bc.text)),
+          if (chat.phone != null) Padding(padding: const EdgeInsets.only(top: 5), child: Text(ContactBook.pretty(chat.phone!), style: TextStyle(fontSize: 15.5, color: bc.muted))),
+          if (chat.about.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(chat.about, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, height: 1.3, color: bc.muted)),
+            ),
+        ]),
+      ),
+    ]);
   }
 }
 

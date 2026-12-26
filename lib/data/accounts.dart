@@ -45,7 +45,7 @@ class Accounts {
   static const _store = FlutterSecureStorage();
   static const _key = 'acct_slots';
   /// Device-wide settings that stay the same whichever account is open.
-  static const _global = {'appLock', 'app_pin', 'app_pin_salt', 'net_sent', 'net_recv', 'theme', 'palette', 'reduceMotion'};
+  static const _global = {'appLock', 'app_pin', 'app_pin_salt', 'net_sent', 'net_recv', 'theme', 'palette', 'look', 'reduceMotion', 'bubbles', 'bubbles_asked'};
   static bool _isGlobal(String k) => _global.contains(k) || k.startsWith('acct_unread_') || k.startsWith('notif_');
 
   /// Set while "Add account" is in progress (so the phone screen can offer Cancel).

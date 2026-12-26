@@ -81,7 +81,7 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
     final bc = context.bc;
     return Scaffold(
       appBar: widget.tab
-          ? AppBar(toolbarHeight: 76, automaticallyImplyLeading: false, titleSpacing: 20, title: const LargeTitle('Community'))
+          ? AppBar(toolbarHeight: 76, automaticallyImplyLeading: false, titleSpacing: 20, title: const BrandTitle('Community'))
           : AppBar(title: const Text('Communities')),
       body: RefreshIndicator(
         onRefresh: _load,

@@ -190,3 +190,64 @@ describe('monitoring', () => {
     s.close();
   });
 });
+
+describe('profile photo and cover', () => {
+  const pic = 'A'.repeat(400);
+  let d: User, e: User, f: User;
+  const listen = async (u: User) => {
+    const got: { type: string; user?: string; mini?: string; at: number }[] = [];
+    const w = new WebSocket('ws://127.0.0.1:8799/v1/ws', { headers: { authorization: `Bearer ${u.token}` } } as never);
+    w.onmessage = (m) => got.push({ ...JSON.parse(String(m.data)), at: Date.now() });
+    await new Promise((r, x) => ((w.onopen = r), (w.onerror = x)));
+    return { got, close: () => w.close() };
+  };
+  beforeAll(async () => {
+    sql('DELETE FROM otp_requests');
+    d = await login('9700000011', 'Devi');
+    e = await login('9700000012', 'Esha');
+    f = await login('9700000013', 'Farid');
+    // Esha and Farid have Devi saved; Devi saved only Esha.
+    sql(`INSERT INTO user_contacts (user_id, contact_id) VALUES ('${e.id}','${d.id}'), ('${f.id}','${d.id}'), ('${d.id}','${e.id}')`);
+  });
+
+  it('a new photo is there in a moment, only for people who may see it', async () => {
+    const [we, wf] = [await listen(e), await listen(f)];
+    const t = Date.now();
+    expect((await call('POST', '/v1/me/photo/live', { mini: pic }, d)).status).toBe(200);
+    await wait(500);
+    const hit = we.got.find((x) => x.type === 'photo');
+    expect(hit).toMatchObject({ user: d.id, mini: pic });
+    expect(hit!.at - t).toBeLessThan(400);
+    expect(wf.got.filter((x) => x.type === 'photo')).toHaveLength(1);
+
+    await call('PUT', '/v1/me/privacy', { privacy: { photo: { m: 1 } } }, d);
+    await call('POST', '/v1/me/photo/live', { mini: pic }, d);
+    await wait(500);
+    expect(we.got.filter((x) => x.type === 'photo')).toHaveLength(2);
+    expect(wf.got.filter((x) => x.type === 'photo')).toHaveLength(1);
+
+    await call('PUT', '/v1/me/identities/office', { name: 'D.', about: '', people: [e.id] }, d);
+    await call('POST', '/v1/me/photo/live', { mini: pic }, d);
+    await wait(500);
+    expect(we.got.filter((x) => x.type === 'photo')).toHaveLength(2);
+    expect((await call('POST', '/v1/me/photo/live', { mini: '<svg>'.repeat(20) }, d)).status).toBe(400);
+    we.close();
+    wf.close();
+    await call('DELETE', '/v1/me/identities/office', undefined, d);
+  });
+
+  it('a cover follows the same rules, and goes when it is removed', async () => {
+    const { ver } = await call('PUT', '/v1/me/cover', { photo: pic }, d);
+    expect(ver).toBeGreaterThan(0);
+    expect((await call('GET', `/v1/users/${d.id}`, undefined, e)).user.cover_ver).toBe(ver);
+    expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, e)).photo).toBe(pic);
+    // Photo: my contacts only, and Farid isn't one.
+    expect((await call('GET', `/v1/users/${d.id}`, undefined, f)).user.cover_ver).toBe(0);
+    expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, f)).status).toBe(404);
+    await call('PUT', '/v1/me/identities/office', { name: 'D.', about: '', people: [e.id] }, d);
+    expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, e)).status).toBe(404);
+    await call('DELETE', '/v1/me/identities/office', undefined, d);
+    await call('DELETE', '/v1/me/cover', undefined, d);
+    expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, d)).status).toBe(404);
+  });
+});

@@ -42,7 +42,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     final fade = CurvedAnimation(parent: _c, curve: const Interval(0.35, 0.85, curve: Curves.easeOut));
     final halo = CurvedAnimation(parent: _c, curve: const Interval(0.2, 1, curve: Curves.easeOut));
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: Mitti.terracotta,
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,

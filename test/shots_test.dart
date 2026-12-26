@@ -21,6 +21,12 @@ import 'package:baatly/screens/settings/chats_settings.dart';
 import 'package:baatly/screens/settings/more_settings.dart';
 import 'package:baatly/screens/settings/wallpaper_screen.dart';
 import 'package:baatly/screens/onboarding/profile_setup_screen.dart';
+import 'dart:ui' as ui;
+import 'package:baatly/screens/chat/capsule_animation.dart';
+import 'package:baatly/screens/settings/bubbles_screen.dart';
+import 'package:baatly/screens/settings/you_tab.dart';
+import 'package:baatly/screens/onboarding/splash_screen.dart';
+import 'package:baatly/widgets/common.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,7 +51,7 @@ void main() {
     s.about = 'Building BAATLY';
     s.username = 'suraj';
     s.phone = '+91 98••• ••210';
-    s.myPhoto = 'assets/brand/silk_cool.webp';
+    s.myPhoto = 'assets/brand/silk_tall.webp';
     s.statuses[1].slides.insert(0, StatusSlide.photo('assets/wallpapers/mausam.jpg', caption: 'Banaras, abhi abhi'));
     s.statuses[3].slides.insert(0, StatusSlide.photo('assets/brand/silk_warm.webp'));
     s.chats[0].photo = 'assets/brand/silk_warm.webp';
@@ -54,7 +60,7 @@ void main() {
     s.chats[0].messages.last.reaction = '❤️';
   });
 
-  Future<void> shot(WidgetTester t, String name, Widget w, {bool dark = true, int palette = 0, Size size = const Size(390, 844), Future<void> Function()? then}) async {
+  Future<void> shot(WidgetTester t, String name, Widget w, {bool dark = false, int palette = 0, Size size = const Size(390, 844), Future<void> Function()? then}) async {
     t.view.devicePixelRatio = 2;
     t.view.physicalSize = size * 2;
     t.view.padding = const FakeViewPadding(top: 80, bottom: 40);
@@ -81,13 +87,41 @@ void main() {
   }
 
   final c = AppState.instance.chats;
-  void one(String n, Widget Function() w, {bool dark = true, int palette = 0, Size size = const Size(390, 844), Future<void> Function(WidgetTester t)? then}) =>
+  void one(String n, Widget Function() w, {bool dark = false, int palette = 0, Size size = const Size(390, 844), Future<void> Function(WidgetTester t)? then}) =>
       testWidgets(n, (t) => shot(t, n, w(), dark: dark, palette: palette, size: size, then: then == null ? null : () => then(t)));
 
-  one('01attach', () => ChatScreen(chat: c[0]), then: (t) => t.tap(find.byIcon(Icons.add_rounded).first));
-  one('02wall', () => const WallpaperScreen());
-  one('03peek', () => const HomeShell(), then: (t) => t.tapAt(const Offset(50, 650)));
-  one('04smallattach', () => ChatScreen(chat: c[0]), size: const Size(320, 568), then: (t) => t.tap(find.byIcon(Icons.add_rounded).first));
-  one('05chatback', () => Builder(builder: (x) => Center(child: TextButton(onPressed: () => Navigator.of(x).push(MaterialPageRoute<void>(builder: (_) => ChatScreen(chat: c[0]))), child: const Text('go')))), then: (t) => t.tap(find.text('go')));
-  one('06video', () => CallScreen(session: CallSession(id: 'x', peerId: 'abcd', peerName: 'Shivani', outgoing: true, video: true, state: CallState.connected)));
+  one('01chats', () => const HomeShell());
+  one('02stories', () => const HomeShell(), then: (t) => t.tap(find.byIcon(Icons.amp_stories_outlined)));
+  one('03calls', () => const HomeShell(), then: (t) => t.tap(find.byIcon(Icons.call_outlined).last));
+  one('04community', () => const HomeShell(), then: (t) => t.tap(find.byIcon(Icons.groups_outlined).last));
+  one('05you', () => const HomeShell(), then: (t) => t.tap(find.byIcon(Icons.person_outline_rounded).last));
+  one('06chat', () => ChatScreen(chat: c[0]));
+  one('07chatsdark', () => const HomeShell(), dark: true);
+  one('08youdark', () => const YouTab(), dark: true);
+  one('09chatdark', () => ChatScreen(chat: c[0]), dark: true);
+  one('10info', () => ChatInfoScreen(chat: c[0]));
+  one('11cover', () => Scaffold(body: ListView(padding: EdgeInsets.zero, children: [CoverHero(chat: c[0], cover: 'assets/wallpapers/mausam.jpg')])));
+  one('12bubbles', () => const BubblesScreen());
+  one('13welcome', () => const WelcomeScreen());
+  one('14splash', () => const SplashScreen());
+  one('15small', () => const HomeShell(), size: const Size(320, 568));
+  one('16yousmall', () => const YouTab(asPage: true), size: const Size(320, 568));
+  one('17appearance', () => const AppearanceScreen());
+  one('18wall', () => const WallpaperScreen());
+  one('19call', () => CallScreen(session: CallSession(id: 'x', peerId: 'abcd', peerName: 'Shivani', outgoing: true, video: false, state: CallState.connected)));
+  one('20hold', () => ChatScreen(chat: c[0]), then: (t) => t.longPress(find.textContaining('a').last));
+  one('21noir', () => const HomeShell(), dark: true, palette: palettes.length - 1);
+  one('22archived', () => const PrivacyScreen());
+  const ps = [CapsulePiece('image', path: 'assets/wallpapers/mausam.jpg'), CapsulePiece('image', path: 'assets/brand/silk_warm.webp'), CapsulePiece('voice'), CapsulePiece('note', text: 'Agle saal phir yahin milenge')];
+  for (final (n, lock, k, count) in [('30a', true, 1.0, 4), ('30b', true, 2.95, 4), ('30c', true, 4.2, 4), ('30d', true, 5.05, 4), ('30e', false, 1.0, 4), ('30f', false, 1.75, 4), ('30g', false, 3.9, 4), ('30h', false, 3.9, 1), ('30i', false, 3.9, 3)]) {
+    testWidgets(n, (t) async {
+      final im = <int, ui.Image>{};
+      await t.runAsync(() async {
+        for (var i = 0; i < 2; i++) {
+          im[i] = (await (await ui.instantiateImageCodec(File(ps[i].path!).readAsBytesSync(), targetWidth: 420)).getNextFrame()).image;
+        }
+      });
+      await shot(t, n, CustomPaint(size: Size.infinite, painter: CapsulePainter(clock: AlwaysStoppedAnimation(k / 5.3), length: 5.3, lock: lock, title: 'Goa trip 2026', date: '1 January 2027', pieces: ps.take(count).toList(), images: im)));
+    });
+  }
 }

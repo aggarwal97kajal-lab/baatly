@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
-import 'dart:ui';
+import 'dart:ui' show DartPluginRegistrant, PlatformDispatcher;
 
+import 'package:baatly_bubble/baatly_bubble.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +17,8 @@ import 'api.dart';
 import 'accounts.dart';
 import 'models.dart';
 import 'e2e.dart';
+import '../theme/palettes.dart';
+import '../widgets/common.dart' show avatarShades;
 
 /// Runs when a push arrives while BAATLY is closed or in the background.
 @pragma('vm:entry-point')
@@ -53,6 +57,14 @@ class Notifier {
     importance: Importance.high,
   );
 
+  /// Makes the sound but doesn't pop up: the bubble already does.
+  static const _quiet = AndroidNotificationChannel(
+    'messages_bubble',
+    'Messages with a bubble',
+    description: 'New messages that also show a chat bubble',
+    importance: Importance.defaultImportance,
+  );
+
   /// Android's "Allow notifications?" popup; does nothing once allowed.
   Future<void> askPermission() async {
     try {
@@ -65,11 +77,13 @@ class Notifier {
     if (_init) return;
     _init = true;
     await _plugin.initialize(
-      const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')),
+      const InitializationSettings(android: AndroidInitializationSettings('ic_stat_baatly')),
       onDidReceiveNotificationResponse: handleAction,
       onDidReceiveBackgroundNotificationResponse: notificationActionBackground,
     );
     await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(_channel);
+    unawaited(BaatlyBubble.listen(history: _bubbleHistory, reply: _bubbleReply, read: _bubbleRead));
+    await _takeBubble();
     try {
       final launch = await _plugin.getNotificationAppLaunchDetails();
       final p = launch?.notificationResponse?.payload;
@@ -87,6 +101,25 @@ class Notifier {
         }
       }
     } catch (_) {}
+  }
+
+  /// "Open" or "Call" tapped in a bubble.
+  Future<void> _takeBubble() async {
+    final o = await BaatlyBubble.takeOpen();
+    if (o == null) return;
+    final acct = o.chat.startsWith('acct:');
+    if (o.call && !acct) {
+      pendingCallBack = (peer: o.chat, video: false);
+      onCallBack?.call(o.chat, false);
+    } else {
+      pendingChat = o.chat;
+      onOpenChat?.call(o.chat);
+    }
+  }
+
+  /// BAATLY came back to the front.
+  Future<void> resumed() async {
+    if (_init) await _takeBubble();
   }
 
   static int _idFor(String chat) => chat.hashCode & 0x7fffffff;
@@ -429,6 +462,8 @@ class Notifier {
     var title = data['title'] as String? ?? 'BAATLY';
     var text = data['preview'] as String? ?? 'New message';
     var showPreview = true;
+    var line = 'New message', who = '';
+    var look = const <String, Object?>{};
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
@@ -440,9 +475,9 @@ class Notifier {
       await Api.instance.load();
       final uid = Api.instance.userId;
       final body = data['body'] as String? ?? '';
-      if (uid != null && body.isNotEmpty) {
-        await E2E.instance.load(uid);
+      if (uid != null) {
         final local = await _localData(uid);
+        look = _lookOf(local, chat);
         for (final c in (local['chats'] as List? ?? [])) {
           final m = (c as Map).cast<String, dynamic>();
           if ((m['peer'] == chat || m['gid'] == chat) && m['lk'] == true) {
@@ -453,11 +488,12 @@ class Notifier {
         final peers = (local['peers'] as Map?)?.cast<String, dynamic>() ?? {};
         final peer = (peers[from] as Map?)?.cast<String, dynamic>();
         var key = peer?['key'] as String?;
-        if (key == null) {
+        if (body.isNotEmpty) await E2E.instance.load(uid);
+        if (key == null && body.isNotEmpty) {
           final d = await Api.instance.request('GET', '/v1/users/$from');
           key = (d['user'] as Map)['x25519'] as String?;
         }
-        if (key != null) {
+        if (key != null && body.isNotEmpty) {
           final plain = await E2E.instance.open(body, key);
           // Delete / view-once / poll votes: nothing to show.
           if (const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz'].any(plain.containsKey)) return;
@@ -466,7 +502,9 @@ class Notifier {
         final name = (peer?['name'] as String?)?.isNotEmpty == true
             ? peer!['name'] as String
             : (data['sender'] as String? ?? title);
+        line = text;
         if (group != null) {
+          who = name;
           text = '$name: $text';
         } else {
           title = name.isNotEmpty ? name : _pretty(data['phone'] as String? ?? '');
@@ -476,7 +514,9 @@ class Notifier {
       // Couldn't decrypt here (e.g. new phone): fall back to "New message".
     }
     if (!showPreview) text = 'New message';
-    await _show(chat, title, text, {'chat': chat, 'from': from, if (group != null) 'group': group, 'msgId': data['msgId'] ?? ''});
+    final test = (data['msgId'] as String? ?? '').startsWith('test-');
+    await _show(chat, title, text, {'chat': chat, 'from': from, if (group != null) 'group': group, 'msgId': data['msgId'] ?? ''},
+        bubble: test ? null : (line: line, who: who, preview: showPreview, look: look));
   }
 
   /// A push for the account that isn't open on this phone: decrypt with that
@@ -488,6 +528,8 @@ class Notifier {
     final chat = data['chat'] as String? ?? data['rchat'] as String? ?? '';
     var title = data['title'] as String? ?? 'BAATLY';
     String text;
+    var line = 'New message', who = '';
+    Map<String, Object?>? look;
     if (type == 'call') {
       text = data['video'] == '1' ? 'Incoming video call · switch account to answer' : 'Incoming voice call · switch account to answer';
     } else if (type == 'missed_call') {
@@ -511,6 +553,7 @@ class Notifier {
         }
         final peers = (local['peers'] as Map?)?.cast<String, dynamic>() ?? {};
         final peer = (peers[from] as Map?)?.cast<String, dynamic>();
+        look = locked ? null : _lookOf(local, chat);
         if (locked) {
           title = 'BAATLY';
           text = 'New message';
@@ -528,7 +571,9 @@ class Notifier {
             text = _preview(plain);
           }
           final name = (peer?['name'] as String?)?.isNotEmpty == true ? peer!['name'] as String : (data['sender'] as String? ?? title);
+          line = text;
           if (group != null) {
+            who = name;
             text = '$name: $text';
           } else if (name.isNotEmpty) {
             title = name;
@@ -541,10 +586,10 @@ class Notifier {
     await Accounts.bumpUnread(acct);
     await _show('acct_${acct}_$chat', title, text,
         {'chat': 'acct:$acct:$chat', 'acct': acct, 'from': data['from'] ?? data['fromId'] ?? '', if (data['group'] != null) 'group': data['group'], 'msgId': data['msgId'] ?? ''},
-        actions: false, sub: label);
+        actions: false, sub: label, bubble: look == null ? null : (line: line, who: who, preview: true, look: look));
   }
 
-  Future<void> _show(String chat, String title, String line, Map<String, dynamic> payload, {bool actions = true, String? sub}) async {
+  Future<void> _show(String chat, String title, String line, Map<String, dynamic> payload, {bool actions = true, String? sub, ({String line, String who, bool preview, Map<String, Object?> look})? bubble}) async {
     await init();
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
@@ -557,12 +602,20 @@ class Notifier {
     final ids = <String>[...(prefs.getStringList('notif_ids_$chat') ?? const <String>[]), payload['msgId'] as String? ?? ''];
     await prefs.setStringList('notif_ids_$chat', ids.where((x) => x.isNotEmpty).toList());
     payload['msgIds'] = ids;
+    final shown = bubble == null || prefs.getBool('bubbles') == false ? 'no' : await _bubble(prefs, title, line, payload, bubble);
+    if (shown == 'open') {
+      // They are looking at it right now: no notification, and it counts as read.
+      await _bubbleRead(jsonEncode(payload));
+      return;
+    }
+    final ch = shown == 'shown' ? _quiet : _channel;
     final details = AndroidNotificationDetails(
-      _channel.id,
-      _channel.name,
-      channelDescription: _channel.description,
-      importance: Importance.high,
-      priority: Priority.high,
+      ch.id,
+      ch.name,
+      channelDescription: ch.description,
+      importance: ch.importance,
+      priority: shown == 'shown' ? Priority.defaultPriority : Priority.high,
+      color: const Color(0xFFC8553D),
       category: AndroidNotificationCategory.message,
       styleInformation: InboxStyleInformation(lines, contentTitle: title, summaryText: lines.length > 1 ? '${lines.length} new messages' : null),
       subText: sub,
@@ -579,13 +632,133 @@ class Notifier {
     await _plugin.show(_idFor(chat), title, line, NotificationDetails(android: details), payload: jsonEncode(payload));
   }
 
-  /// Opening a chat clears its notification.
-  Future<void> clear(String chat) async {
+  // ------------------------------------------------------------ chat bubbles
+
+  /// Name, photo and colours of a chat as saved on this phone.
+  Map<String, Object?> _lookOf(Map<String, dynamic> local, String chat) {
+    for (final c in (local['chats'] as List? ?? [])) {
+      final m = (c as Map).cast<String, dynamic>();
+      if (m['peer'] == chat || m['gid'] == chat) return {'photo': m['photo'], 'initials': m['initials'], 'color': m['color'], 'name': m['name']};
+    }
+    return const {};
+  }
+
+  /// Newest messages that came while BAATLY was closed; the chats file doesn't have them yet.
+  static Future<void> _log(SharedPreferences prefs, String key, Map<String, Object?> m) async {
+    final all = [...?prefs.getStringList('notif_bub_$key'), jsonEncode(m)];
+    await prefs.setStringList('notif_bub_$key', all.skip(max(0, all.length - 40)).toList());
+  }
+
+  Future<String> _bubble(SharedPreferences prefs, String title, String preview, Map<String, dynamic> payload, ({String line, String who, bool preview, Map<String, Object?> look}) b) async {
+    if (!await BaatlyBubble.allowed()) return 'no';
+    final chat = payload['chat'] as String;
+    final group = payload['group'] != null;
+    final name = group && (b.look['name'] as String? ?? '').isNotEmpty ? b.look['name'] as String : title;
+    final msg = {'id': payload['msgId'], 'text': b.line, 'who': b.who, 'me': false, 'ts': DateTime.now().millisecondsSinceEpoch};
+    await _log(prefs, chat, msg);
+    final mode = prefs.getInt('theme') ?? 1; // ThemeMode: system, light, dark
+    final dark = mode == 2 || (mode == 0 && PlatformDispatcher.instance.platformBrightness == Brightness.dark);
+    final pal = paletteAt(prefs.getInt('palette') ?? 0);
+    final sf = Surfaces.of(dark, pal);
+    final shades = avatarShades((b.look['color'] as num?)?.toInt() ?? chat.length);
+    var secure = false;
+    try {
+      secure = (jsonDecode(prefs.getString('extras') ?? '{}') as Map)['sba'] == true;
+    } catch (_) {}
+    var ini = b.look['initials'] as String? ?? '';
+    if (ini.isEmpty) ini = name.trim().isEmpty ? 'B' : name.trim().characters.first.toUpperCase();
+    return BaatlyBubble.show({
+      'key': chat,
+      'title': name,
+      'preview': b.preview ? preview : 'New message',
+      'payload': jsonEncode(payload),
+      'photo': b.look['photo'],
+      'initials': ini,
+      'shade1': shades.$1.toARGB32(),
+      'shade2': shades.$2.toARGB32(),
+      'inApp': prefs.getBool('appLock') ?? false,
+      'secure': secure,
+      'group': group,
+      'line': msg,
+      'colors': {
+        'bg': sf.bg.toARGB32(),
+        'surface': sf.menu.toARGB32(),
+        'raised': sf.raised.toARGB32(),
+        'inBubble': sf.bubble.toARGB32(),
+        'text': sf.text.toARGB32(),
+        'muted': sf.muted.toARGB32(),
+        'line': sf.line.toARGB32(),
+        'accent': pal.main(dark).toARGB32(),
+        'onAccent': pal.onMain(dark).toARGB32(),
+      },
+    });
+  }
+
+  /// The last messages of the chat a bubble opened.
+  Future<List<Map<String, Object?>>> _bubbleHistory(String payload) async {
+    final p = (jsonDecode(payload) as Map).cast<String, dynamic>();
+    final raw = p['chat'] as String;
+    final chat = raw.startsWith('acct:') ? raw.split(':').skip(2).join(':') : raw;
+    final out = <String, Map<String, Object?>>{};
+    try {
+      await Api.instance.load();
+      final uid = p['acct'] as String? ?? Api.instance.userId;
+      final local = await _localData(uid ?? '');
+      final peers = (local['peers'] as Map?) ?? {};
+      for (final c in (local['chats'] as List? ?? [])) {
+        final m = (c as Map).cast<String, dynamic>();
+        if (m['peer'] != chat && m['gid'] != chat) continue;
+        final msgs = (m['msgs'] as List? ?? []);
+        for (final x in msgs.skip(max(0, msgs.length - 30))) {
+          final j = (x as Map).cast<String, dynamic>();
+          final kind = (j['k'] as int?) ?? 0;
+          if (m['vk'] is List && !(m['vk'] as List).contains(j['id'])) continue; // vanish mode
+          if (j['dl'] == true || kind == MsgKind.system.index || kind == MsgKind.call.index) continue;
+          final text = _preview({'t': j['t'], 'md': j['md']});
+          if (text.isEmpty) continue;
+          out[j['id'] as String] = {'id': j['id'], 'text': text, 'me': j['me'] == true, 'who': m['gid'] == null || j['me'] == true ? '' : ((peers[j['f']] as Map?)?['name'] ?? ''), 'ts': j['at']};
+        }
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      for (final e in prefs.getStringList('notif_bub_$raw') ?? const <String>[]) {
+        final j = (jsonDecode(e) as Map).cast<String, Object?>();
+        out.putIfAbsent('${j['id']}', () => j);
+      }
+    } catch (_) {}
+    final all = out.values.toList()..sort((a, b) => ((a['ts'] as num?) ?? 0).compareTo((b['ts'] as num?) ?? 0));
+    return all.skip(max(0, all.length - 30)).toList();
+  }
+
+  Future<String?> _bubbleReply(String payload, String text) async {
+    final p = (jsonDecode(payload) as Map).cast<String, dynamic>();
+    final id = await _reply(p, text, bubble: false);
+    if (id != null) {
+      final prefs = await SharedPreferences.getInstance();
+      await _log(prefs, p['chat'] as String, {'id': id, 'text': text, 'me': true, 'who': '', 'ts': DateTime.now().millisecondsSinceEpoch});
+    }
+    return id;
+  }
+
+  Future<void> _bubbleRead(String payload) async {
+    final p = (jsonDecode(payload) as Map).cast<String, dynamic>();
+    await _markRead(p);
+    final chat = p['chat'] as String;
+    await clear(chat.startsWith('acct:') ? 'acct_${p['acct']}_${chat.split(':').skip(2).join(':')}' : chat, bubble: false);
+  }
+
+  /// Opening a chat clears its notification, and its bubble.
+  Future<void> clear(String chat, {bool bubble = true}) async {
     try {
       await _plugin.cancel(_idFor(chat));
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('notif_lines_$chat');
       await prefs.remove('notif_ids_$chat');
+      if (!bubble) return;
+      final m = RegExp(r'^acct_([^_]+)_(.+)$').firstMatch(chat);
+      final key = m == null ? chat : 'acct:${m[1]}:${m[2]}';
+      await prefs.remove('notif_bub_$key');
+      await BaatlyBubble.clear(key);
     } catch (_) {}
   }
 
@@ -660,14 +833,14 @@ class Notifier {
 
   /// Sends a reply straight from the notification (encrypted like any message),
   /// as whichever account the message came to.
-  Future<void> _reply(Map<String, dynamic> p, String text) async {
+  Future<String?> _reply(Map<String, dynamic> p, String text, {bool bubble = true}) async {
     final acct = p['acct'] as String?;
     final rawChat = p['chat'] as String? ?? '';
     final chat = rawChat.startsWith('acct:') ? rawChat.split(':').skip(2).join(':') : rawChat;
     try {
       await Api.instance.load();
       final uid = acct ?? Api.instance.userId;
-      if (uid == null) return;
+      if (uid == null) return null;
       final e2e = acct != null && acct != Api.instance.userId ? E2E.detached() : E2E.instance;
       await e2e.load(uid);
       final now = DateTime.now().millisecondsSinceEpoch;
@@ -687,7 +860,7 @@ class Notifier {
       } else {
         final d = await _as(acct, 'GET', '/v1/users/${p['from']}');
         final key = (d['user'] as Map)['x25519'] as String?;
-        if (key == null) return;
+        if (key == null) return null;
         await _as(acct, 'POST', '/v1/messages', {'to': p['from'], 'msgId': msgId, 'body': await e2e.seal(payload, key)});
       }
       await _markRead(p);
@@ -696,7 +869,10 @@ class Notifier {
       await prefs.reload();
       final out = <String>[...(prefs.getStringList('notif_outbox') ?? const <String>[]), jsonEncode({'chat': chat, 'id': msgId, 't': text, 'ts': now, 'acct': uid})];
       await prefs.setStringList('notif_outbox', out);
-      await clear(rawChat.startsWith('acct:') ? 'acct_${acct}_$chat' : chat);
-    } catch (_) {}
+      await clear(rawChat.startsWith('acct:') ? 'acct_${acct}_$chat' : chat, bubble: bubble);
+      return msgId;
+    } catch (_) {
+      return null;
+    }
   }
 }
