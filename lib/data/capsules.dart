@@ -268,6 +268,24 @@ class Capsules {
     }
   }
 
+  /// Deleted for everyone: every copy this phone holds goes, locked or open.
+  static Future<void> discard(Map<String, dynamic> md) async {
+    try {
+      final dir = await _dir();
+      final paths = <String>{
+        for (final id in (md['files'] as List? ?? [])) '${dir.path}/$id.cap',
+        for (final x in (md['src'] as List? ?? [])) '${(x as Map)['p']}',
+        ...((md['mine'] as Map?) ?? {}).values.map((p) => '$p'),
+        for (final slot in ['open', 'ready'])
+          for (final x in ((md[slot] as Map?)?['items'] as List? ?? [])) if ((x as Map)['p'] != null) '${x['p']}',
+      };
+      for (final p in paths) {
+        final f = File(p);
+        if (await f.exists()) await f.delete();
+      }
+    } catch (_) {}
+  }
+
   static final _finishing = <String>{};
 
   /// Unlocks the files listed in [slot], all together. Picks up where it stopped if it was interrupted.

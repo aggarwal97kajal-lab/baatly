@@ -1,3 +1,4 @@
+import 'screens/chat/screen_share_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -52,7 +53,7 @@ class BaatlyApp extends StatelessWidget {
           final mq = MediaQuery.of(context);
           return MediaQuery(
             data: mq.copyWith(disableAnimations: mq.disableAnimations || state.reduceMotion),
-            child: CallBarHost(child: AppLockGate(child: child!)),
+            child: CallBarHost(child: AppLockGate(child: ScreenShareHost(child: child!))),
           );
         },
         // Animated splash + onboarding only on first launch; afterwards straight to chats.

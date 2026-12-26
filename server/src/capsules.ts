@@ -21,7 +21,7 @@ export async function capsuleRoute(c: Ctx, me: { id: string }, m: string, p: str
     if (!/^[\w+/=-]{40,64}$/.test(key)) throw new HttpError(400, 'BAD_KEY');
     if (!(openAt > t) || openAt > t + MAX_AHEAD_MS) throw new HttpError(400, 'BAD_DATE', 'Choose a date in the future.');
     const id = randomId(18);
-    await env.DB.prepare('INSERT INTO capsules (id, key, open_at, created_at) VALUES (?,?,?,?)').bind(id, key, openAt, t).run();
+    await env.DB.prepare('INSERT INTO capsules (id, key, open_at, created_at, owner_id) VALUES (?,?,?,?,?)').bind(id, key, openAt, t, me.id).run();
     return json({ id });
   }
   const g = p.match(/^\/v1\/capsules\/([\w-]+)$/);

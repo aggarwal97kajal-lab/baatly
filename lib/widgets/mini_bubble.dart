@@ -25,6 +25,9 @@ import '../theme/app_theme.dart';
     final missed = m.media?['missed'] == true;
     pIcon = v ? Icons.videocam_rounded : Icons.call_rounded;
     preview = !m.fromMe && missed ? (v ? 'Missed video call' : 'Missed voice call') : (v ? 'Video call' : 'Voice call');
+  } else if (m != null && m.kind == MsgKind.screen) {
+    pIcon = Icons.screen_share_rounded;
+    preview = 'Screen share';
   } else if (m != null && m.kind == MsgKind.capsule) {
     pIcon = Icons.lock_clock_rounded;
     preview = 'Capsule: ${m.media?['title'] ?? ''}';
@@ -84,7 +87,7 @@ List<Message> keepsakes(Chat chat) {
   final keep = chat.vanishKeep?.toSet();
   return [
     for (final m in chat.messages)
-      if (!m.deleted && m.kind != MsgKind.system && m.media?['sched'] == null && m.expiresAt == null && (keep == null || keep.contains(m.id))) m,
+      if (!m.deleted && m.kind != MsgKind.system && m.kind != MsgKind.screen && m.media?['sched'] == null && m.expiresAt == null && (keep == null || keep.contains(m.id))) m,
   ];
 }
 

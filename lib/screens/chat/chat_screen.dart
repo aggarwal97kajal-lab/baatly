@@ -1,3 +1,4 @@
+import 'screen_share_ui.dart';
 import 'capsule_animation.dart';
 import 'capsule_screens.dart';
 import 'rewind_screen.dart';
@@ -634,20 +635,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _shareScreen() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: const Text('Share your screen?'),
-        content: Text('${chat.name} gets a call and sees everything on your screen: messages, notifications, OTPs and bank apps too. You can both talk while it is on.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Share screen')),
-        ],
-      ),
-    );
-    if (ok == true) await CallService.instance.start(chat, video: false, share: true);
-  }
+  Future<void> _shareScreen() => shareScreenInChat(context, chat);
 
   Future<void> _sendLocation() async {
     try {
@@ -1712,6 +1700,8 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
       content = ChecklistContent(chat: widget.chat, m: m, fg: fg, accent: accent);
     } else if (m.kind == MsgKind.ledger) {
       content = LedgerContent(chat: widget.chat, m: m, fg: fg, accent: accent);
+    } else if (m.kind == MsgKind.screen) {
+      content = ScreenContent(chat: widget.chat, m: m, fg: fg, accent: accent);
     } else if (m.kind == MsgKind.capsule) {
       content = CapsuleContent(m: m, fg: fg, accent: accent);
     } else if (m.kind == MsgKind.location) {
@@ -2603,6 +2593,7 @@ class _InfoBubble extends StatelessWidget {
       MsgKind.poll => '📊 ${(m.media?['q'] as String?) ?? 'Poll'}',
       MsgKind.checklist => '☑️ ${(m.media?['title'] as String?) ?? 'Checklist'}',
       MsgKind.ledger => '₹ ${(m.media?['title'] as String?) ?? 'Hisaab'}',
+      MsgKind.screen => '📱 Screen share',
       MsgKind.capsule => '🔒 ${(m.media?['title'] as String?) ?? 'Capsule'}',
       MsgKind.event => '📅 ${(m.media?['title'] as String?) ?? 'Event'}',
       _ => m.text,

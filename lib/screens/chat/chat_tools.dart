@@ -111,6 +111,7 @@ Future<void> pickChatsAndSend(BuildContext context, void Function(Chat c) send) 
 }
 
 void _forwardTo(Chat c, Message m) {
+  if (m.kind == MsgKind.screen) return; // only means something in its own chat
   final ms = Messenger.instance;
   if (m.kind == MsgKind.text) {
     ms.forwardText(c, m.text);

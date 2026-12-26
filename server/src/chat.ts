@@ -1,3 +1,4 @@
+import { deleteOwnMedia } from './media';
 import { notify, pushConfigured } from './fcm';
 import { cleanPrivacy, presenceFor, publicView } from './privacy';
 import { blocked, limit } from './safety';
@@ -257,6 +258,49 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
       else await job;
     }
     return json({ ok: true, at: ev.at });
+  }
+
+  // Delete for everyone: whatever the server still holds of my message goes now.
+  // The phones are told separately, by an encrypted "delete" message.
+  if (m === 'POST' && p === '/v1/messages/recall') {
+    await limit(env, 'recall', me.id, 300, 3600);
+    const b = await readJson<{ msgId: string; to?: string[]; group?: string; media?: string[]; capsule?: string }>(c.req);
+    const msgId = String(b.msgId ?? '');
+    if (!msgId) throw new HttpError(400, 'BAD_MESSAGE');
+    let to = (Array.isArray(b.to) ? b.to : []).map(String).slice(0, 90);
+    if (b.group) {
+      const g = await env.DB.prepare('SELECT user_id FROM group_members WHERE group_id = ? AND EXISTS (SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?)')
+        .bind(String(b.group), String(b.group), me.id)
+        .all<{ user_id: string }>();
+      to = g.results.map((x) => x.user_id);
+    }
+    // Still waiting for a phone that is off: drop it before it arrives.
+    let waiting = 0;
+    for (let i = 0; i < to.length; i += 80) {
+      const part = to.slice(i, i + 80);
+      const r = await env.DB.prepare(
+        `DELETE FROM inbox WHERE to_user IN (${part.map(() => '?').join(',')}) AND json_extract(event, '$.msgId') = ? AND json_extract(event, '$.from') = ?`,
+      )
+        .bind(...part, msgId, me.id)
+        .run();
+      waiting += r.meta.changes ?? 0;
+    }
+    const files = await deleteOwnMedia(env, me.id, (Array.isArray(b.media) ? b.media : []).map(String).slice(0, 50));
+    if (b.capsule) await env.DB.prepare('DELETE FROM capsules WHERE id = ? AND owner_id = ?').bind(String(b.capsule), me.id).run();
+    return json({ ok: true, waiting, files });
+  }
+
+  // Screen share in a chat: the two phones find each other through here. Nothing is stored.
+  if (m === 'POST' && p === '/v1/share/signal') {
+    const b = await readJson<{ to: string; id: string; action: string; data?: string }>(c.req);
+    const to = String(b.to ?? '');
+    const action = String(b.action ?? '');
+    const data = b.data == null ? null : String(b.data);
+    if (!['want', 'offer', 'answer', 'ice', 'leave', 'end'].includes(action) || !b.id || (data?.length ?? 0) > 60_000) throw new HttpError(400, 'BAD_ACTION');
+    if (to === me.id || (await blocked(env, me.id, to))) return json({ live: 0 });
+    if (action === 'want') await limit(env, 'share', me.id, 60, 600);
+    const live = await push(env, to, { type: 'share', action, id: String(b.id).slice(0, 64), from: me.id, data });
+    return json({ live });
   }
 
   if (m === 'POST' && p === '/v1/receipts') {

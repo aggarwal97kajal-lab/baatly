@@ -1,3 +1,4 @@
+import 'screen_share.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -213,6 +214,7 @@ class Messenger {
     unawaited(StatusService.instance.refresh());
     unawaited(_pullPrivacy());
     _resumeLive();
+    _closeOldScreens();
     unawaited(_loadBlocks());
     unawaited(CallService.instance.loadLog());
     unawaited(_loadReminders());
@@ -449,7 +451,7 @@ class Messenger {
   }
 
   void pause() {
-    if (CallService.instance.current != null) return; // keep signalling alive during a call
+    if (CallService.instance.current != null || ScreenShare.instance.sharing) return; // keep signalling alive during a call
     _paused = true;
     SideLinks.instance.stop();
     _closeSocket();
@@ -635,6 +637,7 @@ class Messenger {
           }
         }
       }
+      await _retryRecalls();
       for (final id in _unsentReactions.toList()) {
         final m = _find(id);
         if (m == null) {
@@ -679,6 +682,9 @@ class Messenger {
         ok = await _onGroupEvent(ev);
       case 'call':
         CallService.instance.onEvent(ev);
+        ok = false;
+      case 'share':
+        ScreenShare.instance.onEvent(ev);
         ok = false;
       case 'gcall':
         GroupCallService.instance.onEvent(ev);
@@ -941,7 +947,7 @@ class Messenger {
       if (ts is int) at = DateTime.fromMillisecondsSinceEpoch(ts);
       ttl = (plain['ttl'] as int?) ?? 0;
       md = (plain['md'] as Map?)?.cast<String, dynamic>();
-      for (final k in const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'rx']) {
+      for (final k in const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'rx', 'ss']) {
         if (plain.containsKey(k)) control = {k: plain[k]};
       }
     } catch (_) {
@@ -966,7 +972,8 @@ class Messenger {
         if (ev['group'] == null) _applyVanish(_chatFor(peer), control['vz'] == true);
         return true;
       }
-      _onControl(from, control);
+      // When the server got it: a phone that was off still honours it later.
+      _onControl(from, control, DateTime.fromMillisecondsSinceEpoch(ev['at'] as int? ?? DateTime.now().millisecondsSinceEpoch));
       return true;
     }
     final gid = ev['group'] as String?;
@@ -1519,6 +1526,7 @@ class Messenger {
         'checklist' => MsgKind.checklist,
         'ledger' => MsgKind.ledger,
         'capsule' => MsgKind.capsule,
+        'screen' => MsgKind.screen,
         _ => MsgKind.text,
       };
 
@@ -1553,7 +1561,15 @@ class Messenger {
     }
   }
 
-  void _onControl(String from, Map<String, dynamic> c) {
+  /// Asked for soon enough after sending. [ts] is when the sender tapped it: if they
+  /// were offline just then, it may reach the server up to 3 days later.
+  static bool _inTime(Message m, DateTime at, dynamic ts, int minutes) {
+    final late = at.difference(m.time);
+    if (late.inMinutes < minutes) return true;
+    return ts is int && late.inDays < 3 && DateTime.fromMillisecondsSinceEpoch(ts).difference(m.time).inMinutes < minutes;
+  }
+
+  void _onControl(String from, Map<String, dynamic> c, DateTime at) {
     if (c['rx'] is Map) {
       final v = (c['rx'] as Map).cast<String, dynamic>();
       final m = _find(v['m'] as String? ?? '');
@@ -1568,14 +1584,14 @@ class Messenger {
     } else if (c['del'] is String) {
       final m = _find(c['del'] as String);
       // Only the sender can delete it, and only for a short while.
-      if (m != null && !m.fromMe && (m.from == null || m.from == from) && DateTime.now().difference(m.time).inMinutes < 10) {
+      if (m != null && !m.fromMe && (m.from == null || m.from == from) && _inTime(m, at, c['ts'], 10)) {
         _wipe(m);
       }
     } else if (c['edit'] is Map) {
       final v = (c['edit'] as Map).cast<String, dynamic>();
       final m = _find(v['id'] as String? ?? '');
       // Only the sender can edit, and only for a short while.
-      if (m != null && !m.fromMe && !m.deleted && (m.from == null || m.from == from) && DateTime.now().difference(m.time).inMinutes < 20) {
+      if (m != null && !m.fromMe && !m.deleted && (m.from == null || m.from == from) && at.difference(m.time).inMinutes < 20) {
         m.text = (v['t'] as String? ?? m.text);
         (m.media ??= <String, dynamic>{})['ed'] = true;
       }
@@ -1598,6 +1614,13 @@ class Messenger {
           m.media!['lng'] = v['lng'];
           m.media!['upd'] = DateTime.now().millisecondsSinceEpoch;
         }
+      }
+    } else if (c['ss'] is Map) {
+      final v = (c['ss'] as Map).cast<String, dynamic>();
+      final m = _find(v['m'] as String? ?? '');
+      if (m != null && m.kind == MsgKind.screen && !m.fromMe) {
+        m.media!['secs'] = v['secs'];
+        screenEnded(m.id);
       }
     } else if (c['cl'] is Map) {
       final v = (c['cl'] as Map).cast<String, dynamic>();
@@ -1624,6 +1647,7 @@ class Messenger {
     m.reaction = null;
     m.reactions.clear();
     m.text = '';
+    if (m.kind == MsgKind.capsule && m.media != null) unawaited(Capsules.discard(m.media!));
     m.kind = MsgKind.text;
     m.media = null;
     final p = m.mediaPath;
@@ -1648,12 +1672,80 @@ class Messenger {
   }
 
   Future<void> deleteForEveryone(Chat chat, Message m) async {
+    final md = m.media ?? {};
+    final files = <String>[
+      if (md['id'] is String) md['id'] as String,
+      for (final x in (md['files'] as List? ?? [])) '$x',
+      // A capsule that is still being uploaded.
+      for (final x in (md['src'] as List? ?? [])) if ((x as Map)['id'] is String) x['id'] as String,
+    ];
+    var capsule = md['cid'] as String?;
+    // Forwarded without a new upload: another message of mine still needs these.
+    for (final o in _s.chats.expand((c) => c.messages)) {
+      if (!o.fromMe || o.deleted || o.media == null || identical(o, m)) continue;
+      files.removeWhere((id) => o.media!['id'] == id || (o.media!['files'] as List? ?? const []).contains(id));
+      if (o.media!['cid'] == capsule) capsule = null;
+    }
+    if (m.busy) _cancel.add(m.id);
+    if (ScreenShare.instance.isMine(m)) unawaited(ScreenShare.instance.stop());
     _wipe(m);
     _s.changed();
     if (!chat.isReal) return;
+    unawaited(_recall({
+      'msgId': m.id,
+      if (chat.groupId != null) 'group': chat.groupId else 'to': chat.isBroadcast ? chat.members : [if (chat.peerId != null) chat.peerId],
+      if (files.isNotEmpty) 'media': files,
+      if (capsule != null) 'capsule': capsule,
+    }));
+    await _tellDeleted(chat, m.id, DateTime.now().millisecondsSinceEpoch);
+  }
+
+  /// Tells the other phones to delete it. Offline: kept and sent on the next sync.
+  Future<void> _tellDeleted(Chat chat, String id, int ts) async {
     try {
-      await _sendPayload(chat, _newId(), {'del': m.id, 'ts': DateTime.now().millisecondsSinceEpoch}, silent: true);
+      await _sendPayload(chat, _newId(), {'del': id, 'ts': ts}, silent: true);
+    } catch (_) {
+      await _keepRecall({'del': id, 'chat': chat.id, 'ts': ts});
+    }
+  }
+
+  /// Removes the message and its files from the server too. Offline: tried again on the next sync.
+  Future<void> _recall(Map<String, dynamic> what) async {
+    try {
+      await Api.instance.request('POST', '/v1/messages/recall', what);
+    } on ApiException catch (e) {
+      if (e.status == 0 || e.status >= 500 || e.status == 429) await _keepRecall(what);
+    } catch (_) {
+      await _keepRecall(what);
+    }
+  }
+
+  Future<void> _keepRecall(Map<String, dynamic> what) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final k = 'recall_$_uid';
+      await p.setStringList(k, [...(p.getStringList(k) ?? const <String>[]).take(200), jsonEncode(what)]);
     } catch (_) {}
+  }
+
+  Future<void> _retryRecalls() async {
+    final p = await SharedPreferences.getInstance();
+    final k = 'recall_$_uid';
+    final list = p.getStringList(k) ?? const <String>[];
+    if (list.isEmpty) return;
+    await p.remove(k);
+    for (final x in list) {
+      final what = jsonDecode(x) as Map<String, dynamic>;
+      if (what['del'] == null) {
+        await _recall(what);
+        continue;
+      }
+      final ts = what['ts'] as int;
+      if (DateTime.now().millisecondsSinceEpoch - ts > const Duration(days: 3).inMilliseconds) continue;
+      for (final c in _s.chats.where((c) => c.id == what['chat']).toList()) {
+        await _tellDeleted(c, what['del'] as String, ts);
+      }
+    }
   }
 
   /// View once: after I've seen it, remove the file and tell the sender.
@@ -1787,6 +1879,42 @@ class Messenger {
   }
 
   String? get myId => _uid;
+
+  // ------------------------------------------------------------------ screen share
+  /// My sharing is over: the card says so on both phones.
+  Future<void> endScreen(Chat chat, Message m) async {
+    if (m.media == null) return; // deleted meanwhile
+    final secs = DateTime.now().difference(m.time).inSeconds;
+    m.media!['stopped'] = true;
+    m.media!['secs'] = secs;
+    _s.changed();
+    unawaited(_saveNow());
+    try {
+      await _sendPayload(chat, _newId(), {'ss': {'m': m.id, 'secs': secs}}, silent: true);
+    } catch (_) {}
+  }
+
+  /// Their sharing is over.
+  void screenEnded(String id) {
+    final m = _find(id);
+    if (m == null || m.kind != MsgKind.screen || m.media?['stopped'] == true) {
+      ScreenShare.instance.ended(id);
+      return;
+    }
+    m.media!['stopped'] = true;
+    ScreenShare.instance.ended(id);
+    _s.changed();
+    saveSoon();
+  }
+
+  /// BAATLY was closed while sharing: nothing is live any more.
+  void _closeOldScreens() {
+    for (final c in _s.chats) {
+      for (final m in c.messages) {
+        if (m.fromMe && m.kind == MsgKind.screen && m.media?['stopped'] != true && !ScreenShare.instance.isMine(m)) unawaited(endScreen(c, m));
+      }
+    }
+  }
 
   // ------------------------------------------------------------------ live location
   final Map<String, StreamSubscription<Position>> _live = {};

@@ -1,3 +1,5 @@
+import 'package:gal/gal.dart';
+import 'package:file_picker/file_picker.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -334,6 +336,39 @@ class _CapsuleContentState extends State<CapsuleContent> {
   }
 }
 
+/// Saves one thing from a capsule: photos and videos to the gallery, a voice
+/// note wherever the user chooses. True when it was saved.
+Future<bool> _save(Map<String, dynamic> x, String title) async {
+  final path = x['p'] as String;
+  if (x['t'] == 'voice') {
+    final name = '${title.replaceAll(RegExp(r'[^\w\- ]+'), '').trim()} voice note.m4a'.trim();
+    return await FilePicker.platform.saveFile(fileName: name, bytes: await File(path).readAsBytes()) != null;
+  }
+  if (!await Gal.hasAccess(toAlbum: true)) await Gal.requestAccess(toAlbum: true);
+  x['t'] == 'video' ? await Gal.putVideo(path, album: 'BAATLY') : await Gal.putImage(path, album: 'BAATLY');
+  return true;
+}
+
+Future<void> _saveAll(BuildContext context, List<Map<String, dynamic>> items, String title) async {
+  final messenger = ScaffoldMessenger.of(context);
+  var saved = 0, failed = 0;
+  for (final x in items) {
+    try {
+      if (await _save(x, title)) saved++;
+    } catch (_) {
+      failed++;
+    }
+  }
+  if (saved == 0 && failed == 0) return; // closed the "save as" window
+  messenger.showSnackBar(SnackBar(
+    content: Text(failed > 0
+        ? (saved == 0 ? "Couldn't save. Check the phone's storage and photo permission." : 'Saved $saved, $failed could not be saved')
+        : items.length == 1
+            ? (items.first['t'] == 'voice' ? 'Voice note saved' : 'Saved to gallery')
+            : 'Saved $saved files'),
+  ));
+}
+
 /// Everything that was inside.
 class CapsuleViewScreen extends StatelessWidget {
   final Message m;
@@ -351,8 +386,11 @@ class CapsuleViewScreen extends StatelessWidget {
     final note = open['note'] as String? ?? '';
     final lost = (open['items'] as List? ?? []).where((x) => (x as Map)['gone'] == true).length + ((open['lost'] as num?)?.toInt() ?? 0);
     final seen = items.where((x) => x['t'] != 'voice').toList();
+    final here = items.where((x) => x['p'] != null).toList();
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(title: Text(title), actions: [
+        if (here.length > 1) IconButton(tooltip: 'Save all', icon: const Icon(Icons.download_rounded), onPressed: () => _saveAll(context, here, title)),
+      ]),
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.all(16), children: [
           Text('Locked on ${longDate(m.time)}', style: TextStyle(color: bc.muted)),
@@ -379,12 +417,24 @@ class CapsuleViewScreen extends StatelessWidget {
                   onTap: () => x['t'] == 'video'
                       ? Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VideoPlayerScreen(path: x['p'] as String)))
                       : PhotoViewerScreen.open(context, x['p'] as String, title),
-                  child: ClipRRect(
+                  child: Stack(fit: StackFit.expand, children: [
+                    ClipRRect(
                     borderRadius: BorderRadius.circular(18),
                     child: x['t'] == 'video'
                         ? ColoredBox(color: bc.raised, child: Icon(Icons.play_circle_fill_rounded, size: 48, color: context.primary))
                         : Image.file(File(x['p'] as String), cacheWidth: 700, fit: BoxFit.cover),
-                  ),
+                    ),
+                    Positioned(
+                      right: 6,
+                      bottom: 6,
+                      child: IconButton.filled(
+                        tooltip: 'Save to gallery',
+                        style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+                        icon: const Icon(Icons.download_rounded, size: 20),
+                        onPressed: () => _saveAll(context, [x], title),
+                      ),
+                    ),
+                  ]),
                 ),
             ],
           ),
@@ -394,7 +444,8 @@ class CapsuleViewScreen extends StatelessWidget {
               padding: const EdgeInsets.all(12),
               margin: const EdgeInsets.only(bottom: 10),
               decoration: BoxDecoration(color: bc.surface, borderRadius: BorderRadius.circular(18)),
-              child: VoiceContent(
+              child: Row(children: [
+                Expanded(child: VoiceContent(
                 m: Message(
                   id: '${m.id}_v$i',
                   text: '',
@@ -407,7 +458,9 @@ class CapsuleViewScreen extends StatelessWidget {
                 ),
                 fg: bc.text,
                 accent: context.primary,
-              ),
+              )),
+                IconButton(tooltip: 'Save voice note', icon: const Icon(Icons.download_rounded), onPressed: () => _saveAll(context, [x], title)),
+              ]),
             ),
           if (lost > 0)
             Text(lost == 1 ? '1 file never reached this phone and is no longer available.' : '$lost files never reached this phone and are no longer available.', style: TextStyle(color: bc.muted)),

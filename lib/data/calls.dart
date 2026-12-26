@@ -1,3 +1,4 @@
+import 'screen_share.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 import 'dart:typed_data';
@@ -97,6 +98,8 @@ class CallService {
 
   List<dynamic>? _iceCache;
   DateTime _iceAt = DateTime(0);
+
+  Future<List<dynamic>> iceServers() => _ice();
 
   Future<List<dynamic>> _ice() async {
     if (_iceCache != null && DateTime.now().difference(_iceAt) < const Duration(hours: 1)) return _iceCache!;
@@ -487,18 +490,10 @@ class CallService {
   /// notification keeps it running, and my video becomes the screen.
   Future<bool> startScreenShare() async {
     final s = current;
-    if (s == null || s.pc == null || s.local == null || s.sharing || s.state != CallState.connected) return false;
+    if (s == null || s.pc == null || s.local == null || s.sharing || ScreenShare.instance.sharing || s.state != CallState.connected) return false;
     try {
       if (!await Helper.requestCapturePermission()) return false;
-      const cfg = FlutterBackgroundAndroidConfig(
-        notificationTitle: 'BAATLY',
-        notificationText: 'You are sharing your screen',
-        notificationImportance: AndroidNotificationImportance.normal,
-        notificationIcon: AndroidResource(name: 'ic_launcher', defType: 'mipmap'),
-      );
-      if (await FlutterBackground.initialize(androidConfig: cfg) && !FlutterBackground.isBackgroundExecutionEnabled) {
-        await FlutterBackground.enableBackgroundExecution();
-      }
+      await startShareService();
       final disp = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
       final track = disp.getVideoTracks().first;
       s.screen = disp;
@@ -548,6 +543,22 @@ class CallService {
     await _endShareService();
     s.changed();
   }
+
+  /// The "You are sharing your screen" notification: Android only allows
+  /// capturing the screen while it is up, and it keeps sharing alive in the background.
+  Future<void> startShareService() async {
+    const cfg = FlutterBackgroundAndroidConfig(
+      notificationTitle: 'BAATLY',
+      notificationText: 'You are sharing your screen',
+      notificationImportance: AndroidNotificationImportance.normal,
+      notificationIcon: AndroidResource(name: 'ic_launcher', defType: 'mipmap'),
+    );
+    if (await FlutterBackground.initialize(androidConfig: cfg) && !FlutterBackground.isBackgroundExecutionEnabled) {
+      await FlutterBackground.enableBackgroundExecution();
+    }
+  }
+
+  Future<void> endShareService() => _endShareService();
 
   Future<void> _endShareService() async {
     try {

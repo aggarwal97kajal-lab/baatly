@@ -131,6 +131,10 @@ class Notifier {
         return '☑️ ${md?['title'] ?? 'Checklist'}';
       case 'ledger':
         return '₹ ${md?['title'] ?? 'Hisaab'}';
+      case 'capsule':
+        return '🔒 Capsule: ${md?['title'] ?? ''}';
+      case 'screen':
+        return '📱 Sharing their screen · tap to watch';
     }
     return t;
   }

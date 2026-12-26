@@ -103,6 +103,18 @@ export async function mediaRoute(c: Ctx, me: Me, m: string, p: string): Promise<
   return null;
 }
 
+/** Delete for everyone: removes these files now. Only ones this person uploaded. */
+export async function deleteOwnMedia(env: Env, me: string, ids: string[]) {
+  if (!env.MEDIA || !ids.length) return 0;
+  const marks = ids.map(() => '?').join(',');
+  const r = await env.DB.prepare(`SELECT id FROM media WHERE owner_id = ? AND id IN (${marks})`).bind(me, ...ids).all<{ id: string }>();
+  const mine = r.results.map((x) => x.id);
+  if (!mine.length) return 0;
+  await env.MEDIA.delete(mine.map((id) => `m/${id}`));
+  await env.DB.prepare(`DELETE FROM media WHERE id IN (${mine.map(() => '?').join(',')})`).bind(...mine).run();
+  return mine.length;
+}
+
 /** Daily-ish cleanup: drop ciphertext older than 30 days. */
 export async function expireMedia(env: Env) {
   if (!env.MEDIA) return;

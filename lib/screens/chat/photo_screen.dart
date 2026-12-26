@@ -1,3 +1,4 @@
+import '../home/status_editor.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -98,7 +99,7 @@ class _ChatPhotoScreenState extends State<ChatPhotoScreen> {
   void _forward() => forwardMessage(context, _m);
 
   void _toStatus() {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => PhotoStatusScreen(path: _path)));
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => PhotoStatusScreen(paths: [_path])));
   }
 
   Future<void> _share() async {

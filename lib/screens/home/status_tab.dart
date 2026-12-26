@@ -1,10 +1,10 @@
+import 'status_editor.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../data/app_state.dart';
@@ -818,12 +818,10 @@ Future<void> pickPhotoStatus(BuildContext context) async {
   XFile? file;
   try {
     if (source == ImageSource.gallery) {
-      // Several photos: each becomes its own status, captioned one by one.
+      // Several photos: each becomes its own status.
       final many = await ImagePicker().pickMultiImage(maxWidth: 1600, imageQuality: 82, limit: 10);
-      for (final f in many) {
-        if (!context.mounted) return;
-        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => PhotoStatusScreen(path: f.path)));
-      }
+      if (many.isEmpty || !context.mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PhotoStatusScreen(paths: [for (final f in many) f.path])));
       return;
     }
     file = await ImagePicker().pickImage(source: source, maxWidth: 1600, imageQuality: 82);
@@ -832,159 +830,8 @@ Future<void> pickPhotoStatus(BuildContext context) async {
     return;
   }
   if (file == null || !context.mounted) return;
-  Navigator.of(context).push(MaterialPageRoute(builder: (_) => PhotoStatusScreen(path: file!.path)));
+  Navigator.of(context).push(MaterialPageRoute(builder: (_) => PhotoStatusScreen(paths: [file!.path])));
 }
-
-class PhotoStatusScreen extends StatefulWidget {
-  final String path;
-  const PhotoStatusScreen({super.key, required this.path});
-  @override
-  State<PhotoStatusScreen> createState() => _PhotoStatusScreenState();
-}
-
-class _PhotoStatusScreenState extends State<PhotoStatusScreen> {
-  final _caption = TextEditingController();
-  Map<String, dynamic>? _song;
-  Set<String> _mentions = {};
-  late String _path = widget.path;
-
-  @override
-  void initState() {
-    super.initState();
-    // Open the cropper straight away, like WhatsApp's editor.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _crop());
-  }
-
-  Future<void> _crop() async {
-    try {
-      final f = await ImageCropper().cropImage(
-        sourcePath: _path,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        compressQuality: 80,
-        uiSettings: [
-          AndroidUiSettings(
-            toolbarTitle: 'Crop & rotate',
-            toolbarColor: Colors.black,
-            toolbarWidgetColor: Colors.white,
-            statusBarLight: false,
-            backgroundColor: Colors.black,
-            activeControlsWidgetColor: brandColor,
-            lockAspectRatio: false,
-            freeStyleCropEnabled: true,
-            hideBottomControls: false,
-            initAspectRatio: CropAspectRatioPreset.original,
-            aspectRatioPresets: const [
-              CropAspectRatioPreset.original,
-              CropAspectRatioPreset.square,
-              CropAspectRatioPreset.ratio4x3,
-              CropAspectRatioPreset.ratio16x9,
-            ],
-          ),
-        ],
-      );
-      if (f != null && mounted) setState(() => _path = f.path);
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Couldn't open the cropper ($e)")));
-    }
-  }
-
-  @override
-  void dispose() {
-    _caption.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        leading: IconButton(icon: const Icon(Icons.close_rounded), tooltip: 'Discard', onPressed: () => Navigator.pop(context)),
-        title: const Text('Photo status'),
-        actions: [
-          IconButton(
-            tooltip: 'Mention',
-            icon: Icon(Icons.alternate_email_rounded, color: _mentions.isEmpty ? Colors.white : brandColor),
-            onPressed: () async {
-              final r = await pickMentions(context, _mentions);
-              if (r != null) setState(() => _mentions = r);
-            },
-          ),
-          IconButton(
-            icon: Icon(_song == null ? Icons.music_note_outlined : Icons.music_note_rounded, color: _song == null ? Colors.white : brandColor),
-            tooltip: 'Add music',
-            onPressed: () async {
-              final r = await pickStatusAudio(context);
-              if (r != null) setState(() => _song = r);
-            },
-          ),
-          IconButton(icon: const Icon(Icons.crop_rotate_rounded), tooltip: 'Crop & rotate', onPressed: _crop),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(children: [
-          Expanded(child: Image.file(File(_path), key: ValueKey(_path), fit: BoxFit.contain, width: double.infinity)),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-            child: Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: _caption,
-                  maxLength: 200,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: InputDecoration(
-                    counterText: '',
-                    hintText: 'Add a caption…',
-                    hintStyle: const TextStyle(color: Colors.white54),
-                    filled: true,
-                    fillColor: const Color(0xFF222222),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              FloatingActionButton(
-                heroTag: 'st-send',
-                backgroundColor: brandColor,
-                foregroundColor: Colors.white,
-                onPressed: () {
-                  final st = StatusSlide.photo(_path, caption: _caption.text.trim());
-                  if (_song != null) {
-                    st.audioPath = _song!['path'] as String;
-                    st.audio = {'start': _song!['start'], 'dur': _song!['dur'], 'name': _song!['name']};
-                  }
-                  AppState.instance.addMyStatus(st);
-                  if (_mentions.isNotEmpty) unawaited(StatusService.instance.mention(st, _mentions));
-                  Navigator.pop(context);
-                },
-                child: const Icon(Icons.send_rounded),
-              ),
-            ]),
-          ),
-          if (_mentions.isNotEmpty) MentionChips(ids: _mentions, onRemove: (u) => setState(() => _mentions = {..._mentions}..remove(u))),
-          if (_song != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: InputChip(
-                avatar: const Icon(Icons.music_note_rounded, size: 18),
-                label: Text('${_song!['name']}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                onDeleted: () => setState(() => _song = null),
-              ),
-            ),
-          const Padding(
-            padding: EdgeInsets.only(bottom: 8),
-            child: Text('Visible to my contacts · 24 hours', style: TextStyle(color: Colors.white60, fontSize: 12)),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
 
 String statusAgo(DateTime t) {
   final d = DateTime.now().difference(t);
