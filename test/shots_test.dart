@@ -84,32 +84,10 @@ void main() {
   void one(String n, Widget Function() w, {bool dark = true, int palette = 0, Size size = const Size(390, 844), Future<void> Function(WidgetTester t)? then}) =>
       testWidgets(n, (t) => shot(t, n, w(), dark: dark, palette: palette, size: size, then: then == null ? null : () => then(t)));
 
-  one('01info', () => ChatInfoScreen(chat: c[0]));
-  one('02storyphoto', () => StatusViewer(item: AppState.instance.statuses[1]));
-  one('03you', () => const HomeShell(), then: (t) => t.tapAt(const Offset(335, 780)));
-  one('04smallchat', () => ChatScreen(chat: c[0]), size: const Size(320, 568));
-  one('05newchat', () => const NewChatScreen());
-  one('06search', () => const SearchScreen());
-  one('07chatset', () => const ChatsSettingsScreen());
-  one('08storypriv', () => const StatusPrivacyScreen());
-  one('09wall', () => const WallpaperScreen());
-  one('10notif', () => const NotificationsScreen());
-  one('11poll', () {
-    c[1].messages.addAll([
-      Message(id: 'po', text: '', fromMe: true, time: DateTime.now(), kind: MsgKind.poll, media: {'type': 'poll', 'q': 'Kahan chalein?', 'opts': ['Goa', 'Manali', 'Jaipur'], 'multi': false}),
-      Message(id: 'ev', text: '', fromMe: true, time: DateTime.now(), kind: MsgKind.event, media: {'type': 'event', 'title': 'Sunday lunch', 'at': DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch, 'loc': 'Ghar'}),
-      Message(id: 'ck', text: '', fromMe: true, time: DateTime.now(), kind: MsgKind.contact, media: {'type': 'contact', 'name': 'Rakesh Sir', 'phone': '+919800000000'}),
-      Message(id: 'cl', text: '', fromMe: true, time: DateTime.now(), kind: MsgKind.call, media: {'v': true, 'dur': 200}),
-      Message(id: 'dc', text: '', fromMe: true, time: DateTime.now(), kind: MsgKind.doc, media: {'type': 'doc', 'name': 'Invoice.pdf', 'size': 120000}),
-      Message(id: 'lk', text: 'Dekho https://flutter.dev', fromMe: true, time: DateTime.now()),
-    ]);
-    return ChatScreen(chat: c[1]);
-  });
-  one('12typing', () => ChatScreen(chat: c[0]), then: (t) async {
-    await t.enterText(find.byType(TextField).first, 'Haan bilkul');
-  });
-  one('13attach', () => ChatScreen(chat: c[0]), then: (t) => t.tap(find.byIcon(Icons.add_rounded).first));
-  one('14profile', () => const ProfileSetupScreen());
-  one('15community', () => const HomeShell(), then: (t) => t.tapAt(const Offset(262, 780)));
-  one('16peek', () => const HomeShell(), then: (t) => t.tapAt(const Offset(50, 650)));
+  one('01attach', () => ChatScreen(chat: c[0]), then: (t) => t.tap(find.byIcon(Icons.add_rounded).first));
+  one('02wall', () => const WallpaperScreen());
+  one('03peek', () => const HomeShell(), then: (t) => t.tapAt(const Offset(50, 650)));
+  one('04smallattach', () => ChatScreen(chat: c[0]), size: const Size(320, 568), then: (t) => t.tap(find.byIcon(Icons.add_rounded).first));
+  one('05chatback', () => Builder(builder: (x) => Center(child: TextButton(onPressed: () => Navigator.of(x).push(MaterialPageRoute<void>(builder: (_) => ChatScreen(chat: c[0]))), child: const Text('go')))), then: (t) => t.tap(find.text('go')));
+  one('06video', () => CallScreen(session: CallSession(id: 'x', peerId: 'abcd', peerName: 'Shivani', outgoing: true, video: true, state: CallState.connected)));
 }

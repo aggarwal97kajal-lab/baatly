@@ -643,7 +643,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _attach() {
     final bc = context.bc;
-    Widget item(IconData i, String label, Color c, VoidCallback onTap) => InkWell(
+    Widget item(IconData i, String label, VoidCallback onTap) => InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: () {
             Navigator.pop(context);
@@ -652,9 +652,9 @@ class _ChatScreenState extends State<ChatScreen> {
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              CircleAvatar(radius: 27, backgroundColor: c, child: Icon(i, color: Colors.white)),
+              RoundIconChrome(icon: i, size: 58),
               const SizedBox(height: 8),
-              Text(label, style: TextStyle(fontSize: 12.5, color: bc.text)),
+              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: bc.text)),
             ]),
           ),
         );
@@ -664,14 +664,13 @@ class _ChatScreenState extends State<ChatScreen> {
       builder: (sheet) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-          child: GridView.count(
-            crossAxisCount: 4,
+          child: GridView(
             shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisExtent: 90 + MediaQuery.textScalerOf(sheet).scale(18)),
             children: [
-              item(Icons.photo_library_rounded, 'Gallery', const Color(0xFF2E7D8C), () => _pickImage(ImageSource.gallery)),
-              item(Icons.photo_camera_rounded, 'Camera', const Color(0xFFC8553D), _openCamera),
-              item(Icons.location_on_rounded, 'Location', const Color(0xFF2E7D5B), () async {
+              item(Icons.photo_library_rounded, 'Gallery', () => _pickImage(ImageSource.gallery)),
+              item(Icons.photo_camera_rounded, 'Camera', _openCamera),
+              item(Icons.location_on_rounded, 'Location', () async {
                 final md = await Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute(builder: (_) => const SendLocationScreen()));
                 if (md == null) return;
                 if (md['live'] == true) {
@@ -680,15 +679,15 @@ class _ChatScreenState extends State<ChatScreen> {
                   Messenger.instance.sendCard(chat, MsgKind.location, md);
                 }
               }),
-              item(Icons.person_rounded, 'Contact', const Color(0xFF3D7DC8), () => _card(const ShareContactScreen())),
-              item(Icons.insert_drive_file_rounded, 'Document', const Color(0xFF7A5BA6), _pickDoc),
-              item(Icons.poll_rounded, 'Poll', const Color(0xFFE0A100), () => _card(const PollCreateScreen())),
-              item(Icons.event_rounded, 'Event', const Color(0xFFD9467A), () => _card(const EventCreateScreen())),
-              item(Icons.videocam_rounded, 'Video', const Color(0xFF3A8F6B), _pickVideo),
-              if (!chat.isBroadcast) item(Icons.checklist_rounded, 'Checklist', const Color(0xFFC8553D), () => _card(const ChecklistCreateScreen())),
-              if (!chat.isBroadcast && !chat.isNotes) item(Icons.currency_rupee_rounded, 'Hisaab', const Color(0xFF00897B), () => _card(const LedgerCreateScreen())),
-              if (!chat.isBroadcast && chat.isReal) item(Icons.lock_clock_rounded, 'Capsule', const Color(0xFFB0801F), () => _card(const CapsuleCreateScreen())),
-              if (chat.peerId != null && !chat.isGroup && !chat.isNotes) item(Icons.screen_share_rounded, 'Share screen', const Color(0xFF4A55C4), _shareScreen),
+              item(Icons.person_rounded, 'Contact', () => _card(const ShareContactScreen())),
+              item(Icons.insert_drive_file_rounded, 'Document', _pickDoc),
+              item(Icons.poll_rounded, 'Poll', () => _card(const PollCreateScreen())),
+              item(Icons.event_rounded, 'Event', () => _card(const EventCreateScreen())),
+              item(Icons.videocam_rounded, 'Video', _pickVideo),
+              if (!chat.isBroadcast) item(Icons.checklist_rounded, 'Checklist', () => _card(const ChecklistCreateScreen())),
+              if (!chat.isBroadcast && !chat.isNotes) item(Icons.currency_rupee_rounded, 'Hisaab', () => _card(const LedgerCreateScreen())),
+              if (!chat.isBroadcast && chat.isReal) item(Icons.lock_clock_rounded, 'Capsule', () => _card(const CapsuleCreateScreen())),
+              if (chat.peerId != null && !chat.isGroup && !chat.isNotes) item(Icons.screen_share_rounded, 'Share screen', _shareScreen),
             ],
           ),
         ),
@@ -1142,7 +1141,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               child: _HeaderSubtitle(
                                 key: ValueKey(text),
                                 text: text,
-                                style: TextStyle(fontSize: 13.5, letterSpacing: -0.1, color: chat.typing || text == 'online' ? (context.isDark ? Mitti.online : Mitti.callGreen) : bc.muted),
+                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w400, letterSpacing: -0.1, color: chat.typing || text == 'online' ? (context.isDark ? Mitti.online : Mitti.callGreen) : bc.muted),
                               ),
                             ),
                     );

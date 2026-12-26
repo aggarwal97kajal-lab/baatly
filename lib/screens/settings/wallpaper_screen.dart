@@ -8,7 +8,6 @@ import '../../data/app_state.dart';
 import '../../data/models.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
-import '../../theme/palettes.dart';
 
 class WallpaperScreen extends StatelessWidget {
   /// Set: change only this chat's wallpaper.
@@ -82,31 +81,31 @@ class WallpaperScreen extends StatelessWidget {
                             if (w == Wallpaper.custom && s.customWallpaper != null)
                               Image.file(File(s.customWallpaper!), cacheWidth: 400, fit: BoxFit.cover)
                             else if (w == Wallpaper.custom)
-                              Container(color: bc.raised, child: Icon(Icons.add_photo_alternate_outlined, color: brandColor, size: 34))
+                              Container(color: bc.raised, child: Icon(Icons.add_photo_alternate_outlined, color: bc.text, size: 34))
                             else if (w.asset != null)
                               Image.asset(w.asset!, fit: BoxFit.cover)
                             else
                               Container(
-                                color: const Color(0xFFF7EFE5),
+                                color: bc.bg,
                                 child: w == Wallpaper.mittiDots
-                                    ? Center(child: Icon(Icons.more_horiz_rounded, color: brandColor))
+                                    ? Center(child: Icon(Icons.more_horiz_rounded, color: bc.muted))
                                     : null,
                               ),
                             Positioned(
                               left: 8,
                               top: 30,
-                              child: Container(width: 50, height: 14, decoration: BoxDecoration(color: w == Wallpaper.raat ? Mitti.nightRaised : Colors.white, borderRadius: BorderRadius.circular(7))),
+                              child: Container(width: 50, height: 14, decoration: BoxDecoration(color: w == Wallpaper.raat ? Mitti.nightRaised : (w.asset == null ? bc.inBubble : Colors.white), borderRadius: BorderRadius.circular(7))),
                             ),
                             Positioned(
                               right: 8,
                               top: 52,
-                              child: Container(width: 50, height: 14, decoration: BoxDecoration(color: brandColor, borderRadius: BorderRadius.circular(7))),
+                              child: Container(width: 50, height: 14, decoration: BoxDecoration(color: w.asset == null ? bc.outBubble : (w == Wallpaper.raat ? Colors.white : Colors.black), borderRadius: BorderRadius.circular(7))),
                             ),
                             if (s.wallpaper == w)
                               Positioned(
                                 right: 6,
                                 top: 6,
-                                child: CircleAvatar(radius: 11, backgroundColor: brandColor, child: Icon(Icons.check_rounded, size: 15, color: Colors.white)),
+                                child: CircleAvatar(radius: 11, backgroundColor: bc.accent, child: Icon(Icons.check_rounded, size: 15, color: bc.onAccent)),
                               ),
                           ]),
                         ),
