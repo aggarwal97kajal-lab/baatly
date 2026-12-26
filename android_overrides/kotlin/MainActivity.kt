@@ -1,6 +1,7 @@
 package app.baatly.baatly
 
 import android.content.Intent
+import android.os.Build
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -9,6 +10,12 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "baatly/privacy").setMethodCallHandler { call, result ->
+            if (call.method != "hideInRecents") return@setMethodCallHandler result.notImplemented()
+            if (Build.VERSION.SDK_INT < 33) return@setMethodCallHandler result.success(false)
+            setRecentsScreenshotEnabled(call.arguments != true)
+            result.success(true)
+        }
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "baatly/screen_service")
         ScreenShareService.stopped = { channel.invokeMethod("stopped", null) }
         channel.setMethodCallHandler { call, result ->

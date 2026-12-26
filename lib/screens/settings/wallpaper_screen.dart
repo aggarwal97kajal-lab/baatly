@@ -44,6 +44,10 @@ class WallpaperScreen extends StatelessWidget {
       listenable: s,
       builder: (context, _) {
         final bc = context.bc;
+        // A chat can have its own; otherwise it follows the app.
+        final own = chat?.themeWallpaper;
+        final now = own == null ? s.wallpaper : Wallpaper.values[own.clamp(0, Wallpaper.values.length - 1)];
+        final photo = chat?.themePhoto ?? s.customWallpaper;
         return Scaffold(
           backgroundColor: bc.bg,
           appBar: AppBar(backgroundColor: bc.bg, title: const Text('Chat wallpaper')),
@@ -73,13 +77,13 @@ class WallpaperScreen extends StatelessWidget {
                         duration: Mitti.fast,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: s.wallpaper == w ? context.primary : bc.line, width: s.wallpaper == w ? 3 : 1.5),
+                          border: Border.all(color: now == w ? context.primary : bc.line, width: now == w ? 3 : 1.5),
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(12),
                           child: Stack(fit: StackFit.expand, children: [
-                            if (w == Wallpaper.custom && s.customWallpaper != null)
-                              Image.file(File(s.customWallpaper!), cacheWidth: 400, fit: BoxFit.cover)
+                            if (w == Wallpaper.custom && photo != null)
+                              Image.file(File(photo), cacheWidth: 400, fit: BoxFit.cover)
                             else if (w == Wallpaper.custom)
                               Container(color: bc.raised, child: Icon(Icons.add_photo_alternate_outlined, color: bc.text, size: 34))
                             else if (w.asset != null)
@@ -101,7 +105,7 @@ class WallpaperScreen extends StatelessWidget {
                               top: 52,
                               child: Container(width: 50, height: 14, decoration: BoxDecoration(color: bc.outBubble, borderRadius: BorderRadius.circular(7))),
                             ),
-                            if (s.wallpaper == w)
+                            if (now == w)
                               Positioned(
                                 right: 6,
                                 top: 6,
@@ -112,7 +116,7 @@ class WallpaperScreen extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Text(w.label, style: TextStyle(fontSize: 12.5, fontWeight: s.wallpaper == w ? FontWeight.w700 : FontWeight.w500, color: bc.text)),
+                    Text(w.label, style: TextStyle(fontSize: 12.5, fontWeight: now == w ? FontWeight.w700 : FontWeight.w500, color: bc.text)),
                   ]),
                 ),
             ],

@@ -1,3 +1,4 @@
+import '../widgets/privacy_shield.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -186,7 +187,7 @@ class Accounts {
     await refresh();
     await AppState.instance.load();
     await Api.instance.load();
-    SecureScreen.refresh();
+    PrivacyShield.apply();
     AppState.instance.changed();
     navigatorKey.currentState?.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => w), (_) => false);
   }

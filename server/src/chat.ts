@@ -400,6 +400,14 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     return json({ events: page.map((x) => JSON.parse(x.event)), ...(r.results.length > size ? { next: `${last.created_at}~${last.id}` } : {}) });
   }
 
+  // One waiting message, for a notification: big ones don't fit in the push itself.
+  const im = p.match(/^\/v1\/inbox\/([\w-]+)$/);
+  if (m === 'GET' && im) {
+    const r = await env.DB.prepare("SELECT event FROM inbox WHERE to_user = ? AND json_extract(event, '$.msgId') = ? LIMIT 1").bind(me.id, im[1]).first<{ event: string }>();
+    if (!r) throw new HttpError(404, 'NOT_WAITING');
+    return json({ event: JSON.parse(r.event) });
+  }
+
   if (m === 'POST' && p === '/v1/inbox/ack') {
     const b = await readJson<{ ids: string[] }>(c.req);
     const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).slice(0, 500);

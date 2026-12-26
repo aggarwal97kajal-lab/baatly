@@ -134,12 +134,27 @@ class Notifier {
   static String _pretty(String e164) =>
       e164.startsWith('+91') && e164.length == 13 ? '+91 ${e164.substring(3, 8)} ${e164.substring(8)}' : e164;
 
-  static String _preview(Map<String, dynamic> plain) {
+  /// The sealed message. Long ones (a story's small copy is inside) don't fit in
+  /// the push, so they are fetched.
+  Future<String> _bodyOf(String? acct, Map<String, dynamic> data) async {
+    final body = data['body'] as String? ?? '';
+    final id = data['msgId'] as String? ?? '';
+    if (body.isNotEmpty || id.isEmpty || id.startsWith('test-')) return body;
+    try {
+      final d = await _as(acct, 'GET', '/v1/inbox/$id').timeout(const Duration(seconds: 8));
+      return (d['event'] as Map)['body'] as String? ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  static String _preview(Map<String, dynamic> plain, {bool mine = false}) {
     if (plain['vm'] == 1) return 'New message'; // vanish mode
     if (plain['rx'] is Map) return 'Reacted ${(plain['rx'] as Map)['e']} to a message';
-    if ((plain['md'] as Map?)?['mention'] != null) return 'Mentioned you in their story';
+    if ((plain['md'] as Map?)?['mention'] != null) return mine ? 'Mentioned them in your story' : 'Mentioned you in their story';
     final md = (plain['md'] as Map?)?.cast<String, dynamic>();
     final t = (plain['t'] as String? ?? '').trim();
+    if (md?['sr'] is Map) return '${mine ? 'Replied to their story' : 'Replied to your story'}${t.isEmpty ? '' : ': $t'}';
     switch (md?['type']) {
       case 'image':
         if (md?['stk'] == true) return '🙂 Sticker';
@@ -473,7 +488,7 @@ class Notifier {
     try {
       await Api.instance.load();
       final uid = Api.instance.userId;
-      final body = data['body'] as String? ?? '';
+      final body = await _bodyOf(null, data);
       if (uid != null) {
         final local = await _localData(uid);
         look = _lookOf(local, chat);
@@ -542,7 +557,7 @@ class Notifier {
       final from = data['from'] as String? ?? '';
       final group = data['group'] as String?;
       try {
-        final body = data['body'] as String? ?? '';
+        final body = await _bodyOf(acct, data);
         final local = await _localData(acct);
         var locked = false;
         for (final c in (local['chats'] as List? ?? [])) {
@@ -713,7 +728,7 @@ class Notifier {
           final kind = (j['k'] as int?) ?? 0;
           if (m['vk'] is List && !(m['vk'] as List).contains(j['id'])) continue; // vanish mode
           if (j['dl'] == true || kind == MsgKind.system.index || kind == MsgKind.call.index) continue;
-          final text = _preview({'t': j['t'], 'md': j['md']});
+          final text = _preview({'t': j['t'], 'md': j['md']}, mine: j['me'] == true);
           if (text.isEmpty) continue;
           out[j['id'] as String] = {'id': j['id'], 'text': text, 'me': j['me'] == true, 'who': m['gid'] == null || j['me'] == true ? '' : ((peers[j['f']] as Map?)?['name'] ?? ''), 'ts': j['at']};
         }

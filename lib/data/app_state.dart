@@ -103,6 +103,8 @@ class AppState extends ChangeNotifier {
   // Screenshot block (view-once is always blocked).
   bool shotBlockLocked = true;
   bool shotBlockAll = false;
+  /// Privacy Shield when leaving the app: 0 off, 1 blur, 2 nothing in recent apps.
+  int shield = 1;
   // Busy mode (auto-reply). Times are minutes after midnight.
   bool busyOn = false;
   String busyText = "I'm busy right now. I'll get back to you soon.";
@@ -139,6 +141,7 @@ class AppState extends ChangeNotifier {
         'qr': quickReplies,
         'sbl': shotBlockLocked,
         'sba': shotBlockAll,
+        'shd': shield,
         'bo': busyOn,
         'bt': busyText,
         'bs': busySchedule,
@@ -161,6 +164,7 @@ class AppState extends ChangeNotifier {
     ];
     shotBlockLocked = j['sbl'] != false;
     shotBlockAll = j['sba'] == true;
+    shield = ((j['shd'] as int?) ?? 1).clamp(0, 2);
     busyOn = j['bo'] == true;
     busyText = (j['bt'] as String?) ?? busyText;
     busySchedule = j['bs'] == true;
