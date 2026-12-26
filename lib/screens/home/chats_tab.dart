@@ -89,77 +89,68 @@ class _ChatsTabState extends State<ChatsTab> {
 
         return Scaffold(
           backgroundColor: bc.bg,
-          floatingActionButton: GradientFab(
-            key: tourNewChat,
-            icon: Icons.add_comment_rounded,
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NewChatScreen())),
-          ),
           body: SafeArea(
+            bottom: false,
             child: CustomScrollView(slivers: [
               SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 14, 0),
-                  child: Row(children: [
-                    if (_showArchived)
-                      IconButton(onPressed: () => setState(() => _showArchived = false), icon: const Icon(Icons.arrow_back_rounded)),
-                    if (_showArchived)
-                      Text('Archived', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: bc.text))
-                    else
-                      LargeTitle(kicker: 'BAATLY', title: 'Chats'),
-                    const Spacer(),
-                    RoundIconButton(key: tourCamera, icon: Icons.photo_camera_outlined, onTap: () => cameraToChats(context)),
-                    const SizedBox(width: 8),
-                    const AccountSwitchButton(),
-                    PopupMenuButton<String>(
-                      key: tourMenu,
-                      icon: RoundIconChrome(icon: Icons.more_vert_rounded),
-                      padding: EdgeInsets.zero,
-                      onSelected: (v) async {
-                        if (v == 'bc') {
-                          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BroadcastEditor()));
-                        } else if (v == 'qr') {
-                          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QrScreen(scan: true)));
-                        } else if (v == 'settings') {
-                          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
-                        } else if (v == 'list') {
-                          final saved = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const ChatListEditor()));
-                          if (saved != null && mounted) setState(() => _filter = 4 + s.chatLists.indexOf(saved));
-                        }
-                      },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'bc', child: Text('New broadcast')),
-                        PopupMenuItem(value: 'list', child: Text('New list')),
-                        PopupMenuItem(value: 'qr', child: Text('Scan QR code')),
-                        PopupMenuItem(value: 'settings', child: Text('Settings')),
-                      ],
-                    ),
-                  ]),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                  child: GestureDetector(
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchScreen())),
-                    child: Container(
-                      height: 48,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      decoration: BoxDecoration(color: bc.raised, borderRadius: BorderRadius.circular(16), border: Border.all(color: bc.line)),
-                      child: Row(children: [
-                        Icon(Icons.search_rounded, color: bc.muted),
-                        const SizedBox(width: 10),
-                        Text('Search chats, messages…', style: TextStyle(color: bc.muted, fontSize: 15)),
+                child: _showArchived
+                    ? Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 16, 8),
+                        child: Row(children: [
+                          RoundIconButton(icon: Icons.arrow_back_rounded, tooltip: 'Back', onTap: () => setState(() => _showArchived = false)),
+                          const SizedBox(width: 14),
+                          const Expanded(child: LargeTitle('Archived')),
+                        ]),
+                      )
+                    : TabHeader('Chats', actions: [
+                        const AccountSwitchButton(),
+                        RoundIconButton(
+                          icon: Icons.search_rounded,
+                          tooltip: 'Search',
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchScreen())),
+                        ),
+                        PopupMenuButton<String>(
+                          key: tourMenu,
+                          padding: EdgeInsets.zero,
+                          onSelected: (v) async {
+                            if (v == 'camera') {
+                              cameraToChats(context);
+                            } else if (v == 'bc') {
+                              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BroadcastEditor()));
+                            } else if (v == 'qr') {
+                              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QrScreen(scan: true)));
+                            } else if (v == 'settings') {
+                              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
+                            } else if (v == 'list') {
+                              final saved = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const ChatListEditor()));
+                              if (saved != null && mounted) setState(() => _filter = 4 + s.chatLists.indexOf(saved));
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'camera', child: Text('Camera')),
+                            PopupMenuItem(value: 'bc', child: Text('New broadcast')),
+                            PopupMenuItem(value: 'list', child: Text('New list')),
+                            PopupMenuItem(value: 'qr', child: Text('Scan QR code')),
+                            PopupMenuItem(value: 'settings', child: Text('Settings')),
+                          ],
+                          child: const RoundIconChrome(icon: Icons.more_horiz_rounded),
+                        ),
+                        RoundIconButton(
+                          key: tourNewChat,
+                          icon: Icons.edit_rounded,
+                          strong: true,
+                          tooltip: 'New chat',
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NewChatScreen())),
+                        ),
                       ]),
-                    ),
-                  ),
-                ),
               ),
+              if (!_showArchived) const SliverToBoxAdapter(child: StoryStrip()),
               if (!_showArchived && s.busyOn)
                 SliverToBoxAdapter(
                   child: Container(
                     margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                     padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
-                    decoration: BoxDecoration(color: context.primary.withOpacity(0.13), borderRadius: BorderRadius.circular(14)),
+                    decoration: BoxDecoration(color: context.primary.withOpacity(0.13), borderRadius: BorderRadius.circular(22)),
                     child: Row(children: [
                       Icon(Icons.do_not_disturb_on_outlined, color: context.primary, size: 20),
                       const SizedBox(width: 10),
@@ -223,7 +214,7 @@ class _ChatsTabState extends State<ChatsTab> {
                   child: ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 24),
                     leading: Icon(Icons.lock_outline_rounded, color: bc.text),
-                    title: Text('Locked chats', style: TextStyle(fontWeight: FontWeight.w700, color: bc.text)),
+                    title: Text('Locked chats', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: bc.text)),
                     trailing: Text('$lockedCount', style: TextStyle(color: context.primary, fontWeight: FontWeight.w700)),
                     onTap: () async {
                       if (!await unlockWithFingerprint('Open locked chats')) return;
@@ -236,7 +227,7 @@ class _ChatsTabState extends State<ChatsTab> {
                   child: ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 24),
                     leading: Icon(Icons.archive_outlined, color: bc.text),
-                    title: Text('Archived', style: TextStyle(fontWeight: FontWeight.w700, color: bc.text)),
+                    title: Text('Archived', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: bc.text)),
                     trailing: Text('$archivedCount', style: TextStyle(color: context.primary, fontWeight: FontWeight.w700)),
                     onTap: () => setState(() => _showArchived = true),
                   ),
@@ -246,14 +237,14 @@ class _ChatsTabState extends State<ChatsTab> {
                   hasScrollBody: false,
                   child: _q.isNotEmpty
                       ? EmptyState(icon: Icons.search_off_rounded, title: 'No results for "$_q"')
-                      : const EmptyState(icon: Icons.forum_outlined, title: 'No chats here yet', hint: 'Tap the button below to message someone.'),
+                      : const EmptyState(icon: Icons.forum_outlined, title: 'No chats here yet', hint: 'Tap the pencil at the top to message someone.'),
                 )
               else
                 SliverList.builder(
                   itemCount: list.length,
                   itemBuilder: (_, i) => _ChatRow(chat: list[i]),
                 ),
-              const SliverToBoxAdapter(child: SizedBox(height: 90)),
+              const SliverToBoxAdapter(child: SizedBox(height: 120)),
             ]),
           ),
         );
@@ -478,8 +469,8 @@ class _ChatRow extends StatelessWidget {
         ),
         if (!chat.isRealGroup || chat.left)
           ListTile(
-            leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB3261E)),
-            title: Text(chat.isRealGroup ? 'Delete group' : 'Delete chat', style: const TextStyle(color: Color(0xFFB3261E))),
+            leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFE5392F)),
+            title: Text(chat.isRealGroup ? 'Delete group' : 'Delete chat', style: const TextStyle(color: Color(0xFFE5392F))),
             onTap: () async {
               Navigator.pop(context);
               final ok = await showDialog<bool>(
@@ -489,7 +480,7 @@ class _ChatRow extends StatelessWidget {
                   content: const Text('Messages will be removed from this phone.'),
                   actions: [
                     TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-                    TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Delete', style: TextStyle(color: Color(0xFFB3261E)))),
+                    TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Delete', style: TextStyle(color: Color(0xFFE5392F)))),
                   ],
                 ),
               );
@@ -509,15 +500,18 @@ class _ChatRow extends StatelessWidget {
     if (m != null && chat.isGroup && m.from != null && !m.fromMe && m.kind != MsgKind.system && !m.deleted) {
       preview = '${Messenger.instance.nameIn(chat, m.from!)}: $preview';
     }
+    final time = chat.draft != null && chat.draftAt != null && chat.sortTime == chat.draftAt ? chatTime(chat.draftAt!) : (m == null ? '' : chatTime(m.time));
+    final quiet = TextStyle(fontSize: 15, height: 1.3, color: bc.muted);
+    final loud = TextStyle(fontSize: 15, height: 1.3, color: bc.text, fontWeight: FontWeight.w500);
     return InkWell(
       onTap: () => _open(context),
       onLongPress: () => _menu(context),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
         child: Row(children: [
           GestureDetector(
             behavior: HitTestBehavior.opaque,
-            // Has a status: open it. Otherwise the photo, as before.
+            // Has a story: open it. Otherwise the photo, as before.
             onTap: () {
               if (status == null) {
                 showProfilePeek(context, chat);
@@ -526,67 +520,43 @@ class _ChatRow extends StatelessWidget {
               }
             },
             onLongPress: () => _preview(context),
-            child: status == null ? _avatar(54) : statusRing(status, _avatar(46)),
+            child: status == null ? _avatar(58) : statusRing(status, _avatar(50)),
           ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Expanded(
+                Flexible(
                   child: Text(chat.name,
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: bc.text)),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, letterSpacing: -0.35, fontWeight: FontWeight.w600, color: bc.text)),
                 ),
-                Text(chat.draft != null && chat.draftAt != null && chat.sortTime == chat.draftAt ? chatTime(chat.draftAt!) : (m == null ? '' : chatTime(m.time)),
-                    style: TextStyle(fontSize: 12, color: unread ? context.primary : bc.muted, fontWeight: unread ? FontWeight.w700 : FontWeight.w400)),
+                if (chat.pinned) Padding(padding: const EdgeInsets.only(left: 5), child: Icon(Icons.push_pin_rounded, size: 14, color: bc.muted)),
+                if (chat.muted) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(Icons.volume_off_rounded, size: 15, color: bc.muted)),
               ]),
               const SizedBox(height: 3),
               if (chat.typing)
-                Text(chat.typingName != null ? '${chat.typingName} is typing…' : 'typing…', style: TextStyle(fontSize: 13, color: context.primary, fontWeight: FontWeight.w700))
+                Text(chat.typingName != null ? '${chat.typingName} is typing…' : 'typing…', maxLines: 1, overflow: TextOverflow.ellipsis, style: loud.copyWith(color: bc.accent))
               else if (chat.draft != null)
-                Row(children: [
-                  Text('Draft: ', style: TextStyle(fontSize: 13, color: context.primary, fontWeight: FontWeight.w700)),
-                  Expanded(
-                    child: Text(chat.draft!.replaceAll('\n', ' '),
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: bc.muted)),
-                  ),
-                  if (chat.muted) Icon(Icons.volume_off_rounded, size: 16, color: bc.muted),
-                  if (chat.pinned) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(Icons.push_pin_rounded, size: 15, color: bc.muted)),
-                  if (unread)
-                    Container(
-                      margin: const EdgeInsets.only(left: 6),
-                      constraints: const BoxConstraints(minWidth: 20),
-                      height: 20,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(color: chat.muted ? bc.muted : null, gradient: chat.muted ? null : bc.brand, borderRadius: BorderRadius.circular(10)),
-                      child: Text('${chat.unread}', style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w700)),
-                    ),
-                ])
+                Text.rich(
+                  TextSpan(children: [TextSpan(text: 'Draft: ', style: TextStyle(color: bc.accent)), TextSpan(text: chat.draft!.replaceAll('\n', ' '))]),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: quiet,
+                )
               else
-              Row(children: [
-                if (m != null && m.fromMe && !m.deleted) ...[Ticks(status: m.status, color: bc.muted), const SizedBox(width: 3)],
-                if (pIcon != null) ...[Icon(pIcon, size: 15, color: context.primary), const SizedBox(width: 3)],
-                Expanded(
-                  child: Text(preview,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, color: unread ? bc.text : bc.muted, fontWeight: unread ? FontWeight.w500 : FontWeight.w400)),
-                ),
-                if (chat.muted) Icon(Icons.volume_off_rounded, size: 16, color: bc.muted),
-                if (chat.pinned) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(Icons.push_pin_rounded, size: 15, color: bc.muted)),
-                if (unread)
-                  Container(
-                    margin: const EdgeInsets.only(left: 6),
-                    constraints: const BoxConstraints(minWidth: 20),
-                    height: 20,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(color: chat.muted ? bc.muted : null, gradient: chat.muted ? null : bc.brand, borderRadius: BorderRadius.circular(10)),
-                    child: Text('${chat.unread}', style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w700)),
-                  ),
-              ]),
+                Row(children: [
+                  if (m != null && m.fromMe && !m.deleted) ...[Ticks(status: m.status, color: bc.muted), const SizedBox(width: 4)],
+                  if (pIcon != null) ...[Icon(pIcon, size: 16, color: unread ? bc.text : bc.muted), const SizedBox(width: 4)],
+                  Expanded(child: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: unread ? loud : quiet)),
+                ]),
             ]),
           ),
+          const SizedBox(width: 12),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(time, style: TextStyle(fontSize: 13, color: unread && !chat.muted ? bc.accent : bc.muted)),
+            const SizedBox(height: 5),
+            if (unread) CountBadge(chat.unread, quiet: chat.muted) else const SizedBox(height: 22),
+          ]),
         ]),
       ),
     );

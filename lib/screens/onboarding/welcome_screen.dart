@@ -1,79 +1,59 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
-import '../../theme/app_theme.dart';
-import '../../widgets/common.dart';
-import 'intro_screen.dart';
+import 'phone_screen.dart';
 
+/// The first screen. Always dark: the artwork is made for black.
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final bc = context.bc;
-    return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            children: [
-              const SizedBox(height: 40),
-              Expanded(
-                child: Stack(alignment: Alignment.center, children: [
-                  Container(width: 280, height: 280, decoration: BoxDecoration(color: bc.raised, shape: BoxShape.circle)),
-                  Container(
-                      width: 190,
-                      height: 190,
-                      decoration: BoxDecoration(color: bc.raised.withOpacity(0.9), shape: BoxShape.circle, border: Border.all(color: bc.line, width: 8))),
-                  const BaatlyMark(size: 100),
-                  const Positioned(left: 0, top: 40, child: _Chip('Hello!')),
-                  const Positioned(right: 0, top: 80, child: _Chip('How are you?', brand: true)),
-                  const Positioned(left: 0, bottom: 70, child: _Chip('Coming home when?')),
-                  const Positioned(right: 10, bottom: 40, child: _Chip('Tomorrow morning!')),
-                ]),
-              ),
-              const SizedBox(height: 16),
-              Text('Every conversation matters.',
-                  textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700, color: bc.text)),
-              const SizedBox(height: 10),
-              Text('Messages, voice notes, calls and status —\nall in one place, fast and secure.',
-                  textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: bc.muted, height: 1.5)),
-              const SizedBox(height: 36),
-              FilledButton(
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const IntroScreen())),
-                child: const Text('Get started'),
-              ),
-              const SizedBox(height: 18),
-              Text.rich(
-                TextSpan(
-                  text: 'By continuing, you agree to our Terms and Privacy Policy',
-                  children: [TextSpan(text: '', style: TextStyle(color: context.primary, fontWeight: FontWeight.w700))],
-                ),
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11.5, color: bc.muted),
-              ),
-              const SizedBox(height: 20),
-            ],
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(fit: StackFit.expand, children: [
+          Image.asset('assets/brand/silk_cool.webp', fit: BoxFit.cover, alignment: Alignment.topCenter),
+          const DecoratedBox(
+            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0x00000000), Colors.black], stops: [0, 0.25, 0.72])),
           ),
-        ),
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, box) => SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: box.maxHeight),
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(28, 80, 28, 24),
+                        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('Say it.\nOnly they hear it.',
+                              style: TextStyle(fontSize: MediaQuery.of(context).size.width < 360 ? 34 : 42, height: 1.06, fontWeight: FontWeight.w600, letterSpacing: -2, color: Colors.white)),
+                          const SizedBox(height: 16),
+                          const Text('Chats and calls that only you and your people can open.', style: TextStyle(fontSize: 17, height: 1.45, color: Color(0xFFB4B4BA))),
+                          const SizedBox(height: 34),
+                          FilledButton(
+                            style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black),
+                            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PhoneScreen())),
+                            child: const Text('Continue with phone number'),
+                          ),
+                          const SizedBox(height: 16),
+                          const Center(
+                            child: Text('By continuing, you agree to our Terms and Privacy Policy', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Color(0xFF98989F))),
+                          ),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ]),
       ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  final String text;
-  final bool brand;
-  const _Chip(this.text, {this.brand = false});
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-      decoration: BoxDecoration(
-        color: brand ? context.primary : context.bc.surface,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: const [BoxShadow(color: Color(0x14000000), blurRadius: 12, offset: Offset(0, 4))],
-      ),
-      child: Text(text, style: TextStyle(fontSize: 13, color: brand ? Colors.white : context.bc.text)),
     );
   }
 }

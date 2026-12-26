@@ -45,91 +45,84 @@ class YouTab extends StatelessWidget {
         return Scaffold(
           backgroundColor: bc.bg,
           body: SafeArea(
-            child: ListView(padding: const EdgeInsets.symmetric(horizontal: 14), children: [
+            bottom: false,
+            child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
               if (asPage)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 8, 10, 10),
+                  padding: const EdgeInsets.fromLTRB(0, 10, 0, 14),
                   child: Row(children: [
-                    IconButton(onPressed: () => Navigator.of(context).maybePop(), icon: Icon(Icons.arrow_back_rounded, color: bc.text)),
-                    const SizedBox(width: 4),
-                    Text('Settings', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: bc.text)),
+                    RoundIconButton(icon: Icons.arrow_back_rounded, tooltip: 'Back', onTap: () => Navigator.of(context).maybePop()),
+                    const SizedBox(width: 14),
+                    const Expanded(child: LargeTitle('Settings')),
                   ]),
                 )
               else
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 18, 10, 12),
-                  child: Text('You', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: bc.text)),
-                ),
-              Material(
-                color: bc.surface,
-                clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: BorderSide(color: bc.line)),
-                child: InkWell(
+                const SizedBox(height: 12),
+              // Always white on its own artwork, in light mode too.
+              Semantics(
+                button: true,
+                label: 'Edit profile',
+                child: GestureDetector(
                   onTap: () => _editProfile(context),
-                  child: Stack(children: [
-                    Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Container(
-                      height: 56,
-                      decoration: BoxDecoration(gradient: bc.brand),
-                      child: const DecoratedBox(
-                        decoration: BoxDecoration(gradient: RadialGradient(center: Alignment(0.7, -1.4), radius: 1.2, colors: [Color(0x40FFFFFF), Color(0x00FFFFFF)])),
-                      ),
-                    ),
-                    const SizedBox(height: 62),
-                    ]),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: 24,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 12, 0),
-                        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                          GestureDetector(
-                            onTap: () => s.myPhoto != null ? PhotoViewerScreen.open(context, s.myPhoto, name) : changeProfilePhoto(context),
-                            child: Stack(clipBehavior: Clip.none, children: [
-                              Container(
-                                padding: const EdgeInsets.all(3),
-                                decoration: BoxDecoration(color: bc.surface, shape: BoxShape.circle),
-                                child: Avatar(initials: ini, colorIndex: 2, size: 72, photo: s.myPhoto),
-                              ),
-                              Positioned(
-                                right: 0,
-                                bottom: 2,
-                                child: GestureDetector(
-                                  onTap: () => changeProfilePhoto(context),
-                                  child: Container(
-                                    width: 26,
-                                    height: 26,
-                                    decoration: BoxDecoration(gradient: bc.brand, shape: BoxShape.circle, border: Border.all(color: bc.surface, width: 2.5)),
-                                    child: const Icon(Icons.photo_camera_rounded, size: 13, color: Colors.white),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(32),
+                    child: SizedBox(
+                      height: 208,
+                      child: Stack(fit: StackFit.expand, children: [
+                        Image.asset('assets/brand/silk_warm.webp', fit: BoxFit.cover),
+                        const DecoratedBox(
+                          decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x00000000), Color(0xB3000000)], stops: [0.25, 1])),
+                        ),
+                        Positioned(
+                          left: 18,
+                          right: 16,
+                          bottom: 18,
+                          child: Row(children: [
+                            GestureDetector(
+                              onTap: () => s.myPhoto != null ? PhotoViewerScreen.open(context, s.myPhoto, name) : changeProfilePhoto(context),
+                              child: Stack(clipBehavior: Clip.none, children: [
+                                Container(
+                                  padding: const EdgeInsets.all(3),
+                                  decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                                  child: Avatar(initials: ini, colorIndex: 2, size: 74, photo: s.myPhoto),
+                                ),
+                                Positioned(
+                                  right: -2,
+                                  bottom: -2,
+                                  child: Semantics(
+                                    button: true,
+                                    label: 'Change photo',
+                                    child: GestureDetector(
+                                      onTap: () => changeProfilePhoto(context),
+                                      child: const CircleAvatar(radius: 14, backgroundColor: Colors.white, child: Icon(Icons.photo_camera_rounded, size: 15, color: Colors.black)),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ]),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: bc.text)),
-                                Text('${s.username.isEmpty ? '' : '@${s.username} · '}${s.about}',
-                                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: bc.muted)),
                               ]),
                             ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: RoundIconButton(
+                            const SizedBox(width: 15),
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                                Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 27, height: 1.15, letterSpacing: -1, fontWeight: FontWeight.w600, color: Colors.white)),
+                                if (s.about.isNotEmpty)
+                                  Text(s.about, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, color: Color(0xE6FFFFFF))),
+                                if (s.username.isNotEmpty)
+                                  Text('@${s.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, color: Color(0xB3FFFFFF))),
+                              ]),
+                            ),
+                            const SizedBox(width: 10),
+                            RoundIconButton(
                               tooltip: 'QR code',
+                              size: 46,
+                              onPhoto: true,
                               icon: Icons.qr_code_rounded,
                               onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QrScreen())),
                             ),
-                          ),
-                        ]),
-                      ),
+                          ]),
+                        ),
+                      ]),
                     ),
-                  ]),
+                  ),
                 ),
               ),
               const SizedBox(height: 12),
@@ -141,22 +134,28 @@ class YouTab extends StatelessWidget {
                 _row(context, Icons.key_rounded, 'Account', trailing: s.phone.isEmpty ? null : s.phone, onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountScreen()))),
                 _row(context, Icons.lock_outline_rounded, 'Privacy', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PrivacyScreen()))),
                 _row(context, Icons.theater_comedy_outlined, 'Split Identity', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SplitIdentityScreen()))),
-                _row(context, Icons.star_outline_rounded, 'Starred messages',
-                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StarredScreen()))),
                 _row(context, Icons.fingerprint_rounded, 'Fingerprint login',
-                    trailing: !kHasBackend ? 'Not in demo' : (Api.instance.hasFingerprint ? 'On ✓' : 'Turn on'),
+                    trailing: !kHasBackend ? 'Not in demo' : (Api.instance.hasFingerprint ? 'On' : 'Turn on'),
                     onTap: !kHasBackend
                         ? null
                         : Api.instance.hasFingerprint
                             ? () => _passkeyInfo(context)
                             : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PasskeySetupScreen(next: const _PopBack())))),
                 _row(context, Icons.shield_outlined, 'Security', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SecurityScreen()))),
+              ]),
+              const SizedBox(height: 12),
+              _Group(children: [
+                _row(context, Icons.star_outline_rounded, 'Starred messages',
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StarredScreen()))),
                 _row(context, Icons.chat_bubble_outline_rounded, 'Chats',
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChatsSettingsScreen()))),
                 _row(context, Icons.notifications_none_rounded, 'Notifications', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()))),
                 _row(context, Icons.data_usage_rounded, 'Storage and data', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StorageDataScreen()))),
                 _row(context, Icons.devices_rounded, 'Linked devices', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LinkedDevicesScreen()))),
-                _row(context, Icons.palette_outlined, 'Appearance',
+              ]),
+              const SizedBox(height: 12),
+              _Group(children: [
+                _row(context, Icons.contrast_rounded, 'Appearance',
                     trailing: switch (s.themeMode) { ThemeMode.light => 'Light', ThemeMode.dark => 'Dark', _ => 'System' },
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AppearanceScreen()))),
                 _row(context, Icons.wallpaper_rounded, 'Chat wallpaper',
@@ -177,8 +176,8 @@ class YouTab extends StatelessWidget {
                 }),
               ]),
               const SizedBox(height: 18),
-              Center(child: Text('BAATLY v0.1.0', style: TextStyle(fontSize: 11, color: bc.muted))),
-              const SizedBox(height: 24),
+              Center(child: Text('BAATLY v0.1.0', style: TextStyle(fontSize: 12, color: bc.muted))),
+              SizedBox(height: asPage ? 32 : 120),
             ]),
           ),
         );
@@ -186,33 +185,17 @@ class YouTab extends StatelessWidget {
     );
   }
 
-  static const _tileColors = {
-    'Account': Color(0xFFE0A23B),
-    'Privacy': Color(0xFF3BA37A),
-    'Split Identity': Color(0xFFB4637A),
-    'Starred messages': Color(0xFFE3B23C),
-    'Fingerprint login': Color(0xFF6673E0),
-    'Security': Color(0xFF2F8F9D),
-    'Chats': Color(0xFF4C8FD9),
-    'Notifications': Color(0xFFD2597E),
-    'Storage and data': Color(0xFF4AA8B6),
-    'Linked devices': Color(0xFF8E6CCB),
-    'Appearance': Color(0xFFE08A4E),
-    'Chat wallpaper': Color(0xFF3BA37A),
-    'Help': Color(0xFF7E8A94),
-    'About BAATLY': Color(0xFFC8553D),
-    'Log out': Color(0xFFD9534F),
-  };
-
   Widget _row(BuildContext context, IconData icon, String title, {String? trailing, VoidCallback? onTap}) {
     final bc = context.bc;
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-      leading: IconTile(icon: icon, color: _tileColors[title] ?? context.primary),
-      title: Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500)),
+      contentPadding: const EdgeInsets.fromLTRB(16, 0, 12, 0),
+      minTileHeight: 56,
+      horizontalTitleGap: 13,
+      leading: IconTile(icon: icon),
+      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, letterSpacing: -0.25)),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (trailing != null) Text(trailing, style: TextStyle(fontSize: 12.5, color: bc.muted)),
-        Icon(Icons.chevron_right_rounded, color: bc.muted),
+        if (trailing != null) Text(trailing, style: TextStyle(fontSize: 14.5, color: bc.muted)),
+        Icon(Icons.chevron_right_rounded, size: 21, color: bc.muted),
       ]),
       onTap: onTap ?? () => showComingSoon(context, title),
     );
@@ -298,7 +281,7 @@ class YouTab extends StatelessWidget {
                   }
                 }
               },
-              child: const Text("Turn off fingerprint login", style: TextStyle(color: Color(0xFFB3261E))),
+              child: const Text("Turn off fingerprint login", style: TextStyle(color: Color(0xFFE5392F))),
             ),
           ]),
         ),
@@ -310,11 +293,10 @@ class YouTab extends StatelessWidget {
     showAboutDialog(
       context: context,
       applicationName: 'BAATLY',
-      applicationVersion: '0.1.0 (Milestone 1 demo)',
+      applicationVersion: '0.1.0',
       applicationIcon: const BaatlyMark(size: 48),
       children: const [
-        Text('Every Conversation Matters.\n\nThis is an early build: design, screens, login and passkeys. '
-            'Real messaging, encryption and calls arrive in upcoming milestones.'),
+        Text('Every conversation matters.\n\nMessages, calls and stories are end-to-end encrypted.'),
       ],
     );
   }
@@ -328,9 +310,14 @@ class _Group extends StatelessWidget {
         // Material (not Container) so tap highlights are drawn inside the
         // rounded card instead of leaking out at the corners.
         color: context.bc.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: context.bc.line)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26), side: BorderSide(color: context.bc.line, width: 0.8)),
         clipBehavior: Clip.antiAlias,
-        child: Column(children: children),
+        child: Column(children: [
+          for (final (i, c) in children.indexed) ...[
+            if (i > 0 && children[i - 1] is! _AdminRow) Divider(height: 0.8, thickness: 0.8, indent: 55, color: context.bc.line),
+            c,
+          ],
+        ]),
       );
 }
 
@@ -371,9 +358,11 @@ class _AdminRowState extends State<_AdminRow> {
   Widget build(BuildContext context) => _role == 'user'
       ? const SizedBox.shrink()
       : ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-          leading: const IconTile(icon: Icons.admin_panel_settings_outlined, color: Color(0xFF6673E0)),
-          title: const Text('Admin', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500)),
+          contentPadding: const EdgeInsets.fromLTRB(16, 0, 12, 0),
+      minTileHeight: 56,
+      horizontalTitleGap: 13,
+          leading: const IconTile(icon: Icons.admin_panel_settings_outlined),
+          title: const Text('Admin', style: TextStyle(fontSize: 16.5, letterSpacing: -0.25)),
           trailing: Icon(Icons.chevron_right_rounded, color: context.bc.muted),
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AdminScreen(role: _role))),
         );

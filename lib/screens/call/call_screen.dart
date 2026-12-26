@@ -8,7 +8,6 @@ import '../../data/calls.dart';
 import '../../data/messenger.dart';
 import '../../nav.dart';
 import '../../theme/tokens.dart';
-import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../chat/chat_screen.dart';
 import 'add_to_call.dart';
@@ -62,8 +61,8 @@ class _CallScreenState extends State<CallScreen> {
   Future<void> _more() async {
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF221C19),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      backgroundColor: const Color(0xFF1C1C1F),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
       builder: (sh) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 8),
@@ -99,55 +98,62 @@ class _CallScreenState extends State<CallScreen> {
         },
       );
 
-  Widget _round(IconData i, String? label, VoidCallback? onTap, {bool on = false, Color? bg, double size = 58}) {
+  Widget _round(IconData i, String? label, VoidCallback? onTap, {bool on = false, Color? bg, double size = 64}) {
     final b = Column(mainAxisSize: MainAxisSize.min, children: [
       Material(
-        color: bg ?? (on ? Colors.white : Colors.white.withOpacity(0.14)),
+        color: bg ?? (on ? Colors.white : Colors.white.withOpacity(0.13)),
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onTap,
-          child: SizedBox(width: size, height: size, child: Icon(i, color: on && bg == null ? Colors.black87 : Colors.white, size: size * 0.45)),
+          child: SizedBox(width: size, height: size, child: Icon(i, color: on && bg == null ? Colors.black : Colors.white, size: size * 0.42)),
         ),
       ),
       if (label != null) ...[
-        const SizedBox(height: 6),
-        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+        const SizedBox(height: 8),
+        Text(label, style: const TextStyle(color: Colors.white, fontSize: 13)),
       ],
     ]);
     return b;
   }
 
   Widget _topBar({required bool overVideo}) {
-    final top = Row(children: [
-      IconButton(
-        tooltip: 'Minimise',
-        icon: const Icon(Icons.close_fullscreen_rounded, color: Colors.white),
-        onPressed: s.state == CallState.incoming || s.state == CallState.ended ? null : cs.minimise,
-      ),
-      Expanded(
-        child: Column(children: [
-          Text(s.peerName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Colors.white, fontSize: overVideo ? 19 : 22, fontWeight: FontWeight.w700, shadows: const [Shadow(blurRadius: 6, color: Colors.black54)])),
-          const SizedBox(height: 4),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            if (s.state == CallState.connected || _status == 'End-to-end encrypted') ...[
-              const Icon(Icons.lock_outline_rounded, size: 13, color: Colors.white70),
-              const SizedBox(width: 4),
-            ],
-            Text(_status, style: const TextStyle(color: Colors.white70, fontSize: 14, shadows: [Shadow(blurRadius: 6, color: Colors.black54)])),
-          ]),
-        ]),
-      ),
-      IconButton(
-        tooltip: 'Add person',
-        icon: const Icon(Icons.person_add_alt_1_rounded, color: Colors.white),
-        onPressed: s.state == CallState.connected ? () => addPersonToCall(context, s) : null,
-      ),
-    ]);
-    return top;
+    final secure = s.state == CallState.connected || _status == 'End-to-end encrypted';
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(children: [
+        RoundIconButton(
+          tooltip: 'Minimise',
+          onPhoto: true,
+          icon: overVideo ? Icons.close_fullscreen_rounded : Icons.expand_more_rounded,
+          onTap: s.state == CallState.incoming || s.state == CallState.ended ? null : cs.minimise,
+        ),
+        Expanded(
+          child: overVideo
+              ? Column(children: [
+                  Text(s.peerName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 19, letterSpacing: -0.5, fontWeight: FontWeight.w600, shadows: [Shadow(blurRadius: 8, color: Colors.black54)])),
+                  const SizedBox(height: 2),
+                  Text(_status, style: const TextStyle(color: Colors.white, fontSize: 14, shadows: [Shadow(blurRadius: 8, color: Colors.black54)])),
+                ])
+              : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  if (secure) ...const [
+                    Icon(Icons.lock_rounded, size: 14, color: Colors.white70),
+                    SizedBox(width: 5),
+                    Text('Encrypted', style: TextStyle(color: Colors.white70, fontSize: 14)),
+                  ],
+                ]),
+        ),
+        RoundIconButton(
+          tooltip: 'Add person',
+          onPhoto: true,
+          icon: Icons.person_add_alt_1_rounded,
+          onTap: s.state == CallState.connected ? () => addPersonToCall(context, s) : null,
+        ),
+      ]),
+    );
   }
 
   @override
@@ -163,7 +169,7 @@ class _CallScreenState extends State<CallScreen> {
           final hasLocalVideo = s.local?.getVideoTracks().isNotEmpty == true && !s.cameraOff;
           final videoLayout = (s.video || s.remoteVideo) && s.state != CallState.incoming && s.state != CallState.ended;
           return Scaffold(
-            backgroundColor: const Color(0xFF1B1512),
+            backgroundColor: const Color(0xFF000000),
             body: Stack(children: [
               Positioned.fill(child: videoLayout ? _video(hasLocalVideo) : _voice()),
               if (s.sharing)
@@ -201,46 +207,57 @@ class _CallScreenState extends State<CallScreen> {
   // ------------------------------------------------------------ voice layout
   Widget _voice() {
     final incoming = s.state == CallState.incoming;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: const Alignment(0, -0.35),
-          radius: 1.15,
-          colors: [Color.lerp(const Color(0xFF2A1A14), context.bc.accent, 0.45)!, const Color(0xFF221510), const Color(0xFF0B0806)],
-          stops: const [0, 0.55, 1],
-        ),
-      ),
-      child: SafeArea(
+    final photo = Messenger.instance.photoOf(s.peerId);
+    final color = s.peerId.length % 7;
+    final initials = Messenger.initialsOf(s.peerName);
+    return Stack(fit: StackFit.expand, children: [
+      PersonBackdrop(photo: photo, colorIndex: color, initials: initials, blurred: true),
+      SafeArea(
         child: Column(children: [
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           _topBar(overVideo: false),
-          const Spacer(),
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0x40FFFFFF), Color(0x08FFFFFF)]),
-              boxShadow: [BoxShadow(color: context.bc.accent.withOpacity(0.35), blurRadius: 60, spreadRadius: 10)],
-            ),
-            child: Avatar(initials: Messenger.initialsOf(s.peerName), colorIndex: s.peerId.length % 7, photo: Messenger.instance.photoOf(s.peerId), size: 132),
+          Expanded(
+            child: LayoutBuilder(builder: (context, box) {
+              final face = (box.maxHeight * 0.48).clamp(64.0, 200.0);
+              return Center(
+                child: SingleChildScrollView(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    DecoratedBox(
+                      decoration: const BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x80000000), blurRadius: 60, offset: Offset(0, 24))]),
+                      child: Avatar(initials: initials, colorIndex: color, photo: photo, size: face),
+                    ),
+                    SizedBox(height: face * 0.16),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Text(s.peerName,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 38, height: 1.1, letterSpacing: -1.5, fontWeight: FontWeight.w600)),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(_status == 'End-to-end encrypted' ? s.stateText : _status, style: const TextStyle(color: Color(0xD9FFFFFF), fontSize: 17)),
+                  ]),
+                ),
+              );
+            }),
           ),
-          const Spacer(),
           if (incoming)
             Padding(
               padding: const EdgeInsets.fromLTRB(40, 0, 40, 50),
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                _round(Icons.call_end_rounded, 'Decline', cs.decline, bg: Mitti.error, size: 66),
-                _round(s.video ? Icons.videocam_rounded : Icons.call_rounded, 'Accept', cs.accept, bg: Mitti.success, size: 66),
+                _round(Icons.call_end_rounded, 'Decline', cs.decline, bg: Mitti.error, size: 72),
+                _round(s.video ? Icons.videocam_rounded : Icons.call_rounded, 'Accept', cs.accept, bg: Mitti.callGreen, size: 72),
               ]),
             )
           else if (s.state != CallState.ended)
             Container(
-              margin: const EdgeInsets.fromLTRB(14, 0, 14, 18),
-              padding: const EdgeInsets.fromLTRB(10, 20, 10, 16),
+              margin: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              padding: const EdgeInsets.fromLTRB(10, 24, 10, 20),
               decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(32),
-                border: Border.all(color: Colors.white.withOpacity(0.12)),
+                color: const Color(0x66101012),
+                borderRadius: BorderRadius.circular(38),
+                border: Border.all(color: const Color(0x24FFFFFF), width: 0.8),
               ),
               child: Column(children: [
                 Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
@@ -251,7 +268,7 @@ class _CallScreenState extends State<CallScreen> {
                 const SizedBox(height: 18),
                 Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                   _round(Icons.more_horiz_rounded, 'More', _more),
-                  _round(Icons.ios_share_rounded, 'Share', _share),
+                  _round(Icons.chat_bubble_rounded, 'Message', _message),
                   _round(Icons.call_end_rounded, 'End', () => cs.hangUp(reason: 'Call ended'), bg: Mitti.error),
                 ]),
               ]),
@@ -260,7 +277,7 @@ class _CallScreenState extends State<CallScreen> {
             const SizedBox(height: 150),
         ]),
       ),
-    );
+    ]);
   }
 
   // ------------------------------------------------------------ video layout
@@ -280,13 +297,13 @@ class _CallScreenState extends State<CallScreen> {
             ? RTCVideoView(s.remoteView, objectFit: s.remoteScreen ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
             : RTCVideoView(s.localView, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover))
         : null;
-    const w = 112.0, h = 160.0;
-    final pos = _selfPos ?? Offset(size.width - w - 14, pad.top + 76);
+    const w = 112.0, h = 158.0;
+    final pos = _selfPos ?? Offset(size.width - w - 16, size.height - h - pad.bottom - 118);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => setState(() => _controls = !_controls),
       child: Stack(children: [
-        Positioned.fill(child: ColoredBox(color: const Color(0xFF22252A), child: big)),
+        Positioned.fill(child: ColoredBox(color: const Color(0xFF0B0B0D), child: big)),
         if (small != null)
           Positioned(
             left: pos.dx,
@@ -300,10 +317,10 @@ class _CallScreenState extends State<CallScreen> {
                 _selfPos = Offset(n.dx.clamp(8, size.width - w - 8), n.dy.clamp(pad.top + 8, size.height - h - 120));
               }),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(24),
                 child: DecoratedBox(
                   position: DecorationPosition.foreground,
-                  decoration: BoxDecoration(border: Border.all(color: Colors.white24), borderRadius: BorderRadius.circular(14)),
+                  decoration: BoxDecoration(border: Border.all(color: Colors.white24), borderRadius: BorderRadius.circular(24)),
                   child: small,
                 ),
               ),
@@ -321,32 +338,38 @@ class _CallScreenState extends State<CallScreen> {
                 right: 0,
                 child: Container(
                   padding: EdgeInsets.only(top: pad.top + 6, bottom: 18),
-                  decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.black54, Colors.transparent])),
+                  decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xA6000000), Color(0x00000000)])),
                   child: Column(children: [
                     _topBar(overVideo: true),
                     if (hasLocalVideo)
                       Align(
                         alignment: Alignment.centerRight,
-                        child: IconButton(tooltip: 'Flip camera', icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white), onPressed: cs.switchCamera),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 10, 16, 0),
+                          child: RoundIconButton(tooltip: 'Flip camera', onPhoto: true, icon: Icons.cameraswitch_rounded, onTap: cs.switchCamera),
+                        ),
                       ),
                   ]),
                 ),
               ),
               Positioned(
-                left: 14,
-                right: 14,
-                bottom: pad.bottom + 18,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                  decoration: BoxDecoration(color: Colors.black.withOpacity(0.55), borderRadius: BorderRadius.circular(40)),
-                  child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-                    _round(Icons.more_horiz_rounded, null, _more, size: 50),
-                    _round(Icons.volume_up_rounded, null, () => cs.speaker(s, !s.speaker), on: s.speaker, size: 50),
-                    _round(s.cameraOff || !hasLocalVideo ? Icons.videocam_off_rounded : Icons.videocam_rounded, null, cs.toggleVideo, on: s.cameraOff || !hasLocalVideo, size: 50),
-                    _round(s.muted ? Icons.mic_off_rounded : Icons.mic_rounded, null, cs.toggleMute, on: s.muted, size: 50),
-                    _round(Icons.call_end_rounded, null, () => cs.hangUp(reason: 'Call ended'), bg: Mitti.error, size: 50),
-                  ]),
-                ),
+                left: 18,
+                right: 18,
+                bottom: pad.bottom + 28,
+                child: LayoutBuilder(builder: (context, box) {
+                  final d = ((box.maxWidth - 32) / 5).clamp(44.0, 62.0);
+                  const dark = Color(0xB3303034);
+                  final cam = !s.cameraOff && hasLocalVideo;
+                  // White is on, dark is off, like the buttons in a voice call.
+                  Widget b(IconData i, VoidCallback f, bool on) => _round(i, null, f, on: on, bg: on ? null : dark, size: d);
+                  return Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    b(Icons.more_horiz_rounded, _more, false),
+                    b(Icons.volume_up_rounded, () => cs.speaker(s, !s.speaker), s.speaker),
+                    b(cam ? Icons.videocam_rounded : Icons.videocam_off_rounded, cs.toggleVideo, cam),
+                    b(s.muted ? Icons.mic_off_rounded : Icons.mic_rounded, cs.toggleMute, !s.muted),
+                    _round(Icons.call_end_rounded, null, () => cs.hangUp(reason: 'Call ended'), bg: Mitti.error, size: d),
+                  ]);
+                }),
               ),
             ]),
           ),

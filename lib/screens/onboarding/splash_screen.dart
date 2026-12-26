@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../theme/tokens.dart';
-import '../../theme/palettes.dart';
 import '../../widgets/common.dart';
 import 'welcome_screen.dart';
 
@@ -43,7 +42,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     final fade = CurvedAnimation(parent: _c, curve: const Interval(0.35, 0.85, curve: Curves.easeOut));
     final halo = CurvedAnimation(parent: _c, curve: const Interval(0.2, 1, curve: Curves.easeOut));
     return Scaffold(
-      backgroundColor: brandColor,
+      backgroundColor: Colors.black,
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -71,10 +70,10 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
               opacity: fade,
               child: const Column(children: [
                 Text('BAATLY',
-                    style: TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w700, letterSpacing: 5)),
+                    style: TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w700, letterSpacing: 1)),
                 SizedBox(height: 6),
-                Text('Every Conversation Matters',
-                    style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 14, letterSpacing: 1)),
+                Text('Every conversation matters',
+                    style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 14, letterSpacing: 0)),
               ]),
             ),
           ],

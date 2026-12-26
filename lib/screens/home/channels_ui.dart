@@ -579,7 +579,7 @@ class _ChannelScreenState extends State<ChannelScreen> {
                       height: 50,
                       decoration: BoxDecoration(color: context.primary, gradient: bc.accentGradient, shape: BoxShape.circle),
                       child: _sending
-                          ? const Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          ? Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator(strokeWidth: 2, color: context.onPrimary))
                           : Icon(Icons.send_rounded, color: Theme.of(context).colorScheme.onPrimary),
                     ),
                   ),

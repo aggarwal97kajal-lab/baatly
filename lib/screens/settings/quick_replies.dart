@@ -74,7 +74,7 @@ class QuickRepliesScreen extends StatelessWidget {
         appBar: AppBar(title: const Text('Quick replies')),
         floatingActionButton: FloatingActionButton(
           backgroundColor: context.primary,
-          foregroundColor: Colors.white,
+          foregroundColor: context.onPrimary,
           onPressed: () => _edit(context),
           child: const Icon(Icons.add_rounded),
         ),

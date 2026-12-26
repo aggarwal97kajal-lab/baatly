@@ -7,7 +7,6 @@ import '../data/models.dart';
 import '../screens/chat/chat_info_screen.dart';
 import '../screens/chat/chat_screen.dart';
 import '../theme/app_theme.dart';
-import '../theme/tokens.dart';
 import 'common.dart';
 import 'photo_viewer.dart';
 import '../data/calls.dart';
@@ -75,14 +74,13 @@ Future<void> showMuteDialog(BuildContext context, Chat chat) async {
 
 /// Tapping a chat's avatar in the list: large photo with quick actions.
 void showProfilePeek(BuildContext context, Chat chat) {
-  final c = Mitti.avatarColors[chat.colorIndex % Mitti.avatarColors.length];
   showDialog<void>(
     context: context,
     barrierColor: const Color(0x99000000),
     builder: (ctx) => Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 48),
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         AspectRatio(
           aspectRatio: 1,
@@ -96,12 +94,7 @@ void showProfilePeek(BuildContext context, Chat chat) {
                 child: Image.file(File(chat.photo!), fit: BoxFit.cover, filterQuality: FilterQuality.high),
               )
             else
-              Container(
-                color: c,
-                alignment: Alignment.center,
-                child: Text(chat.initials,
-                    style: const TextStyle(fontSize: 96, color: Colors.white, fontWeight: FontWeight.w700, fontFamily: 'Poppins')),
-              ),
+              PersonBackdrop(photo: null, colorIndex: chat.colorIndex, initials: chat.initials),
             Positioned(
               left: 0,
               right: 0,
@@ -160,7 +153,7 @@ void showProfilePeek(BuildContext context, Chat chat) {
               icon: Icon(Icons.info_outline_rounded, color: ctx.primary),
               onPressed: () {
                 Navigator.pop(ctx);
-                Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatInfoScreen(chat: chat)));
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatInfoScreen(chat: chat, outside: true)));
               },
             ),
           ]),

@@ -81,7 +81,7 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
     final bc = context.bc;
     return Scaffold(
       appBar: widget.tab
-          ? AppBar(toolbarHeight: 76, automaticallyImplyLeading: false, title: const LargeTitle(kicker: 'BAATLY', title: 'Community'))
+          ? AppBar(toolbarHeight: 76, automaticallyImplyLeading: false, titleSpacing: 20, title: const LargeTitle('Community'))
           : AppBar(title: const Text('Communities')),
       body: RefreshIndicator(
         onRefresh: _load,
@@ -90,8 +90,8 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
             leading: Container(
               width: 48,
               height: 48,
-              decoration: BoxDecoration(color: context.primary, borderRadius: BorderRadius.circular(14)),
-              child: const Icon(Icons.groups_rounded, color: Colors.white),
+              decoration: BoxDecoration(color: context.primary, shape: BoxShape.circle),
+              child: Icon(Icons.groups_rounded, color: context.onPrimary),
             ),
             title: Text('New community', style: TextStyle(fontWeight: FontWeight.w700, color: bc.text)),
             subtitle: const Text('Bring related groups together'),
@@ -103,7 +103,6 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
               }
             },
           ),
-          const Divider(height: 1),
           if (_error != null)
             Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: bc.muted)))
           else if (_list == null)
@@ -125,6 +124,7 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
                   _load();
                 },
               ),
+          const SizedBox(height: 120),
         ]),
       ),
     );
@@ -179,7 +179,7 @@ class _NewCommunityScreenState extends State<NewCommunityScreen> {
       appBar: AppBar(title: const Text('New community')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _busy ? null : _create,
-        icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.check_rounded),
+        icon: _busy ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: context.onPrimary)) : const Icon(Icons.check_rounded),
         label: const Text('Create'),
       ),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 100), children: [
@@ -325,8 +325,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
           if (c.admin)
             ListTile(
               leading: CircleAvatar(backgroundColor: context.primary, child: _busy.contains('add')
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Icon(Icons.add_rounded, color: Colors.white)),
+                  ? SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: context.onPrimary))
+                  : Icon(Icons.add_rounded, color: context.onPrimary)),
               title: const Text('Add existing group'),
               onTap: _busy.contains('add') ? null : _addGroup,
             ),

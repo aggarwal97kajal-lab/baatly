@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -8,6 +9,12 @@ import '../data/app_state.dart';
 import '../data/models.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
+
+/// The two ends of the gradient behind someone's initials: rich, never loud.
+(Color, Color) avatarShades(int i) => (
+      Color.lerp(Mitti.avatarColors[i % Mitti.avatarColors.length], Colors.black, 0.18)!,
+      Color.lerp(Mitti.avatarDeep[i % Mitti.avatarDeep.length], Colors.black, 0.5)!,
+    );
 
 class Avatar extends StatelessWidget {
   final String initials;
@@ -20,8 +27,7 @@ class Avatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = Mitti.avatarColors[colorIndex % Mitti.avatarColors.length];
-    final deep = Mitti.avatarDeep[colorIndex % Mitti.avatarDeep.length];
+    final (c, deep) = avatarShades(colorIndex);
     // Material ancestor so the Hero flight never renders debug text styling.
     return Material(
       type: MaterialType.transparency,
@@ -45,7 +51,7 @@ class Avatar extends StatelessWidget {
                   decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [c, deep])),
                   alignment: Alignment.center,
                   child: Text(initials,
-                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: size * 0.34, fontFamily: 'Poppins', decoration: TextDecoration.none)),
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: size * 0.34, fontFamily: 'Geist', decoration: TextDecoration.none)),
                 ),
               ),
             )
@@ -62,9 +68,9 @@ class Avatar extends StatelessWidget {
               initials,
               style: TextStyle(
                 color: Colors.white,
-                fontWeight: FontWeight.w700,
-                fontSize: size * 0.34,
-                fontFamily: 'Poppins',
+                fontWeight: FontWeight.w600,
+                fontSize: size * 0.36,
+                fontFamily: 'Geist',
                 decoration: TextDecoration.none,
               ),
             ),
@@ -99,15 +105,13 @@ class BaatlyMark extends StatelessWidget {
   Widget build(BuildContext context) {
     final asset = white
         ? 'assets/brand/mark_white.png'
-        : (context.isDark ? 'assets/brand/mark_light.png' : 'assets/brand/mark_terracotta.png');
+        : (context.isDark ? 'assets/brand/mark_white.png' : 'assets/brand/mark_terracotta.png');
     return Image.asset(asset, width: size, height: size, filterQuality: FilterQuality.high);
   }
 }
 
-/// Read-tick blues: one for light backgrounds (chat list), one for the
-/// terracotta outgoing bubble where a darker blue would disappear.
-const kReadBlue = Color(0xFF1E88E5);
-const kReadBlueOnBubble = Color(0xFF9FDCFF);
+/// Read ticks in the chat list; bubbles use [BaatlyColors.readTick].
+const kReadBlue = Color(0xFF3B9DF5);
 
 class Ticks extends StatelessWidget {
   final MsgStatus status;
@@ -226,7 +230,7 @@ class ChatBackground extends StatelessWidget {
       bg = const SizedBox.expand();
     }
     return Container(
-      color: dark ? context.bc.bg : Color.lerp(context.bc.bg, context.bc.raised, 0.4),
+      color: context.bc.bg,
       child: Stack(children: [Positioned.fill(child: bg), Positioned.fill(child: child)]),
     );
   }
@@ -285,9 +289,9 @@ class SectionLabel extends StatelessWidget {
   const SectionLabel(this.text, {super.key});
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(24, 18, 24, 8),
-        child: Text(text.toUpperCase(),
-            style: TextStyle(fontSize: 11, letterSpacing: 1.2, fontWeight: FontWeight.w700, color: context.bc.muted)),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
+        child: Text(text,
+            style: TextStyle(fontSize: 17, letterSpacing: -0.4, fontWeight: FontWeight.w600, color: context.bc.text)),
       );
 }
 
@@ -304,35 +308,74 @@ void showComingSoon(BuildContext context, String what) {
 
 // ===================================================================== premium building blocks
 
-/// "BAATLY / Chats": small coloured kicker over a big title.
-class LargeTitle extends StatelessWidget {
-  final String? kicker;
-  final String title;
-  const LargeTitle({super.key, this.kicker, required this.title});
+/// Unread count.
+class CountBadge extends StatelessWidget {
+  final int n;
+  final bool quiet, small;
+  const CountBadge(this.n, {super.key, this.quiet = false, this.small = false});
   @override
   Widget build(BuildContext context) {
     final bc = context.bc;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      if (kicker != null)
-        Text(kicker!, style: TextStyle(fontSize: 20, letterSpacing: 3, fontWeight: FontWeight.w700, color: context.primary)),
-      Text(title, style: TextStyle(fontSize: 23, height: 1.15, fontWeight: FontWeight.w700, letterSpacing: -0.5, color: bc.text)),
-    ]);
+    final h = small ? 17.0 : 22.0;
+    return Container(
+      constraints: BoxConstraints(minWidth: h, minHeight: h),
+      padding: EdgeInsets.symmetric(horizontal: small ? 5 : 6.5),
+      decoration: BoxDecoration(color: quiet ? bc.raised : bc.accent, borderRadius: BorderRadius.circular(h)),
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: Text(n > 999 ? '999+' : '$n', style: TextStyle(fontSize: small ? 10.5 : 12.5, height: 1.2, color: quiet ? bc.muted : bc.onAccent, fontWeight: FontWeight.w600)),
+      ),
+    );
   }
 }
 
-/// Round icon on a soft chip (header buttons).
+/// The big name at the top of a tab.
+class LargeTitle extends StatelessWidget {
+  final String title;
+  const LargeTitle(this.title, {super.key});
+  @override
+  Widget build(BuildContext context) => Text(title,
+      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 34, height: 1.15, fontWeight: FontWeight.w600, letterSpacing: -1.3, color: context.bc.text));
+}
+
+/// Title and round buttons at the top of a tab.
+class TabHeader extends StatelessWidget {
+  final String title;
+  final List<Widget> actions;
+  const TabHeader(this.title, {super.key, this.actions = const []});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 16, 0),
+        child: Row(children: [
+          Expanded(child: LargeTitle(title)),
+          for (final a in actions) Padding(padding: const EdgeInsets.only(left: 9), child: a),
+        ]),
+      );
+}
+
+/// A round button with a soft top light. [strong] is the one main action on a screen.
 class RoundIconChrome extends StatelessWidget {
   final IconData icon;
   final double size;
-  const RoundIconChrome({super.key, required this.icon, this.size = 40});
+  final bool strong;
+  /// Sits on a photo or video.
+  final bool onPhoto;
+  const RoundIconChrome({super.key, required this.icon, this.size = 44, this.strong = false, this.onPhoto = false});
   @override
   Widget build(BuildContext context) {
     final bc = context.bc;
+    final dark = context.isDark;
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(color: bc.raised, shape: BoxShape.circle, border: Border.all(color: bc.line)),
-      child: Icon(icon, size: size * 0.5, color: bc.text),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: onPhoto ? const Color(0x80101012) : (strong ? context.primary : (dark ? null : bc.raised)),
+        gradient: dark && !strong && !onPhoto ? const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF2A2A2D), Color(0xFF161618)]) : null,
+        border: strong ? null : Border.all(color: onPhoto || dark ? const Color(0x24FFFFFF) : bc.line, width: 0.8),
+      ),
+      child: Icon(icon, size: size * 0.5, color: onPhoto ? Colors.white : (strong ? context.onPrimary : bc.text)),
     );
   }
 }
@@ -342,43 +385,46 @@ class RoundIconButton extends StatelessWidget {
   final VoidCallback? onTap;
   final String? tooltip;
   final double size;
-  const RoundIconButton({super.key, required this.icon, this.onTap, this.tooltip, this.size = 40});
+  final bool strong, onPhoto;
+  const RoundIconButton({super.key, required this.icon, this.onTap, this.tooltip, this.size = 44, this.strong = false, this.onPhoto = false});
   @override
   Widget build(BuildContext context) {
     final b = Material(
       type: MaterialType.transparency,
-      child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: RoundIconChrome(icon: icon, size: size)),
+      child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: RoundIconChrome(icon: icon, size: size, strong: strong, onPhoto: onPhoto)),
     );
     return tooltip == null ? b : Tooltip(message: tooltip!, child: b);
   }
 }
 
-/// Rounded-square floating button in the brand gradient, with a coloured glow.
-class GradientFab extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback onPressed;
-  final double size;
-  const GradientFab({super.key, required this.icon, required this.onPressed, this.size = 58});
+/// Someone's photo as the whole background. Without a photo: their own colours,
+/// so the screen never looks unfinished.
+class PersonBackdrop extends StatelessWidget {
+  final String? photo;
+  final int colorIndex;
+  final String initials;
+  /// Blurred, for sitting behind other things.
+  final bool blurred;
+  const PersonBackdrop({super.key, required this.photo, required this.colorIndex, required this.initials, this.blurred = false});
   @override
   Widget build(BuildContext context) {
-    final bc = context.bc;
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        gradient: bc.brand,
-        borderRadius: BorderRadius.circular(size * 0.34),
-        boxShadow: [BoxShadow(color: bc.accent.withOpacity(0.4), blurRadius: 18, offset: const Offset(0, 8))],
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(size * 0.34),
-          onTap: onPressed,
-          child: Icon(icon, color: Colors.white, size: size * 0.44),
-        ),
-      ),
+    final (c, deep) = avatarShades(colorIndex);
+    final plain = DecoratedBox(
+      decoration: BoxDecoration(gradient: RadialGradient(center: const Alignment(-0.35, -0.75), radius: 1.5, colors: [c, deep, Colors.black], stops: const [0, 0.5, 1])),
+      child: blurred
+          ? const SizedBox.expand()
+          : Center(child: Text(initials, style: TextStyle(fontSize: 120, height: 1, fontWeight: FontWeight.w600, letterSpacing: -6, color: Colors.white.withOpacity(0.92)))),
     );
+    if (photo == null) return plain;
+    if (!blurred) return Image.file(File(photo!), fit: BoxFit.cover, alignment: const Alignment(0, -0.4), filterQuality: FilterQuality.high, errorBuilder: (_, __, ___) => plain);
+    // Decoded tiny, so the blur costs next to nothing.
+    return Stack(fit: StackFit.expand, children: [
+      ImageFiltered(
+        imageFilter: ui.ImageFilter.blur(sigmaX: 40, sigmaY: 40, tileMode: TileMode.clamp),
+        child: Image.file(File(photo!), fit: BoxFit.cover, cacheWidth: 90, errorBuilder: (_, __, ___) => plain),
+      ),
+      const ColoredBox(color: Color(0x73000000)),
+    ]);
   }
 }
 
@@ -392,28 +438,22 @@ class GroupCard extends StatelessWidget {
     final bc = context.bc;
     final out = <Widget>[];
     for (var i = 0; i < children.length; i++) {
-      if (i > 0) out.add(Divider(height: 1, indent: 66, color: bc.line));
+      if (i > 0) out.add(Divider(height: 1, indent: 54, color: bc.line));
       out.add(children[i]);
     }
     return Container(
       margin: margin,
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: bc.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: bc.line)),
+      decoration: BoxDecoration(color: bc.surface, borderRadius: BorderRadius.circular(26), border: Border.all(color: bc.line, width: 0.8)),
       child: Material(type: MaterialType.transparency, child: Column(mainAxisSize: MainAxisSize.min, children: out)),
     );
   }
 }
 
-/// Coloured rounded-square icon (settings rows).
+/// The icon at the start of a settings row.
 class IconTile extends StatelessWidget {
   final IconData icon;
-  final Color color;
-  const IconTile({super.key, required this.icon, required this.color});
+  const IconTile({super.key, required this.icon});
   @override
-  Widget build(BuildContext context) => Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(11)),
-        child: Icon(icon, color: Colors.white, size: 19),
-      );
+  Widget build(BuildContext context) => SizedBox(width: 26, child: Icon(icon, color: context.bc.text, size: 23));
 }

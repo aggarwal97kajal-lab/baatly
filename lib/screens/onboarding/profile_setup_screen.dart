@@ -98,7 +98,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                       width: 38,
                       height: 38,
                       decoration: BoxDecoration(color: context.primary, shape: BoxShape.circle, border: Border.all(color: bc.bg, width: 4)),
-                      child: const Icon(Icons.photo_camera_rounded, size: 17, color: Colors.white),
+                      child: Icon(Icons.photo_camera_rounded, size: 17, color: context.onPrimary),
                     ),
                   ),
                 ]),
@@ -132,7 +132,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
               child: FilledButton(
                 onPressed: ready && !_saving ? _submit : null,
                 child: _saving
-                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                    ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: context.onPrimary))
                     : const Text('Done'),
               ),
             ),

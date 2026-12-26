@@ -65,9 +65,9 @@ class _GroupNameScreenState extends State<_GroupNameScreen> {
       appBar: AppBar(title: const Text('New group')),
       floatingActionButton: FloatingActionButton(
         backgroundColor: context.primary,
-        foregroundColor: Colors.white,
+        foregroundColor: context.onPrimary,
         onPressed: _busy ? null : _create,
-        child: _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white)) : const Icon(Icons.check_rounded),
+        child: _busy ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: context.onPrimary)) : const Icon(Icons.check_rounded),
       ),
       body: ListView(padding: const EdgeInsets.all(20), children: [
         Row(children: [
@@ -145,8 +145,8 @@ class GroupInfoScreen extends StatelessWidget {
                               ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Change icon'), onTap: () => Navigator.pop(sheet, 'change')),
                               if (chat.photo != null)
                                 ListTile(
-                                  leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB3261E)),
-                                  title: const Text('Remove icon', style: TextStyle(color: Color(0xFFB3261E))),
+                                  leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFE5392F)),
+                                  title: const Text('Remove icon', style: TextStyle(color: Color(0xFFE5392F))),
                                   onTap: () => Navigator.pop(sheet, 'remove'),
                                 ),
                               const SizedBox(height: 8),
@@ -181,7 +181,7 @@ class GroupInfoScreen extends StatelessWidget {
                     Positioned(
                       right: 0,
                       bottom: 0,
-                      child: CircleAvatar(radius: 16, backgroundColor: context.primary, child: const Icon(Icons.photo_camera_rounded, size: 16, color: Colors.white)),
+                      child: CircleAvatar(radius: 16, backgroundColor: context.primary, child: Icon(Icons.photo_camera_rounded, size: 16, color: context.onPrimary)),
                     ),
                 ]),
               ),
@@ -279,7 +279,7 @@ class GroupInfoScreen extends StatelessWidget {
             ),
             if (iAmAdmin && !chat.left)
               ListTile(
-                leading: CircleAvatar(backgroundColor: context.primary, child: const Icon(Icons.person_add_alt_1_rounded, color: Colors.white)),
+                leading: CircleAvatar(backgroundColor: context.primary, child: Icon(Icons.person_add_alt_1_rounded, color: context.onPrimary)),
                 title: const Text('Add members', style: TextStyle(fontWeight: FontWeight.w600)),
                 onTap: () async {
                   final ids = await Navigator.of(context).push<Set<String>>(
@@ -328,8 +328,8 @@ class GroupInfoScreen extends StatelessWidget {
                                   },
                                 ),
                                 ListTile(
-                                  leading: const Icon(Icons.person_remove_outlined, color: Color(0xFFB3261E)),
-                                  title: Text('Remove ${ms.nameIn(chat, u)}', style: const TextStyle(color: Color(0xFFB3261E))),
+                                  leading: const Icon(Icons.person_remove_outlined, color: Color(0xFFE5392F)),
+                                  title: Text('Remove ${ms.nameIn(chat, u)}', style: const TextStyle(color: Color(0xFFE5392F))),
                                   onTap: () {
                                     Navigator.pop(sheet);
                                     run(() => ms.removeMember(chat, u));
@@ -344,8 +344,8 @@ class GroupInfoScreen extends StatelessWidget {
             const Divider(),
             if (!chat.left)
               ListTile(
-                leading: const Icon(Icons.logout_rounded, color: Color(0xFFB3261E)),
-                title: const Text('Exit group', style: TextStyle(color: Color(0xFFB3261E), fontWeight: FontWeight.w600)),
+                leading: const Icon(Icons.logout_rounded, color: Color(0xFFE5392F)),
+                title: const Text('Exit group', style: TextStyle(color: Color(0xFFE5392F), fontWeight: FontWeight.w600)),
                 onTap: () async {
                   final ok = await showDialog<bool>(
                     context: context,
@@ -354,7 +354,7 @@ class GroupInfoScreen extends StatelessWidget {
                       content: const Text("You won't get new messages from this group."),
                       actions: [
                         TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-                        TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Exit', style: TextStyle(color: Color(0xFFB3261E)))),
+                        TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Exit', style: TextStyle(color: Color(0xFFE5392F)))),
                       ],
                     ),
                   );
@@ -367,8 +367,8 @@ class GroupInfoScreen extends StatelessWidget {
                 child: Text("You're no longer a member of this group.", style: TextStyle(color: bc.muted)),
               ),
               ListTile(
-                leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB3261E)),
-                title: const Text('Delete group', style: TextStyle(color: Color(0xFFB3261E), fontWeight: FontWeight.w600)),
+                leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFE5392F)),
+                title: const Text('Delete group', style: TextStyle(color: Color(0xFFE5392F), fontWeight: FontWeight.w600)),
                 onTap: () async {
                   final ok = await showDialog<bool>(
                     context: context,
@@ -377,7 +377,7 @@ class GroupInfoScreen extends StatelessWidget {
                       content: const Text('The group and its messages will be removed from this phone.'),
                       actions: [
                         TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-                        TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Delete', style: TextStyle(color: Color(0xFFB3261E)))),
+                        TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Delete', style: TextStyle(color: Color(0xFFE5392F)))),
                       ],
                     ),
                   );

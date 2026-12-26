@@ -74,7 +74,7 @@ class PrivacyScreen extends StatelessWidget {
               s.toggle(() => s.aboutRule = r);
               if (context.mounted) await _save(context);
             }),
-            row('Status', statusLabel, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatusPrivacyScreen()))),
+            row('Stories', statusLabel, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatusPrivacyScreen()))),
             SwitchListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
               title: Text('Read receipts', style: TextStyle(fontSize: 16, color: bc.text)),

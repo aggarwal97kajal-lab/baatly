@@ -19,7 +19,7 @@ import '../theme/app_theme.dart';
     preview = m.text;
   } else if (m != null && m.media?['mention'] is Map) {
     pIcon = Icons.alternate_email_rounded;
-    preview = m.fromMe ? 'You mentioned them in your status' : 'Mentioned you in their status';
+    preview = m.fromMe ? 'You mentioned them in your story' : 'Mentioned you in their story';
   } else if (m != null && m.kind == MsgKind.call) {
     final v = m.media?['v'] == true;
     final missed = m.media?['missed'] == true;
@@ -103,7 +103,7 @@ class MiniBubble extends StatelessWidget {
     final (icon, text) = messagePreview(m);
     final plain = !m.deleted && m.kind == MsgKind.text && m.media?['mention'] == null;
     final photo = !m.deleted && m.kind == MsgKind.image && m.media?['once'] != true && m.mediaPath != null && File(m.mediaPath!).existsSync();
-    final fg = m.fromMe ? Colors.white : bc.text;
+    final fg = m.fromMe ? bc.onOutBubble : bc.text;
     return Align(
       alignment: m.fromMe ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(

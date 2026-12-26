@@ -289,7 +289,7 @@ class _ChatPhotoScreenState extends State<ChatPhotoScreen> {
                 ),
                 IconButton(tooltip: 'Save', onPressed: _save, icon: const Icon(Icons.download_rounded, color: white)),
                 IconButton(tooltip: 'Forward', onPressed: _forward, icon: const Icon(Icons.shortcut_rounded, color: white)),
-                IconButton(tooltip: 'Add to status', onPressed: _toStatus, icon: const Icon(Icons.add_a_photo_outlined, color: white)),
+                IconButton(tooltip: 'Add to story', onPressed: _toStatus, icon: const Icon(Icons.add_a_photo_outlined, color: white)),
                 IconButton(onPressed: _menu, icon: const Icon(Icons.more_vert_rounded, color: white)),
               ]),
             ),

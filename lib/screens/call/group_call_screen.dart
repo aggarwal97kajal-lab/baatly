@@ -62,7 +62,7 @@ class GroupCallScreen extends StatelessWidget {
                 child: const Icon(Icons.groups_rounded, size: 56, color: Colors.white),
               ),
               const SizedBox(height: 18),
-              Text(s.groupName, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700)),
+              Text(s.groupName, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 34, letterSpacing: -1.2, fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
               Text(s.stateText, style: const TextStyle(color: Colors.white70, fontSize: 15)),
               if (who != null && s.state == GroupCallState.incoming) ...[
@@ -97,7 +97,7 @@ class GroupCallScreen extends StatelessWidget {
           }
 
           return Scaffold(
-            backgroundColor: const Color(0xFF1B1512),
+            backgroundColor: const Color(0xFF000000),
             body: SafeArea(
               child: Column(children: [
                 Expanded(child: body),
@@ -138,9 +138,9 @@ class _Tile extends StatelessWidget {
     final color = Mitti.avatarColors[id.length % Mitti.avatarColors.length];
     final initials = Messenger.initialsOf(name);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(26),
       child: Stack(fit: StackFit.expand, children: [
-        Container(color: const Color(0xFF2A211C)),
+        Container(color: const Color(0xFF1C1C1F)),
         if (renderer != null)
           RTCVideoView(renderer!, mirror: mirror, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
         else ...[

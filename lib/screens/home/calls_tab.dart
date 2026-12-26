@@ -128,11 +128,10 @@ class CallsTab extends StatelessWidget {
     return Scaffold(
       backgroundColor: bc.bg,
       body: SafeArea(
+        bottom: false,
         child: ListView(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-            child: const LargeTitle(kicker: 'BAATLY', title: 'Calls'),
-          ),
+          const TabHeader('Calls'),
+          const SizedBox(height: 18),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
@@ -146,9 +145,9 @@ class CallsTab extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.all(4),
                       child: Column(children: [
-                        CircleAvatar(radius: 26, backgroundColor: bc.raised, child: Icon(a.$1, color: context.primary)),
+                        RoundIconChrome(icon: a.$1, size: 58),
                         const SizedBox(height: 6),
-                        Text(a.$2, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: bc.text)),
+                        Text(a.$2, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: bc.muted)),
                       ]),
                     ),
                   ),
@@ -172,9 +171,9 @@ class CallsTab extends StatelessWidget {
           const SectionLabel('Recent'),
           for (final c in calls)
             ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 22),
-              leading: Avatar(initials: c.initials, colorIndex: c.colorIndex, photo: _photoOf(c.peerId), size: 46),
-              title: Text(c.name, style: TextStyle(fontWeight: FontWeight.w700, color: c.kind == CallKind.missed ? Mitti.error : bc.text)),
+              contentPadding: const EdgeInsets.fromLTRB(20, 3, 12, 3),
+              leading: Avatar(initials: c.initials, colorIndex: c.colorIndex, photo: _photoOf(c.peerId), size: 52),
+              title: Text(c.name, style: TextStyle(fontSize: 16.5, letterSpacing: -0.3, fontWeight: FontWeight.w600, color: c.kind == CallKind.missed ? Mitti.error : bc.text)),
               subtitle: Row(children: [
                 Icon(
                   c.kind == CallKind.outgoing ? Icons.call_made_rounded : Icons.call_received_rounded,
@@ -182,7 +181,7 @@ class CallsTab extends StatelessWidget {
                   color: c.kind == CallKind.missed ? Mitti.error : (c.kind == CallKind.incoming ? Mitti.success : bc.muted),
                 ),
                 const SizedBox(width: 4),
-                Flexible(child: Text(_when(c), overflow: TextOverflow.ellipsis)),
+                Flexible(child: Text(_when(c), overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: bc.muted))),
               ]),
               trailing: IconButton(
                 icon: Icon(c.video ? Icons.videocam_outlined : Icons.call_outlined, color: context.primary),
@@ -210,6 +209,7 @@ class CallsTab extends StatelessWidget {
               padding: const EdgeInsets.all(24),
               child: Text('Calls are encrypted and go directly between phones.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: bc.muted)),
             ),
+          const SizedBox(height: 110),
         ]),
       ),
     );
@@ -300,7 +300,7 @@ class _CallDemoScreenState extends State<CallDemoScreen> with SingleTickerProvid
           const SizedBox(height: 40),
           Text(widget.log.name, style: const TextStyle(color: cream, fontSize: 26, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
-          Text(_label, style: const TextStyle(color: Color(0xB3F5ECE3), fontSize: 15)),
+          Text(_label, style: const TextStyle(color: Color(0xB3FFFFFF), fontSize: 15)),
           const Spacer(),
           Container(
             margin: const EdgeInsets.all(16),

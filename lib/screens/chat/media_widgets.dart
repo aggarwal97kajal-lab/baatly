@@ -8,6 +8,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../theme/app_theme.dart';
 import '../../data/media.dart';
 import '../../data/messenger.dart';
 import '../../data/models.dart';
@@ -286,8 +287,8 @@ class _VoiceContentState extends State<VoiceContent> {
             height: 38,
             decoration: BoxDecoration(color: widget.accent, shape: BoxShape.circle),
             child: widget.m.busy || (widget.m.fromMe && widget.m.media?['paused'] == true)
-                ? Padding(padding: const EdgeInsets.all(7), child: TransferIcon(m: widget.m, size: 22))
-                : Icon(_on ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white),
+                ? Padding(padding: const EdgeInsets.all(7), child: TransferIcon(m: widget.m, size: 22, color: widget.m.fromMe ? context.bc.outBubble : context.onPrimary))
+                : Icon(_on ? Icons.pause_rounded : Icons.play_arrow_rounded, color: widget.m.fromMe ? context.bc.outBubble : context.onPrimary),
           ),
         ),
         const SizedBox(width: 10),

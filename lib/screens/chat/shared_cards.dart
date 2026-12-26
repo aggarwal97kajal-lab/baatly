@@ -54,7 +54,7 @@ class _ChecklistCreateScreenState extends State<ChecklistCreateScreen> {
       appBar: AppBar(title: const Text('New checklist')),
       floatingActionButton: FloatingActionButton(
         backgroundColor: _ok ? context.primary : Colors.grey,
-        foregroundColor: Colors.white,
+        foregroundColor: context.onPrimary,
         onPressed: !_ok
             ? null
             : () => Navigator.pop(context, {
@@ -259,7 +259,7 @@ class _LedgerCreateScreenState extends State<LedgerCreateScreen> {
       appBar: AppBar(title: const Text('New hisaab')),
       floatingActionButton: FloatingActionButton(
         backgroundColor: ok ? context.primary : Colors.grey,
-        foregroundColor: Colors.white,
+        foregroundColor: context.onPrimary,
         onPressed: ok ? () => Navigator.pop(context, {'type': 'ledger', 'title': _t.text.trim(), 'exp': <dynamic>[]}) : null,
         child: const Icon(Icons.send_rounded),
       ),
@@ -409,7 +409,7 @@ class LedgerScreen extends StatelessWidget {
           appBar: AppBar(title: Text(m.media?['title'] as String? ?? 'Hisaab')),
           floatingActionButton: FloatingActionButton.extended(
             backgroundColor: context.primary,
-            foregroundColor: Colors.white,
+            foregroundColor: context.onPrimary,
             onPressed: () => _addExpense(context, m),
             icon: const Icon(Icons.add_rounded),
             label: const Text('Add expense'),

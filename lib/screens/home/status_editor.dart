@@ -45,7 +45,7 @@ class PhotoLabel {
         text: TextSpan(
           text: text,
           style: TextStyle(
-            fontFamily: emoji ? null : 'Poppins',
+            fontFamily: emoji ? null : 'Geist',
             fontSize: photo.width * (emoji ? 0.2 : 0.075),
             height: 1.25,
             fontWeight: FontWeight.w600,
@@ -337,7 +337,7 @@ class _PhotoStatusScreenState extends State<PhotoStatusScreen> {
       final ok = await showDialog<bool>(
         context: context,
         builder: (d) => AlertDialog(
-          title: const Text('Discard this status?'),
+          title: const Text('Discard this story?'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Keep editing')),
             TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Discard')),
@@ -638,7 +638,7 @@ class _PhotoStatusScreenState extends State<PhotoStatusScreen> {
               avatar: const Icon(Icons.donut_large_rounded, size: 18, color: Colors.white),
               backgroundColor: const Color(0xFF2A211E),
               side: BorderSide.none,
-              label: Text('Status · $who', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
+              label: Text('Story · $who', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white)),
               onPressed: () async {
                 await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const StatusPrivacyScreen()));
                 if (mounted) setState(() {});
@@ -649,7 +649,7 @@ class _PhotoStatusScreenState extends State<PhotoStatusScreen> {
           const Spacer(),
           FloatingActionButton(
             heroTag: 'st-send',
-            tooltip: 'Post status',
+            tooltip: 'Post story',
             backgroundColor: brandColor,
             foregroundColor: Colors.white,
             onPressed: _send,

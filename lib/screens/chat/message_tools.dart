@@ -160,7 +160,7 @@ class ScheduledScreen extends StatelessWidget {
                             margin: const EdgeInsets.only(bottom: 14, top: 4),
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                             decoration: BoxDecoration(color: context.primary, borderRadius: BorderRadius.circular(18)),
-                            child: Text(m.text.isEmpty ? 'Attachment' : m.text, style: const TextStyle(color: Colors.white, fontSize: 15)),
+                            child: Text(m.text.isEmpty ? 'Attachment' : m.text, style: TextStyle(color: context.onPrimary, fontSize: 15)),
                           ),
                         ),
                       ),

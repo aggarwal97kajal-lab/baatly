@@ -312,7 +312,7 @@ class _EditIdentityScreenState extends State<EditIdentityScreen> {
                         width: 36,
                         height: 36,
                         decoration: BoxDecoration(color: context.primary, shape: BoxShape.circle),
-                        child: const Icon(Icons.photo_camera_outlined, size: 19, color: Colors.white),
+                        child: Icon(Icons.photo_camera_outlined, size: 19, color: context.onPrimary),
                       ),
                     ),
                   ]),

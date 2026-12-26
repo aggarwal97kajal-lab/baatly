@@ -200,7 +200,7 @@ class _MemoryLaneScreenState extends State<MemoryLaneScreen> with SingleTickerPr
     return Theme(
       data: ThemeData.dark().copyWith(textTheme: Theme.of(context).textTheme.apply(bodyColor: Colors.white, displayColor: Colors.white)),
       child: Scaffold(
-        backgroundColor: const Color(0xFF120E0C),
+        backgroundColor: const Color(0xFF000000),
         body: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapUp: (d) => _go(d.globalPosition.dx < MediaQuery.of(context).size.width * 0.3 ? -1 : 1),
@@ -210,10 +210,10 @@ class _MemoryLaneScreenState extends State<MemoryLaneScreen> with SingleTickerPr
             duration: const Duration(milliseconds: 350),
             width: double.infinity,
             height: double.infinity,
-            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [color, const Color(0xFF120E0C)])),
+            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [color, const Color(0xFF000000)])),
             child: SafeArea(
               child: DefaultTextStyle.merge(
-                style: const TextStyle(fontFamily: 'Poppins', color: Colors.white),
+                style: const TextStyle(fontFamily: 'Geist', color: Colors.white),
                 child: Column(children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
@@ -349,8 +349,8 @@ class _MemoryLaneScreenState extends State<MemoryLaneScreen> with SingleTickerPr
             color: const Color(0xFF26382A),
             padding: const EdgeInsets.fromLTRB(24, 20, 24, 14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('You & ${widget.chat.name}', style: const TextStyle(fontFamily: 'Poppins', color: Colors.white, fontSize: 24, fontWeight: FontWeight.w700)),
-              Text('${r.year} on BAATLY', style: const TextStyle(fontFamily: 'Poppins', color: Colors.white70)),
+              Text('You & ${widget.chat.name}', style: const TextStyle(fontFamily: 'Geist', color: Colors.white, fontSize: 24, fontWeight: FontWeight.w700)),
+              Text('${r.year} on BAATLY', style: const TextStyle(fontFamily: 'Geist', color: Colors.white70)),
               const SizedBox(height: 14),
               for (final (icon, text) in items)
                 Container(
@@ -360,7 +360,7 @@ class _MemoryLaneScreenState extends State<MemoryLaneScreen> with SingleTickerPr
                   child: Row(children: [
                     Icon(icon, color: Colors.white),
                     const SizedBox(width: 14),
-                    Expanded(child: Text(text, style: const TextStyle(fontFamily: 'Poppins', color: Colors.white, fontWeight: FontWeight.w600))),
+                    Expanded(child: Text(text, style: const TextStyle(fontFamily: 'Geist', color: Colors.white, fontWeight: FontWeight.w600))),
                   ]),
                 ),
             ]),

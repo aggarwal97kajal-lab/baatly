@@ -125,11 +125,11 @@ class _DobRequiredScreenState extends State<DobRequiredScreen> {
                 textAlign: TextAlign.center, style: TextStyle(color: bc.muted, height: 1.4)),
             const SizedBox(height: 28),
             DobField(value: _dob, onChanged: (v) => setState(() => _dob = v)),
-            if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_err!, style: const TextStyle(color: Color(0xFFB3261E)))),
+            if (_err != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_err!, style: const TextStyle(color: Color(0xFFE5392F)))),
             FilledButton(
               onPressed: _dob.isEmpty || _saving ? null : _save,
               child: _saving
-                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                  ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: context.onPrimary))
                   : const Text('Continue'),
             ),
           ]),

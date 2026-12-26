@@ -1,4 +1,5 @@
 import '../../widgets/states.dart';
+import '../../theme/app_theme.dart';
 import '../../data/secure_screen.dart';
 import 'dart:io';
 
@@ -385,7 +386,7 @@ class _PollCreateScreenState extends State<PollCreateScreen> {
       appBar: AppBar(title: const Text('Create poll')),
       floatingActionButton: FloatingActionButton(
         backgroundColor: _ok ? Theme.of(context).colorScheme.primary : Colors.grey,
-        foregroundColor: Colors.white,
+        foregroundColor: context.onPrimary,
         onPressed: !_ok
             ? null
             : () => Navigator.pop(context, {
@@ -445,7 +446,7 @@ class _EventCreateScreenState extends State<EventCreateScreen> {
       appBar: AppBar(title: const Text('Create event')),
       floatingActionButton: FloatingActionButton(
         backgroundColor: ok ? Theme.of(context).colorScheme.primary : Colors.grey,
-        foregroundColor: Colors.white,
+        foregroundColor: context.onPrimary,
         onPressed: !ok
             ? null
             : () => Navigator.pop(context, {

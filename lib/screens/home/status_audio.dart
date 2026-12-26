@@ -326,7 +326,7 @@ class _ClipScreenState extends State<_ClipScreen> {
                     const SizedBox(height: 12),
                     FilledButton(
                       onPressed: () => Navigator.pop(context, {'path': widget.path, 'start': _start.round(), 'dur': _dur, 'name': widget.name}),
-                      child: const Text('Add to status'),
+                      child: const Text('Add to story'),
                     ),
                   ]),
       ),
