@@ -189,6 +189,12 @@ class Bubbles {
             setContentDescription("BAATLY chat bubble");
         }
 
+        /** Dragging it off the side of the screen is not the "back" swipe. */
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            super.onLayout(changed, l, t, r, b);
+            if (Build.VERSION.SDK_INT >= 29) setSystemGestureExclusionRects(java.util.Collections.singletonList(new android.graphics.Rect(0, 0, r - l, b - t)));
+        }
+
         @Override protected void onDraw(Canvas g) {
             float c = getWidth() / 2f, r = 31 * dp;
             int n = Math.min(3, chats.size()), total = 0;
