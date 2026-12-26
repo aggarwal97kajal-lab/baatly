@@ -1,3 +1,4 @@
+import { log } from './log';
 import { Env, HttpError, fetchT } from './util';
 
 /**
@@ -40,14 +41,25 @@ export async function sendOtp(env: Env, e164: string): Promise<string> {
   if (!m) throw new HttpError(400, 'INVALID_PHONE');
   const [, cc, num] = m;
   const url = `${BASE}/verification/v3/send?countryCode=${cc}&customerId=${encodeURIComponent(env.MC_CUSTOMER_ID!)}&flowType=SMS&mobileNumber=${num}&otpLength=6`;
-  const r = await fetchT(url, { method: 'POST', headers: { authToken: await token(env) } }, 10000);
-  const body = (await r.json().catch(() => ({}))) as { responseCode?: number; data?: { verificationId?: string | number } };
+  type Reply = { responseCode?: number; message?: string; errorMessage?: string; data?: { verificationId?: string | number; errorMessage?: string | null } };
+  let r!: Response;
+  let body: Reply = {};
+  for (let again = false; ; again = true) {
+    r = await fetchT(url, { method: 'POST', headers: { authToken: await token(env) } }, 10000);
+    body = (await r.json().catch(() => ({}))) as Reply;
+    // A login of ours that ran out early: once more with a new one. Nothing was sent.
+    if (again || (r.status !== 401 && r.status !== 403)) break;
+    cachedToken = null;
+  }
   const vid = body.data?.verificationId;
   if (body.responseCode === 506) throw new HttpError(429, 'OTP_ALREADY_SENT');
   if (body.responseCode === 800) throw new HttpError(429, 'OTP_LIMIT_REACHED');
   if (!r.ok || body.responseCode !== 200 || vid == null) {
     if (r.status === 401) cachedToken = null;
-    throw new HttpError(502, 'OTP_SEND_FAILED');
+    // The SMS company's own reason, without the number: this is all there is to find the cause with.
+    const why = String(body.data?.errorMessage ?? body.errorMessage ?? body.message ?? '').replace(/\d{6,}/g, '***').slice(0, 120);
+    log.error('sms not sent', { http: r.status, provider: body.responseCode ?? null, why });
+    throw new HttpError(502, 'OTP_SEND_FAILED', `We couldn't send the SMS right now. Please try again in a few minutes. (SMS ${r.status}/${body.responseCode ?? '-'}${why ? `, ${why}` : ''})`);
   }
   return String(vid);
 }
