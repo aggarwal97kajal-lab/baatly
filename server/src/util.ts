@@ -14,6 +14,8 @@ export interface Env {
   MC_CUSTOMER_ID?: string;
   MC_PASSWORD?: string;
   DEMO_OTP?: string;
+  /** The owner's own phones while no SMS can be sent: "+919999999999=123456, ...". See otp.ts. */
+  TEST_LOGIN?: string;
   FCM_SERVICE_ACCOUNT?: string;
   TURN_KEY_ID?: string; // Cloudflare Realtime TURN (optional)
   KLIPY_KEY?: string; // KLIPY GIF/sticker search (optional)

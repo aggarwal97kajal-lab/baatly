@@ -14,7 +14,7 @@ import {
 } from '@simplewebauthn/server';
 import type { AuthenticationResponseJSON, AuthenticatorTransportFuture, RegistrationResponseJSON } from '@simplewebauthn/server';
 
-import { checkOtp, demoMode, otpConfigured, sendOtp } from './otp';
+import { TEST_LOGINS_A_DAY, checkOtp, demoMode, otpConfigured, sendOtp, testCode } from './otp';
 import {
   Env,
   HttpError,
@@ -102,7 +102,12 @@ async function otpSend(c: Ctx) {
       .first<{ n: number }>();
     if ((perIp?.n ?? 0) >= OTP_PER_IP_HOUR) throw new HttpError(429, 'TOO_MANY_OTP', 'Too many codes requested. Please try again later.');
   }
-  const ref = await sendOtp(c.env, phone);
+  const fixed = testCode(c.env, phone) !== null;
+  if (fixed) {
+    const today = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM otp_requests WHERE phone = ? AND provider_ref = 'test' AND created_at > ?").bind(phone, t - 86_400_000).first<{ n: number }>();
+    if ((today?.n ?? 0) >= TEST_LOGINS_A_DAY) throw new HttpError(429, 'TOO_MANY_OTP', 'Too many codes requested. Please try again later.');
+  }
+  const ref = fixed ? 'test' : await sendOtp(c.env, phone);
   const requestId = randomId();
   await c.env.DB.prepare('INSERT INTO otp_requests (id, phone, ip, provider_ref, created_at) VALUES (?,?,?,?,?)')
     .bind(requestId, phone, ip, ref, t)
@@ -123,7 +128,7 @@ async function otpVerify(c: Ctx) {
   const counted = await c.env.DB.prepare('UPDATE otp_requests SET attempts = attempts + 1 WHERE id = ? AND attempts < ? RETURNING attempts').bind(r.id, OTP_MAX_ATTEMPTS).first();
   if (!counted) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many wrong attempts. Request a new code.');
 
-  const result = await checkOtp(c.env, r.provider_ref, code);
+  const result = r.provider_ref === 'test' ? (testCode(c.env, r.phone) === code ? 'ok' : 'wrong') : await checkOtp(c.env, r.provider_ref, code);
   if (result === 'expired') throw new HttpError(400, 'OTP_EXPIRED', 'Code expired. Request a new one.');
   if (result !== 'ok') throw new HttpError(400, 'WRONG_OTP', 'Incorrect code');
   await c.env.DB.prepare('UPDATE otp_requests SET verified = 1 WHERE id = ?').bind(r.id).run();

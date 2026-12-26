@@ -33,6 +33,22 @@ async function token(env: Env): Promise<string> {
   return body.token;
 }
 
+/** From this moment TEST_LOGIN does nothing, even if nobody removes it. */
+export const TEST_LOGIN_ENDS = Date.UTC(2027, 0, 1);
+/** So a fixed code can't be guessed: 5 tries each. */
+export const TEST_LOGINS_A_DAY = 10;
+
+/** The fixed code of a phone listed in the TEST_LOGIN secret, or null. Everyone else gets an SMS. */
+export function testCode(env: Env, phone: string, at = Date.now()): string | null {
+  if (at >= TEST_LOGIN_ENDS) return null;
+  for (const x of (env.TEST_LOGIN ?? '').split(',')) {
+    const m = x.trim().match(/^(\+\d{8,15})\s*=\s*(\d{6})$/);
+    // 123456 and 000000 are the first things anyone tries.
+    if (m && m[1] === phone && !/^(\d)\1+$/.test(m[2]) && !'0123456789876543210'.includes(m[2])) return m[2];
+  }
+  return null;
+}
+
 /** Returns the provider's verification id. */
 export async function sendOtp(env: Env, e164: string): Promise<string> {
   if (demoMode(env)) return 'demo';

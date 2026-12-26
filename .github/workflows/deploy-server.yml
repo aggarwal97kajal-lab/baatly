@@ -88,6 +88,7 @@ jobs:
           KLIPY_KEY: ${{ secrets.KLIPY_KEY }}
           OLA_MAPS_KEY: ${{ secrets.OLA_MAPS_API_KEY }}
           ADMIN_PHONES: ${{ secrets.ADMIN_PHONES }}
+          TEST_LOGIN: ${{ secrets.TEST_LOGIN }}
         run: |
           # Without this list we can't tell whether SERVER_SECRET exists; stop rather than replace it.
           HAVE=$(npx wrangler secret list --format json)

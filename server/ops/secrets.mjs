@@ -16,6 +16,9 @@ pair(['RESEND_KEY'], 'RESEND_KEY not set - support messages and alerts are not e
 pair(['KLIPY_KEY'], 'KLIPY_KEY not set - GIF search off');
 pair(['OLA_MAPS_KEY'], 'OLA_MAPS_API_KEY not set - OpenStreetMap is used');
 pair(['ADMIN_PHONES'], 'ADMIN_PHONES not set - nobody can open Settings > Admin');
+// Taken off GitHub: also off the server.
+if (e.TEST_LOGIN) out.TEST_LOGIN = e.TEST_LOGIN;
+else if (have.has('TEST_LOGIN')) out.TEST_LOGIN = 'off';
 if (e.FCM_SERVICE_ACCOUNT) {
   const j = JSON.parse(e.FCM_SERVICE_ACCOUNT);
   if (!j.private_key || !j.client_email || !j.project_id) throw new Error('FCM_SERVICE_ACCOUNT is not a Firebase service-account JSON');

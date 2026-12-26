@@ -40,7 +40,7 @@ export default async function setup() {
   const sa = JSON.stringify({ project_id: 'p', client_email: 'x@y', private_key: pem, token_uri: 'http://127.0.0.1:8796/token' });
   const dir = mkdtempSync(join(tmpdir(), 'baatly-'));
   const cfg = '.test.toml';
-  const vars = `[vars]\nSERVER_SECRET = "test-secret"\nADMIN_PHONES = "+919800000001"\nOLA_MAPS_KEY = "${OLA_KEY}"\nOLA_BASE = "http://127.0.0.1:8798/"\nFCM_BASE = "http://127.0.0.1:8796"\nFCM_SERVICE_ACCOUNT = ${JSON.stringify(sa)}\n`;
+  const vars = `[vars]\nSERVER_SECRET = "test-secret"\nADMIN_PHONES = "+919800000001"\nTEST_LOGIN = "+919800000077=482913, +919800000078=123456"\nOLA_MAPS_KEY = "${OLA_KEY}"\nOLA_BASE = "http://127.0.0.1:8798/"\nFCM_BASE = "http://127.0.0.1:8796"\nFCM_SERVICE_ACCOUNT = ${JSON.stringify(sa)}\n`;
   writeFileSync(cfg, readFileSync('wrangler.toml', 'utf8').replace('[vars]\n', vars).replace(/database_id = "[^"]+"/, 'database_id = "test-local"')
     // All tests come from one address, faster than any person: this limit would stop the tests themselves.
     .replace(/(name = "RL_AUTH"[\s\S]*?limit = )\d+/, (_, head) => head + '5000'));
