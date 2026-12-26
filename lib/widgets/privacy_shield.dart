@@ -56,7 +56,10 @@ class _PrivacyShieldState extends State<PrivacyShield> with WidgetsBindingObserv
     final calling = CallService.instance.current != null || GroupCallService.instance.current != null;
     final on = state != AppLifecycleState.resumed && AppState.instance.shield != PrivacyShield.off && !calling;
     // No animation on the way out: Android takes its picture right away.
-    if (on != _on) setState(() => _on = on);
+    if (on == _on) return;
+    setState(() => _on = on);
+    // Android stops asking for frames a moment after this. Draw this one now, not when asked.
+    if (on) WidgetsBinding.instance.scheduleWarmUpFrame();
   }
 
   @override
