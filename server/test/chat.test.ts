@@ -21,6 +21,14 @@ describe('messages', () => {
     expect((await inbox(c)).some((e) => e.msgId === 'm1')).toBe(false);
   });
 
+  it('too big for a push can be fetched for the notification, only by the receiver', async () => {
+    const body = 'x'.repeat(9000);
+    await call('POST', '/v1/messages', { to: b.id, msgId: 'big-1', body }, a);
+    expect((await call('GET', '/v1/inbox/big-1', undefined, b)).event).toMatchObject({ from: a.id, body });
+    expect((await call('GET', '/v1/inbox/big-1', undefined, c)).status).toBe(404);
+    expect((await call('GET', '/v1/inbox/big-1', undefined, a)).status).toBe(404);
+  });
+
   it('from someone blocked never arrive, and they are not told', async () => {
     await call('PUT', `/v1/blocks/${c.id}`, undefined, b);
     expect((await call('POST', '/v1/messages', { to: b.id, msgId: 'm2', body: 'x' }, c)).status).toBe(200);

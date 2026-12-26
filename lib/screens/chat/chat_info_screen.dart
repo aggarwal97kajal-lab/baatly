@@ -1,3 +1,4 @@
+import '../../widgets/scroll_blur.dart';
 import 'dart:io';
 import 'photo_screen.dart';
 import 'package:flutter/services.dart';
@@ -82,20 +83,32 @@ class ChatInfoScreen extends StatelessWidget {
     return ListenableBuilder(
       listenable: s,
       builder: (context, _) {
+        return WithScroll(builder: (context, scroll) {
         final cover = chat.peerId == null || chat.isGroup || chat.isNotes ? null : Messenger.instance.coverOf(chat.peerId!);
         return Scaffold(
         backgroundColor: bc.bg,
         extendBodyBehindAppBar: true,
-        appBar: AppBar(
+        appBar: PreferredSize(
+          preferredSize: const Size.fromHeight(kToolbarHeight),
+          child: OnScroll(c: scroll, builder: (context, at, _) {
+          // When the photo is nearly gone, and when the name has gone under the bar.
+          final d = ease01((at - (cover != null ? 130 : heroH * 0.47)) / 70);
+          final title = ease01((at - (cover != null ? 320 : heroH - 150)) / 50);
+          return AppBar(
           backgroundColor: Colors.transparent,
-          systemOverlayStyle: SystemUiOverlayStyle.light,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+          systemOverlayStyle: barsFor(context, d),
+          flexibleSpace: Opacity(opacity: title, child: const SizedBox.expand(child: TopFade())),
+          centerTitle: true,
+          title: Opacity(opacity: title, child: Text(chat.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
           leadingWidth: 64,
-          leading: Center(child: RoundIconButton(icon: Icons.arrow_back_rounded, onPhoto: true, tooltip: 'Back', onTap: () => Navigator.of(context).maybePop())),
+          leading: Center(child: Tooltip(message: 'Back', child: GestureDetector(onTap: () => Navigator.of(context).maybePop(), child: FadingChrome(icon: Icons.arrow_back_rounded, d: d)))),
           actions: [
             if (chat.peerId != null && chat.phone != null)
               PopupMenuButton<String>(
                 padding: EdgeInsets.zero,
-                child: const RoundIconChrome(icon: Icons.more_horiz_rounded, onPhoto: true),
+                child: FadingChrome(icon: Icons.more_horiz_rounded, d: d),
                 onSelected: (v) {
                   switch (v) {
                     case 'share':
@@ -114,16 +127,26 @@ class ChatInfoScreen extends StatelessWidget {
               ),
             const SizedBox(width: 12),
           ],
+        );
+          }),
         ),
         body: ListView(
+          controller: scroll,
           padding: EdgeInsets.zero,
           children: [
-            if (cover != null) CoverHero(chat: chat, cover: cover) else
+            if (cover != null) CoverHero(chat: chat, cover: cover, scroll: scroll) else
             GestureDetector(
               onTap: chat.photo == null ? null : () => PhotoViewerScreen.open(context, chat.photo, chat.name),
               child: SizedBox(
                 height: heroH,
                 child: Stack(fit: StackFit.expand, children: [
+                  MeltingPhoto(
+                    c: scroll,
+                    over: heroH * 0.75,
+                    lag: 0.14,
+                    image: chat.photo == null ? null : FileImage(File(chat.photo!)),
+                    alignment: const Alignment(0, -0.4),
+                    child: Stack(fit: StackFit.expand, children: [
                   PersonBackdrop(photo: chat.photo, colorIndex: chat.colorIndex, initials: chat.initials),
                   DecoratedBox(
                     decoration: BoxDecoration(
@@ -135,11 +158,13 @@ class ChatInfoScreen extends StatelessWidget {
                       ),
                     ),
                   ),
+                    ]),
+                  ),
                   Positioned(
                     left: 20,
                     right: 20,
                     bottom: 20,
-                    child: Column(children: [
+                    child: SoftAway(c: scroll, from: heroH * 0.25, to: heroH * 0.55, sigma: 8, child: Column(children: [
                       Text(chat.name,
                           textAlign: TextAlign.center,
                           maxLines: 2,
@@ -156,7 +181,7 @@ class ChatInfoScreen extends StatelessWidget {
                           child: Text(chat.isGroup ? 'Group, ${chat.about}' : chat.about,
                               textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.3, color: Color(0xBFFFFFFF))),
                         ),
-                    ]),
+                    ])),
                   ),
                 ]),
               ),
@@ -363,6 +388,7 @@ class ChatInfoScreen extends StatelessWidget {
           ],
         ),
       );
+        });
       },
     );
   }
@@ -372,7 +398,8 @@ class ChatInfoScreen extends StatelessWidget {
 class CoverHero extends StatelessWidget {
   final Chat chat;
   final String cover;
-  const CoverHero({required this.chat, required this.cover});
+  final ScrollController scroll;
+  const CoverHero({super.key, required this.chat, required this.cover, required this.scroll});
   @override
   Widget build(BuildContext context) {
     final bc = context.bc;
@@ -387,10 +414,10 @@ class CoverHero extends StatelessWidget {
             height: 290,
             child: GestureDetector(
               onTap: () => PhotoViewerScreen.open(context, cover, chat.name),
-              child: Stack(fit: StackFit.expand, children: [
+              child: MeltingPhoto(c: scroll, over: 235, lag: 0.45, image: FileImage(File(cover)), child: Stack(fit: StackFit.expand, children: [
                 Image.file(File(cover), fit: BoxFit.cover, cacheWidth: 1080, errorBuilder: (_, __, ___) => ColoredBox(color: bc.raised)),
                 const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x80000000), Color(0x00000000)], stops: [0, 0.45]))),
-              ]),
+              ])),
             ),
           ),
           Positioned(
@@ -400,11 +427,11 @@ class CoverHero extends StatelessWidget {
             child: Center(
               child: GestureDetector(
                 onTap: chat.photo == null ? null : () => PhotoViewerScreen.open(context, chat.photo, chat.name),
-                child: Container(
+                child: SoftAway(c: scroll, from: 90, to: 290, scaleTo: 0.68, child: Container(
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(color: bc.bg, shape: BoxShape.circle),
                   child: Avatar(initials: chat.initials, colorIndex: chat.colorIndex, photo: chat.photo, size: 132),
-                ),
+                )),
               ),
             ),
           ),

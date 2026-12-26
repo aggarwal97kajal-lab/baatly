@@ -9,9 +9,11 @@ class SecureScreen {
   SecureScreen._();
   static int _holds = 0;
   static bool? _applied;
+  /// Privacy Shield "Hide completely" on phones where only this can do it.
+  static bool forRecents = false;
 
   static Future<void> _apply() async {
-    final want = _holds > 0 || AppState.instance.shotBlockAll;
+    final want = _holds > 0 || AppState.instance.shotBlockAll || forRecents;
     if (_applied == want) return;
     _applied = want;
     try {

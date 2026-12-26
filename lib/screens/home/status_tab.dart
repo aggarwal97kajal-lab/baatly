@@ -36,12 +36,7 @@ class StatusTab extends StatelessWidget {
         final fresh = s.statuses.where((x) => !x.seen && !hidden(x)).toList();
         final seen = s.statuses.where((x) => x.seen && !hidden(x)).toList();
         final hiddenList = s.statuses.where(hidden).toList();
-        final cards = <Widget>[const _MyCard(), for (final st in [...fresh, ...seen]) StoryCard(item: st)];
-        // Two columns with different heights, like photos laid on a table.
-        Widget column(int c, double w) => Column(children: [
-              for (var i = c; i < cards.length; i += 2)
-                Padding(padding: const EdgeInsets.only(bottom: 10), child: SizedBox(height: w * ((i ~/ 2 + c).isEven ? 1.5 : 1.18), width: w, child: cards[i])),
-            ]);
+        final cards = <Widget>[const _MyCard(), for (final st in [...fresh, ...seen]) StoryCard(item: st), if (hiddenList.isNotEmpty) const _HiddenCard()];
         return Scaffold(
           backgroundColor: bc.bg,
           body: SafeArea(
@@ -65,24 +60,17 @@ class StatusTab extends StatelessWidget {
                 ),
                 RoundIconButton(icon: Icons.photo_camera_rounded, tooltip: 'Photo story', strong: true, onTap: () => pickPhotoStatus(context)),
               ]),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-                child: LayoutBuilder(builder: (context, box) {
-                  final n = box.maxWidth > 620 ? 4 : 2;
-                  final w = (box.maxWidth - 10 * (n - 1)) / n;
-                  if (n == 4) {
-                    return Wrap(spacing: 10, runSpacing: 10, children: [for (final c in cards) SizedBox(width: w, height: w * 1.4, child: c)]);
-                  }
-                  return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [column(0, w), const SizedBox(width: 10), column(1, w)]);
-                }),
-              ),
-              if (hiddenList.isNotEmpty)
-                ListTile(
-                  leading: Icon(Icons.visibility_off_outlined, color: bc.muted),
-                  title: Text('Hidden stories', style: TextStyle(fontWeight: FontWeight.w600, color: bc.text)),
-                  trailing: Text('${hiddenList.length}', style: TextStyle(color: bc.muted)),
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HiddenUpdatesScreen())),
+              const SizedBox(height: 20),
+              SizedBox(
+                height: 192,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: cards.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 9),
+                  itemBuilder: (_, i) => SizedBox(width: 108, child: cards[i]),
                 ),
+              ),
               if (kHasBackend) const ChannelsSection(),
               const SizedBox(height: 120),
             ]),
@@ -124,22 +112,34 @@ class HiddenUpdatesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppState.instance;
+    final bc = context.bc;
     return Scaffold(
-      appBar: AppBar(title: const Text('Hidden stories')),
+      appBar: AppBar(title: const Text('Hidden stories'), shape: Border(bottom: BorderSide(color: bc.line, width: 0.8))),
       body: ListenableBuilder(
         listenable: s,
         builder: (context, _) {
-          final list = s.statuses.where((x) => x.ownerId != null && s.hiddenStatus.contains(x.ownerId)).toList();
+          final list = s.statuses.where((x) => x.ownerId != null && s.hiddenStatus.contains(x.ownerId) && x.slides.isNotEmpty).toList();
           if (list.isEmpty) return const Center(child: Text('No hidden stories'));
-          return ListView(children: [
+          return ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
             for (final st in list)
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-                leading: _Ring(seen: [for (final x in st.slides) x.seen], segments: st.slides.length, active: true, child: Avatar(initials: st.initials, colorIndex: st.colorIndex, size: 46, photo: ownerPhoto(st))),
-                title: Text(st.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text(st.when),
+              InkWell(
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StatusViewer(item: st))),
                 onLongPress: () => askHideStatus(context, st), // offers Unhide
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
+                  child: Row(children: [
+                    // What they posted, not their photo; one piece of ring per story.
+                    _Ring(seen: [for (final x in st.slides) x.seen], segments: st.slides.length, active: true, child: StatusThumb(slide: st.slides.firstWhere((x) => !x.seen, orElse: () => st.slides.last), size: 54)),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(st.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17.5, letterSpacing: -0.35, fontWeight: FontWeight.w500, color: bc.text)),
+                        const SizedBox(height: 2),
+                        Text(st.when, style: TextStyle(fontSize: 14.5, color: bc.muted)),
+                      ]),
+                    ),
+                  ]),
+                ),
               ),
           ]);
         },
@@ -179,11 +179,11 @@ Gradient storyGradient(Color c) => LinearGradient(
       stops: const [0, 0.45, 1],
     );
 
-Widget _cardFrame({required bool small, required Widget art, required List<Widget> over, VoidCallback? onTap, VoidCallback? onLongPress}) => GestureDetector(
+Widget _cardFrame({required Widget art, required List<Widget> over, VoidCallback? onTap, VoidCallback? onLongPress}) => GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(small ? 22 : 26),
+        borderRadius: BorderRadius.circular(22),
         child: Stack(fit: StackFit.expand, children: [
           art,
           const DecoratedBox(
@@ -196,63 +196,62 @@ Widget _cardFrame({required bool small, required Widget art, required List<Widge
       ),
     );
 
-const _cardName = TextStyle(fontSize: 14, height: 1.2, letterSpacing: -0.25, color: Colors.white, fontWeight: FontWeight.w600);
+const _cardName = TextStyle(fontSize: 14.5, height: 1.2, letterSpacing: -0.25, color: Colors.white, fontWeight: FontWeight.w600);
 
 /// First card: add a story, or see my own (+ adds more, long-press manages).
 class _MyCard extends StatelessWidget {
-  final bool small;
-  const _MyCard({this.small = false});
+  const _MyCard();
   @override
   Widget build(BuildContext context) {
     final s = AppState.instance;
     final bc = context.bc;
     final name = s.name.isEmpty ? 'You' : s.name;
     final mine = s.myStatuses;
+    Widget add(double size) => Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(color: context.primary, shape: BoxShape.circle, border: Border.all(color: mine.isEmpty ? bc.surface : Colors.white, width: 2.5)),
+          child: Icon(Icons.add_rounded, size: size * 0.62, color: context.onPrimary),
+        );
+    if (mine.isEmpty) {
+      return Semantics(
+        button: true,
+        label: 'Add story',
+        excludeSemantics: true,
+        child: GestureDetector(
+          onTap: () => pickPhotoStatus(context),
+          child: Container(
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), color: bc.surface, border: Border.all(color: bc.line)),
+            padding: const EdgeInsets.fromLTRB(6, 30, 6, 13),
+            child: Column(children: [
+              Stack(clipBehavior: Clip.none, children: [
+                Avatar(initials: name[0].toUpperCase(), colorIndex: 2, size: 54, photo: s.myPhoto),
+                Positioned(right: -8, bottom: -5, child: add(27)),
+              ]),
+              const Spacer(),
+              Text('Add\nstory', textAlign: TextAlign.center, maxLines: 2, style: _cardName.copyWith(color: bc.text, fontWeight: FontWeight.w500)),
+            ]),
+          ),
+        ),
+      );
+    }
     final label = mine.any((x) => x.uploading)
         ? 'Sending…'
         : mine.any((x) => x.failed)
             ? 'Not sent, hold'
-            : 'Your story';
-    final face = Avatar(initials: name[0].toUpperCase(), colorIndex: 2, size: small ? 32 : 34, photo: s.myPhoto);
-    if (mine.isEmpty) {
-      return GestureDetector(
-        onTap: () => pickPhotoStatus(context),
-        child: Container(
-          padding: const EdgeInsets.all(11),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(small ? 22 : 26),
-            color: context.isDark ? null : bc.raised,
-            gradient: context.isDark ? bc.lit : null,
-            border: Border.all(color: context.isDark ? const Color(0x1FFFFFFF) : bc.line, width: 0.8),
-          ),
-          child: Stack(children: [
-            Align(alignment: Alignment.topLeft, child: face),
-            Align(child: Icon(Icons.add_rounded, size: small ? 32 : 44, color: bc.text)),
-            Align(alignment: Alignment.bottomLeft, child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: _cardName.copyWith(color: bc.text))),
-          ]),
-        ),
-      );
-    }
+            : 'My story';
     return _cardFrame(
-      small: small,
-      art: _StoryArt(slide: mine.last, textSize: small ? 12.5 : 18),
+      art: _StoryArt(slide: mine.last, textSize: 12.5),
       onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StatusViewer(item: StatusItem(name, name[0], 2, 'My story', mine), mine: true))),
       onLongPress: () => showMyUpdates(context),
       over: [
-        Positioned(left: 9, top: 9, child: _Ring(segments: mine.length, active: true, color: Colors.white, child: face)),
+        Positioned(left: 8, top: 8, child: _Ring(segments: mine.length, active: true, color: Colors.white, child: Avatar(initials: name[0].toUpperCase(), colorIndex: 2, size: 40, photo: s.myPhoto))),
         Positioned(
-          right: 8,
-          top: 8,
-          child: Semantics(
-            button: true,
-            label: 'Add to your story',
-            child: GestureDetector(
-              onTap: () => pickPhotoStatus(context),
-              child: const CircleAvatar(radius: 14, backgroundColor: Colors.white, child: Icon(Icons.add_rounded, size: 20, color: Colors.black)),
-            ),
-          ),
+          right: 7,
+          top: 7,
+          child: Semantics(button: true, label: 'Add to your story', child: GestureDetector(onTap: () => pickPhotoStatus(context), child: add(29))),
         ),
-        Positioned(left: 12, right: 10, bottom: 11, child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: _cardName)),
+        Positioned(left: 11, right: 8, bottom: 11, child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: _cardName)),
       ],
     );
   }
@@ -260,44 +259,49 @@ class _MyCard extends StatelessWidget {
 
 class StoryCard extends StatelessWidget {
   final StatusItem item;
-  final bool small;
-  const StoryCard({super.key, required this.item, this.small = false});
+  const StoryCard({super.key, required this.item});
+  @override
+  Widget build(BuildContext context) => _cardFrame(
+        art: _StoryArt(slide: item.slides.firstWhere((x) => !x.seen, orElse: () => item.slides.first), textSize: 12.5),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StatusViewer(item: item))),
+        onLongPress: () => askHideStatus(context, item),
+        over: [
+          Positioned(
+            left: 8,
+            top: 8,
+            child: _Ring(
+              seen: [for (final x in item.slides) x.seen || item.seen],
+              segments: item.slides.length,
+              active: true,
+              color: context.bc.accent,
+              child: Avatar(initials: item.initials, colorIndex: item.colorIndex, size: 40, photo: ownerPhoto(item)),
+            ),
+          ),
+          Positioned(left: 11, right: 8, bottom: 11, child: Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: _cardName)),
+        ],
+      );
+}
+
+/// Last card: the people whose stories I've hidden.
+class _HiddenCard extends StatelessWidget {
+  const _HiddenCard();
   @override
   Widget build(BuildContext context) {
-    final face = _Ring(
-      seen: [for (final x in item.slides) x.seen || item.seen],
-      segments: item.slides.length,
-      active: true,
-      color: context.bc.accent,
-      child: Avatar(initials: item.initials, colorIndex: item.colorIndex, size: small ? 28 : 32, photo: ownerPhoto(item)),
-    );
-    return _cardFrame(
-      small: small,
-      art: _StoryArt(slide: item.slides.firstWhere((x) => !x.seen, orElse: () => item.slides.first), textSize: small ? 12.5 : 18),
-      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StatusViewer(item: item))),
-      onLongPress: () => askHideStatus(context, item),
-      over: small
-          ? [
-              Positioned(left: 8, top: 8, child: face),
-              Positioned(left: 12, right: 10, bottom: 11, child: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: _cardName)),
-            ]
-          : [
-              Positioned(
-                left: 11,
-                right: 10,
-                bottom: 11,
-                child: Row(children: [
-                  face,
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                      Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: _cardName),
-                      Text(item.when, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Color(0xD9FFFFFF))),
-                    ]),
-                  ),
-                ]),
-              ),
-            ],
+    final bc = context.bc;
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HiddenUpdatesScreen())),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 18, 10, 13),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), color: bc.raised, border: Border.all(color: bc.line)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.visibility_off_outlined, size: 29, color: bc.muted),
+            const Spacer(),
+            Text('Hidden', style: _cardName.copyWith(color: bc.muted, fontWeight: FontWeight.w500)),
+          ]),
+        ),
+      ),
     );
   }
 }

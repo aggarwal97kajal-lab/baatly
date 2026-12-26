@@ -70,10 +70,11 @@ class _ChannelsSectionState extends State<ChannelsSection> {
         final list = ChannelService.instance.mine;
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 18, 12, 4),
+            padding: const EdgeInsets.fromLTRB(20, 24, 8, 4),
             child: Row(children: [
-              Expanded(child: Text('Channels', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: bc.text))),
+              Expanded(child: Text('Channels', style: TextStyle(fontSize: 21, letterSpacing: -0.5, fontWeight: FontWeight.w600, color: bc.text))),
               TextButton(
+                style: TextButton.styleFrom(backgroundColor: bc.raised, foregroundColor: bc.text, shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 18)),
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ExploreChannelsScreen())),
                 child: const Text('Explore'),
               ),
@@ -86,12 +87,12 @@ class _ChannelsSectionState extends State<ChannelsSection> {
           ),
           if (list.isEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              padding: const EdgeInsets.fromLTRB(20, 0, 24, 8),
               child: Text('Follow channels to get updates on topics you care about.', style: TextStyle(color: bc.muted, fontSize: 13.5)),
             ),
           for (final c in list)
             ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 2),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
               leading: _ChannelAvatar(name: c.name),
               title: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: bc.text)),
               subtitle: Text(c.lastText.isEmpty ? (c.mine ? 'Your channel · ${_count(c.followers)} followers' : '${_count(c.followers)} followers') : c.lastText.replaceAll('\n', ' '),

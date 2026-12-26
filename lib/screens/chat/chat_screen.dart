@@ -1050,7 +1050,9 @@ class _ChatScreenState extends State<ChatScreen> {
                 ]),
               ),
               ListTile(
-                leading: const Icon(Icons.add_photo_alternate_outlined),
+                leading: chat.themePhoto != null && chat.themeWallpaper == Wallpaper.custom.index
+                    ? ClipRRect(borderRadius: BorderRadius.circular(9), child: Image.file(File(chat.themePhoto!), width: 32, height: 44, cacheWidth: 100, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.add_photo_alternate_outlined)))
+                    : const Icon(Icons.add_photo_alternate_outlined),
                 title: const Text('My photo for this chat'),
                 onTap: () {
                   Navigator.pop(sh);

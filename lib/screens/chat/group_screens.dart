@@ -1,3 +1,4 @@
+import '../../widgets/scroll_blur.dart';
 import '../settings/identities_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:image_cropper/image_cropper.dart';
@@ -126,12 +127,16 @@ class GroupInfoScreen extends StatelessWidget {
           }
         }
 
-        return Scaffold(
-          appBar: AppBar(title: const Text('Group info')),
-          body: ListView(children: [
+        return WithScroll(builder: (context, scroll) => Scaffold(
+          appBar: PreferredSize(
+            preferredSize: const Size.fromHeight(kToolbarHeight),
+            // The group's own name once the big one has gone under the bar.
+            child: OnScroll(c: scroll, builder: (context, at, _) => AppBar(title: AnimatedSwitcher(duration: const Duration(milliseconds: 180), child: Text(at > 145 ? chat.name : 'Group info', key: ValueKey(at > 145), maxLines: 1, overflow: TextOverflow.ellipsis)))),
+          ),
+          body: ListView(controller: scroll, children: [
             const SizedBox(height: 12),
             Center(
-              child: GestureDetector(
+              child: SoftAway(c: scroll, from: 10, to: 105, scaleTo: 0.7, sigma: 10, child: GestureDetector(
                 onTap: !canEdit
                     ? () => PhotoViewerScreen.open(context, chat.photo, chat.name)
                     : () async {
@@ -184,7 +189,7 @@ class GroupInfoScreen extends StatelessWidget {
                       child: CircleAvatar(radius: 16, backgroundColor: context.primary, child: Icon(Icons.photo_camera_rounded, size: 16, color: context.onPrimary)),
                     ),
                 ]),
-              ),
+              )),
             ),
             const SizedBox(height: 12),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -389,7 +394,7 @@ class GroupInfoScreen extends StatelessWidget {
             ],
             const SizedBox(height: 24),
           ]),
-        );
+        ));
       },
     );
   }

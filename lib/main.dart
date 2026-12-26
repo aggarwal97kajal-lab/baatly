@@ -13,6 +13,7 @@ import 'config.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'screens/home/home_shell.dart';
 import 'screens/onboarding/splash_screen.dart';
+import 'widgets/privacy_shield.dart';
 import 'theme/app_theme.dart';
 import 'theme/palettes.dart';
 
@@ -54,7 +55,7 @@ class BaatlyApp extends StatelessWidget {
           final mq = MediaQuery.of(context);
           return MediaQuery(
             data: mq.copyWith(disableAnimations: mq.disableAnimations || state.reduceMotion),
-            child: CallBarHost(child: AppLockGate(child: ScreenShareHost(child: child!))),
+            child: PrivacyShield(child: CallBarHost(child: AppLockGate(child: ScreenShareHost(child: child!)))),
           );
         },
         // Animated splash + onboarding only on first launch; afterwards straight to chats.

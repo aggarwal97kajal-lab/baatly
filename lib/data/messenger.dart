@@ -523,19 +523,37 @@ class Messenger {
   // ------------------------------------------------------------------ local storage
   Future<File> _file(String uid) async => File('${(await getApplicationDocumentsDirectory()).path}/chats_$uid.json');
 
+  /// Chats this version couldn't read: kept as they are and saved again, never dropped.
+  final _unread = <Map<String, dynamic>>[];
+
   Future<void> _loadLocal(String uid) async {
     final chats = <Chat>[];
     _peers.clear();
+    _unread.clear();
     try {
       final f = await _file(uid);
       if (await f.exists()) {
         final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
         for (final c in (j['chats'] as List? ?? [])) {
-          chats.add(Chat.fromJson(c as Map<String, dynamic>));
+          try {
+            chats.add(Chat.fromJson(c as Map<String, dynamic>));
+          } catch (_) {
+            if (c is Map<String, dynamic>) _unread.add(c);
+          }
         }
-        (j['peers'] as Map<String, dynamic>? ?? {}).forEach((id, v) => _peers[id] = Peer.fromJson(id, v as Map<String, dynamic>));
+        (j['peers'] as Map<String, dynamic>? ?? {}).forEach((id, v) {
+          try {
+            _peers[id] = Peer.fromJson(id, v as Map<String, dynamic>);
+          } catch (_) {} // fetched again from the server
+        });
       }
-    } catch (_) {}
+    } catch (_) {
+      // Not readable at all: the next save would replace it, so keep a copy.
+      try {
+        final f = await _file(uid);
+        await f.copy('${f.path}.damaged');
+      } catch (_) {}
+    }
     _s.useRealChats(chats);
   }
 
@@ -563,7 +581,7 @@ class Messenger {
     _saveTimer?.cancel();
     try {
       final data = jsonEncode({
-        'chats': _s.chats.where((c) => c.isReal).map((c) => c.toJson()).toList(),
+        'chats': [..._s.chats.where((c) => c.isReal).map((c) => c.toJson()), ..._unread],
         'peers': _peers.map((k, v) => MapEntry(k, v.toJson())),
       });
       final f = await _file(uid);

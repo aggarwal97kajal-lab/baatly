@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'bubbles_screen.dart';
+import '../../widgets/scroll_blur.dart';
 import 'admin_screen.dart';
 import 'identities_screen.dart';
 import 'package:flutter/material.dart';
@@ -36,7 +37,8 @@ class _ProfileHeader extends StatelessWidget {
   final String name, initials;
   final bool asPage;
   final VoidCallback onEdit;
-  const _ProfileHeader({required this.name, required this.initials, required this.asPage, required this.onEdit});
+  final ScrollController scroll;
+  const _ProfileHeader({required this.scroll, required this.name, required this.initials, required this.asPage, required this.onEdit});
 
   @override
   Widget build(BuildContext context) {
@@ -57,26 +59,31 @@ class _ProfileHeader extends StatelessWidget {
             height: coverH,
             child: GestureDetector(
               onTap: () => cover == null ? changeCover(context) : PhotoViewerScreen.open(context, cover, 'Cover photo'),
-              child: Stack(fit: StackFit.expand, children: [
+              child: MeltingPhoto(
+                c: scroll,
+                over: coverH - 45,
+                lag: 0.45,
+                image: cover == null ? const AssetImage('assets/brand/silk_warm.webp') : FileImage(File(cover)),
+                child: Stack(fit: StackFit.expand, children: [
                 cover == null ? art : Image.file(File(cover), fit: BoxFit.cover, cacheWidth: 1080, errorBuilder: (_, __, ___) => art),
                 const DecoratedBox(
                   decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x99000000), Color(0x00000000), Color(0x40000000)], stops: [0, 0.6, 1])),
                 ),
-              ]),
+              ])),
             ),
           ),
           Positioned(
             left: 20,
             top: top + 12,
-            child: Row(children: [
-              if (asPage) ...[RoundIconButton(icon: Icons.arrow_back_rounded, tooltip: 'Back', onPhoto: true, onTap: () => Navigator.of(context).maybePop()), const SizedBox(width: 14)],
-              BrandTitle(asPage ? 'Settings' : 'You', onPhoto: true),
-            ]),
+            child: Padding(
+              padding: EdgeInsets.only(left: asPage ? 58 : 0), // the back button stays put, above the page
+              child: SoftAway(c: scroll, from: 0, to: 90, sigma: 6, child: BrandTitle(asPage ? 'Settings' : 'You', onPhoto: true)),
+            ),
           ),
           Positioned(
             right: 16,
             top: coverH - 52,
-            child: Material(
+            child: SoftAway(c: scroll, from: 20, to: 130, sigma: 7, child: Material(
               color: const Color(0x99000000),
               shape: const StadiumBorder(),
               child: InkWell(
@@ -91,12 +98,12 @@ class _ProfileHeader extends StatelessWidget {
                   ]),
                 ),
               ),
-            ),
+            )),
           ),
           Positioned(
             left: 18,
             bottom: 0,
-            child: Stack(children: [
+            child: SoftAway(c: scroll, from: 60, to: 250, scaleTo: 0.68, child: Stack(children: [
               GestureDetector(
                 onTap: () => s.myPhoto != null ? PhotoViewerScreen.open(context, s.myPhoto, name) : changeProfilePhoto(context),
                 child: Container(
@@ -121,7 +128,7 @@ class _ProfileHeader extends StatelessWidget {
                   ),
                 ),
               ),
-            ]),
+            ])),
           ),
         ]),
       ),
@@ -167,10 +174,49 @@ class YouTab extends StatelessWidget {
         final ini = (parts.first[0] + (parts.length > 1 ? parts.last[0] : '')).toUpperCase();
         return Scaffold(
           backgroundColor: bc.bg,
-          body: AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle.light, // the cover is always under the clock
-            child: ListView(padding: EdgeInsets.zero, children: [
-              _ProfileHeader(name: name, initials: ini, asPage: asPage, onEdit: () => _editProfile(context)),
+          body: WithScroll(
+            builder: (context, scroll) {
+              final top = MediaQuery.of(context).padding.top;
+              return OnScroll(
+                c: scroll,
+                builder: (context, at, page) {
+                  final d = ease01((at - 120) / 70), title = ease01((at - top - 232) / 45);
+                  return AnnotatedRegion<SystemUiOverlayStyle>(
+                    value: barsFor(context, d),
+                    child: Stack(children: [
+                      page!,
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: top + 56,
+                        child: IgnorePointer(
+                          child: Opacity(
+                            opacity: title,
+                            child: Stack(fit: StackFit.expand, children: [
+                              const TopFade(),
+                              Padding(
+                                padding: EdgeInsets.fromLTRB(asPage ? 78 : 22, top + 8, 22, 0),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, letterSpacing: -0.6, fontWeight: FontWeight.w600, color: bc.text)),
+                                ),
+                              ),
+                            ]),
+                          ),
+                        ),
+                      ),
+                      if (asPage)
+                        Positioned(
+                          left: 20,
+                          top: top + 10,
+                          child: Tooltip(message: 'Back', child: GestureDetector(onTap: () => Navigator.of(context).maybePop(), child: FadingChrome(icon: Icons.arrow_back_rounded, d: d))),
+                        ),
+                    ]),
+                  );
+                },
+                child: ListView(controller: scroll, padding: EdgeInsets.zero, children: [
+              _ProfileHeader(scroll: scroll, name: name, initials: ini, asPage: asPage, onEdit: () => _editProfile(context)),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Column(children: [
@@ -231,7 +277,9 @@ class YouTab extends StatelessWidget {
               SizedBox(height: asPage ? 32 : 120),
                 ]),
               ),
-            ]),
+                ]),
+              );
+            },
           ),
         );
       },

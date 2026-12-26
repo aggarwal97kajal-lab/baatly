@@ -1,3 +1,4 @@
+import '../../widgets/privacy_shield.dart';
 import '../../data/secure_screen.dart';
 import 'package:flutter/material.dart';
 
@@ -123,6 +124,27 @@ class PrivacyScreen extends StatelessWidget {
                       s.changed();
                     },
                   );
+                },
+              ),
+            const Divider(height: 24),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
+              child: Text('Privacy Shield, when you leave BAATLY', style: TextStyle(color: bc.muted)),
+            ),
+            for (final (v, t, d) in const [
+              (PrivacyShield.blur, 'Blur', 'Chats are blurred in recent apps. A few phones may show them for a moment.'),
+              (PrivacyShield.hide, 'Hide completely', 'Recent apps show an empty screen. On Android 12 and older this also blocks screenshots.'),
+              (PrivacyShield.off, 'Off', 'Recent apps show what was open'),
+            ])
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 2),
+                title: Text(t, style: TextStyle(fontSize: 16, color: bc.text)),
+                subtitle: Text(d, style: TextStyle(color: bc.muted)),
+                selected: s.shield == v,
+                trailing: Icon(s.shield == v ? Icons.check_circle_rounded : Icons.circle_outlined, color: s.shield == v ? context.primary : bc.muted),
+                onTap: () {
+                  s.toggle(() => s.shield = v);
+                  PrivacyShield.apply();
                 },
               ),
             const Divider(height: 24),
