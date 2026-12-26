@@ -23,7 +23,7 @@ Future<void> main() async {
         'key': k, 'title': name, 'preview': text, 'payload': jsonEncode({'chat': k}), 'photo': photo ? f.path : null, 'initials': name[0],
         'shade1': 0xFFB4502F, 'shade2': 0xFF4A1A10, 'inApp': false, 'secure': false, 'group': false, 'line': {'id': id, 'text': text, 'me': false, 'who': ''}, 'colors': colors})}');
   await msg('s', 'Shivani', 'm0', 'app is open');
-  await Future<void>.delayed(const Duration(seconds: 12));
+  await Future<void>.delayed(const Duration(seconds: 7));
   await msg('s', 'Shivani', 'm1', 'Tomorrow at 5, right?', photo: true);
   await Future<void>.delayed(const Duration(seconds: 30));
   await msg('m', 'Mummy', 'm2', 'Have you eaten?');

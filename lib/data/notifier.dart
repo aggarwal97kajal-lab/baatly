@@ -83,7 +83,6 @@ class Notifier {
     );
     await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(_channel);
     unawaited(BaatlyBubble.listen(history: _bubbleHistory, reply: _bubbleReply, read: _bubbleRead));
-    await _takeBubble();
     try {
       final launch = await _plugin.getNotificationAppLaunchDetails();
       final p = launch?.notificationResponse?.payload;
