@@ -45,7 +45,11 @@ abstract class _Loading<T extends StatefulWidget> extends State<T> with Automati
   Future<void> load() async {
     try {
       final d = await Api.instance.request('GET', path);
-      if (mounted) setState(() => (data, error) = (d, null));
+      if (!mounted) return;
+      setState(() {
+        data = d;
+        error = null;
+      });
     } on ApiException catch (e) {
       if (mounted) setState(() => error = e.message);
     }
