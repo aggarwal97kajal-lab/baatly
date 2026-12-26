@@ -14,6 +14,13 @@ import 'package:baatly/screens/settings/appearance_screen.dart';
 import 'package:baatly/screens/settings/privacy_screen.dart';
 import 'package:baatly/theme/app_theme.dart';
 import 'package:baatly/theme/palettes.dart';
+import 'package:baatly/screens/chat/new_chat_screen.dart';
+import 'package:baatly/screens/home/search_screen.dart';
+import 'package:baatly/screens/home/status_privacy_screen.dart';
+import 'package:baatly/screens/settings/chats_settings.dart';
+import 'package:baatly/screens/settings/more_settings.dart';
+import 'package:baatly/screens/settings/wallpaper_screen.dart';
+import 'package:baatly/screens/onboarding/profile_setup_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,6 +67,7 @@ void main() {
       }
     }
     await settle();
+    await settle();
     if (then != null) {
       await then();
       await settle();
@@ -76,29 +84,32 @@ void main() {
   void one(String n, Widget Function() w, {bool dark = true, int palette = 0, Size size = const Size(390, 844), Future<void> Function(WidgetTester t)? then}) =>
       testWidgets(n, (t) => shot(t, n, w(), dark: dark, palette: palette, size: size, then: then == null ? null : () => then(t)));
 
-  one('01welcome', () => const WelcomeScreen());
-  one('02home', () => const HomeShell());
-  one('03stories', () => const HomeShell(), then: (t) => t.tap(find.bySemanticsLabel('Stories').first, warnIfMissed: false));
-  one('04calls', () => const HomeShell(), then: (t) => t.tap(find.byIcon(Icons.call_outlined).last, warnIfMissed: false));
-  one('05you', () => const HomeShell(), then: (t) => t.tapAt(const Offset(335, 780)));
-  one('06chat', () => ChatScreen(chat: c[0]));
-  one('07menu', () => ChatScreen(chat: c[0]), then: (t) => t.longPress(find.textContaining('Window wali').first));
-  one('08info', () => ChatInfoScreen(chat: c[2]));
-  one('09infophoto', () => ChatInfoScreen(chat: c[0]));
-  one('10story', () => StatusViewer(item: AppState.instance.statuses[1]));
-  one('11storytext', () => StatusViewer(item: AppState.instance.statuses[0]));
-  one('12voice', () => CallScreen(session: CallSession(id: 'x', peerId: 'abcdef', peerName: 'Mummy', outgoing: true, video: false, state: CallState.connected)));
-  one('13video', () => CallScreen(session: CallSession(id: 'x', peerId: 'abcd', peerName: 'Shivani', outgoing: true, video: true, state: CallState.connected)));
-  one('14incoming', () => CallScreen(session: CallSession(id: 'x', peerId: 'abc', peerName: 'Rakesh Sir', outgoing: false, video: false, state: CallState.incoming)));
-  one('15appearance', () => const AppearanceScreen());
-  one('16privacy', () => const PrivacyScreen());
-  one('17phone', () => const PhoneScreen());
-  one('18lighthome', () => const HomeShell(), dark: false);
-  one('19lightchat', () => ChatScreen(chat: c[0]), dark: false);
-  one('20lightmenu', () => ChatScreen(chat: c[0]), dark: false, then: (t) => t.longPress(find.textContaining('Window wali').first));
-  one('21bluechat', () => ChatScreen(chat: c[1]), palette: 2);
-  one('22smallhome', () => const HomeShell(), size: const Size(320, 568));
-  one('23smallchat', () => ChatScreen(chat: c[0]), size: const Size(320, 568));
-  one('24smallvoice', () => CallScreen(session: CallSession(id: 'x', peerId: 'abcdef', peerName: 'Mummy', outgoing: true, video: false, state: CallState.connected)), size: const Size(320, 568));
-  one('25lightinfo', () => ChatInfoScreen(chat: c[2]), dark: false);
+  one('01info', () => ChatInfoScreen(chat: c[0]));
+  one('02storyphoto', () => StatusViewer(item: AppState.instance.statuses[1]));
+  one('03you', () => const HomeShell(), then: (t) => t.tapAt(const Offset(335, 780)));
+  one('04smallchat', () => ChatScreen(chat: c[0]), size: const Size(320, 568));
+  one('05newchat', () => const NewChatScreen());
+  one('06search', () => const SearchScreen());
+  one('07chatset', () => const ChatsSettingsScreen());
+  one('08storypriv', () => const StatusPrivacyScreen());
+  one('09wall', () => const WallpaperScreen());
+  one('10notif', () => const NotificationsScreen());
+  one('11poll', () {
+    c[1].messages.addAll([
+      Message(id: 'po', text: '', fromMe: true, time: DateTime.now(), kind: MsgKind.poll, media: {'type': 'poll', 'q': 'Kahan chalein?', 'opts': ['Goa', 'Manali', 'Jaipur'], 'multi': false}),
+      Message(id: 'ev', text: '', fromMe: true, time: DateTime.now(), kind: MsgKind.event, media: {'type': 'event', 'title': 'Sunday lunch', 'at': DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch, 'loc': 'Ghar'}),
+      Message(id: 'ck', text: '', fromMe: true, time: DateTime.now(), kind: MsgKind.contact, media: {'type': 'contact', 'name': 'Rakesh Sir', 'phone': '+919800000000'}),
+      Message(id: 'cl', text: '', fromMe: true, time: DateTime.now(), kind: MsgKind.call, media: {'v': true, 'dur': 200}),
+      Message(id: 'dc', text: '', fromMe: true, time: DateTime.now(), kind: MsgKind.doc, media: {'type': 'doc', 'name': 'Invoice.pdf', 'size': 120000}),
+      Message(id: 'lk', text: 'Dekho https://flutter.dev', fromMe: true, time: DateTime.now()),
+    ]);
+    return ChatScreen(chat: c[1]);
+  });
+  one('12typing', () => ChatScreen(chat: c[0]), then: (t) async {
+    await t.enterText(find.byType(TextField).first, 'Haan bilkul');
+  });
+  one('13attach', () => ChatScreen(chat: c[0]), then: (t) => t.tap(find.byIcon(Icons.add_rounded).first));
+  one('14profile', () => const ProfileSetupScreen());
+  one('15community', () => const HomeShell(), then: (t) => t.tapAt(const Offset(262, 780)));
+  one('16peek', () => const HomeShell(), then: (t) => t.tapAt(const Offset(50, 650)));
 }

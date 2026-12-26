@@ -157,6 +157,8 @@ class AppTheme {
         style: FilledButton.styleFrom(
           backgroundColor: scheme.primary,
           foregroundColor: scheme.onPrimary,
+          disabledBackgroundColor: sf.raised,
+          disabledForegroundColor: sf.muted,
           minimumSize: const Size.fromHeight(58),
           shape: const StadiumBorder(),
           textStyle: const TextStyle(

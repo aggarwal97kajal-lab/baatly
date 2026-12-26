@@ -1706,7 +1706,7 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
           child: Icon(Icons.play_arrow_rounded, color: me ? bg : context.onPrimary),
         ),
         const SizedBox(width: 8),
-        SizedBox(width: 150, child: VoiceWave(color: fg)),
+        Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: SizedBox(width: 150, child: VoiceWave(color: fg)))),
         const SizedBox(width: 6),
         Text('0:${m.voiceSeconds}', style: TextStyle(fontSize: 11, color: fg.withOpacity(0.8))),
       ]);

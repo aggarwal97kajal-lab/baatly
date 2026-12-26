@@ -358,7 +358,7 @@ class _CallScreenState extends State<CallScreen> {
                 bottom: pad.bottom + 28,
                 child: LayoutBuilder(builder: (context, box) {
                   final d = ((box.maxWidth - 32) / 5).clamp(44.0, 62.0);
-                  const dark = Color(0x99101012);
+                  const dark = Color(0xB3303034);
                   final cam = !s.cameraOff && hasLocalVideo;
                   // White is on, dark is off, like the buttons in a voice call.
                   Widget b(IconData i, VoidCallback f, bool on) => _round(i, null, f, on: on, bg: on ? null : dark, size: d);
