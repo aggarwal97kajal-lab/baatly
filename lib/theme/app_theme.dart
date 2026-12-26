@@ -72,6 +72,21 @@ class AppTheme {
     );
   }
 
+  /// Geist reads best a touch tighter than Material's defaults.
+  static const _t = TextStyle(letterSpacing: -0.15);
+  static const _tight = TextTheme(
+    headlineSmall: TextStyle(letterSpacing: -0.7, fontWeight: FontWeight.w600),
+    titleLarge: TextStyle(letterSpacing: -0.5, fontWeight: FontWeight.w600),
+    titleMedium: _t,
+    titleSmall: _t,
+    bodyLarge: _t,
+    bodyMedium: _t,
+    bodySmall: _t,
+    labelLarge: _t,
+    labelMedium: _t,
+    labelSmall: _t,
+  );
+
   static ThemeData _base(ColorScheme scheme, Surfaces sf) {
     final isDark = scheme.brightness == Brightness.dark;
     final text = sf.text;
@@ -82,7 +97,7 @@ class AppTheme {
       brightness: scheme.brightness,
     );
     return base.copyWith(
-      textTheme: base.textTheme.apply(bodyColor: text, displayColor: text, letterSpacingFactor: 0, letterSpacingDelta: -0.15),
+      textTheme: base.textTheme.apply(bodyColor: text, displayColor: text).merge(_tight),
       appBarTheme: AppBarTheme(
         backgroundColor: sf.bg,
         foregroundColor: text,
