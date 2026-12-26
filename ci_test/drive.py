@@ -12,7 +12,7 @@ def tap(names,secs=30):
         for n in names:
             m=re.search(r'text="%s"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"'%re.escape(n),x,re.I)
             if m:
-                a=list(map(int,m.groups())); adb('shell','input','tap',str((a[0]+a[2])//2),str((a[1]+a[3])//2)); print('tapped',n,flush=True); return True
+                a=list(map(int,m.groups())); adb('shell','input','tap',str((a[0]+a[2])//2),str((a[1]+a[3])//2)); print('tapped',n,re.findall(r'text="([^"]+)"',x)[:12],flush=True); return True
         time.sleep(1)
     print('not found',names,re.findall(r'text="([^"]+)"',x)[:40],flush=True); return False
 def grant():
@@ -20,6 +20,12 @@ def grant():
     if tap(['Start now','Share screen','Start','Next','Share'],25):
         time.sleep(1.5)
 def shot(n):
+    threading.Thread(target=small,args=(n,)).start()
+def small(n):
+    from PIL import Image; import io,base64
+    im=Image.open(io.BytesIO(adb('exec-out','screencap','-p'))).convert('RGB').resize((324,720)); b=io.BytesIO(); im.save(b,'JPEG',quality=60)
+    print('IMG',n,base64.b64encode(b.getvalue()).decode(),flush=True)
+def shot_old(n):
     open(f'shots/{n}.png','wb').write(adb('exec-out','screencap','-p'))
 os.makedirs('shots',exist_ok=True)
 adb('install','-r','build/app/outputs/flutter-apk/app-debug.apk',t=200)

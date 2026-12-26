@@ -67,7 +67,7 @@ class _HomeState extends State<Home> {
     // 1. The old mistake: asking for the screen without waiting for the service.
     log('OLD ask');
     try {
-      await Helper.requestCapturePermission();
+      await Helper.requestCapturePermission(fullScreenOnly: true);
       unawaited(const MethodChannel('baatly/screen_service').invokeMethod<bool>('start').then((_) {}, onError: (_) {}));
       final d = await navigator.mediaDevices.getDisplayMedia({'video': true, 'audio': false});
       log('OLD worked');
