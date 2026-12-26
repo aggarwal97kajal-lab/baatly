@@ -240,7 +240,7 @@ class Chat {
         if (favourite) 'fav': true,
         if (themePalette != null) 'tp': themePalette,
         if (themeWallpaper != null) 'tw': themeWallpaper,
-        if (themePhoto != null) 'tp': themePhoto,
+        if (themePhoto != null) 'tph': themePhoto,
         if (vanishKeep != null) 'vk': vanishKeep,
         if (autoTranslate != null) 'atr': autoTranslate,
         if (sendTranslate != null) 'str': sendTranslate,
@@ -284,9 +284,11 @@ class Chat {
     c.sendMessages = j['sm'] as String? ?? 'all';
     c.pinnedId = j['pin'] as String?;
     c.locked = j['lk'] == true;
-    c.themePalette = j['tp'] as int?;
+    // Until build 143 the colour and the photo shared one name, and the chat couldn't be read back.
+    final tp = j['tp'];
+    c.themePalette = tp is int ? tp : null;
     c.themeWallpaper = j['tw'] as int?;
-    c.themePhoto = j['tp'] as String?;
+    c.themePhoto = j['tph'] as String? ?? (tp is String ? tp : null);
     c.vanishKeep = (j['vk'] as List?)?.cast<String>();
     c.autoTranslate = j['atr'] as String?;
     c.sendTranslate = j['str'] as String?;
