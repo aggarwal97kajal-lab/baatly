@@ -265,7 +265,7 @@ class BigFiles {
       while (todo.isNotEmpty) {
         if (stop()) throw TransferCancelled();
         // Long runs first, single pieces at the end: all connections finish at about the same time.
-        final most = max(1, todo.length ~/ (_down * 2));
+        final most = max(1, todo.length * 2 ~/ (_down * 3));
         final first = todo.removeAt(0);
         var end = first;
         while (end - first + 1 < most && todo.isNotEmpty && todo.first == end + 1 && got[end + 1] == 0 && got[first] < full(first)) {
