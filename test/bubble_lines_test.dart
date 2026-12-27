@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:baatly/data/bubble_lines.dart';
+import 'package:baatly/data/messenger.dart';
 import 'package:baatly/data/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -59,5 +60,34 @@ void main() {
     // A group: only when everyone has it, also counting whom the chat knew already.
     expect(bubbleTicks(mine, got, others: {'n', 'm'}), {'a': 1, 'b': 1, 'c': 1});
     expect(bubbleTicks([{'id': 'a', 'me': true, 's': 1, 'db': ['m'], 'rb': ['m']}], got, others: {'n', 'm'}), {'a': 3});
+  });
+
+  test('Never an empty shape with only a time in it', () {
+    final old = {'id': 'e', 't': '', 'me': false, 'at': 1};
+    expect(emptyMessage(old), true);
+    expect(bubbleMessages([old, saved(msg('a', 'hi'))], []).map((x) => x['id']), ['a']);
+    expect(Chat.fromJson({'id': 'c', 'name': 'N', 'initials': 'N', 'color': 0, 'msgs': [old, saved(msg('a', 'hi'))]}).messages.map((m) => m.id), ['a']);
+    expect(bubbleLine({'id': 'n', 't': '', 'me': false, 'at': 1, 'md': {'new': 1}})['text'], 'Open BAATLY to see this message');
+    expect((bubbleLine({'id': 'c', 't': '', 'me': false, 'at': 1, 'md': {'phone': '1', 'name': 'Neha'}})['card'] as Map)['title'], 'Neha');
+    // A call is said once.
+    final call = bubbleLine(saved(msg('v', 'Video call', me: true, kind: MsgKind.call, md: {'v': true})));
+    expect([(call['card'] as Map)['title'], (call['card'] as Map)['sub'], call['text']], ['Video call', 'No answer', null]);
+  });
+
+  test('Each day has its name', () {
+    Map<String, Object?> at(int d, int h) => {'id': '$d-$h', 'ts': DateTime(2026, 12, d, h).millisecondsSinceEpoch};
+    final now = DateTime(2026, 12, 27, 18);
+    expect([for (final l in bubbleDays([at(25, 6), at(26, 2), at(26, 6), at(27, 9)], now)) l['pill'] ?? l['id']], ['25 Dec', '25-6', 'Yesterday', '26-2', '26-6', 'Today', '27-9']);
+    expect(bubbleDays([at(27, 9)], now), hasLength(1));
+  });
+
+  test('Who saw a later message saw the ones before it', () {
+    final mine = [for (final id in ['a', 'b', 'c']) {'id': id, 'me': true, 's': id == 'b' ? 3 : 1}, {'id': 'w', 'me': true, 's': 0}];
+    expect(bubbleTicks(mine, const []), {'a': 3, 'b': 3, 'c': 1, 'w': 0});
+    expect(bubbleTicks(mine, const [], others: {'n'}), {'a': 1, 'b': 3, 'c': 1, 'w': 0});
+    final all = [for (final id in ['a', 'b', 'c']) msg(id, id, me: true)..status = MsgStatus.sent];
+    all[0].topic = 'g';
+    Messenger.sawEarlier(all, {'c'});
+    expect([for (final m in all) m.status], [MsgStatus.sent, MsgStatus.read, MsgStatus.sent]);
   });
 }

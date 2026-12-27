@@ -321,12 +321,17 @@ class Api {
   String? _deviceKeyId;
   final _localAuth = LocalAuthentication();
 
-  Future<void> load() async {
+  DateTime _loaded = DateTime(0);
+
+  /// [fresh]: what was read less than this long ago will do.
+  Future<void> load({Duration? fresh}) async {
+    if (fresh != null && _token != null && DateTime.now().difference(_loaded) < fresh) return;
     await _loadDeviceName();
     try {
       _token = await _storage.read(key: _tokenKey);
       _userId = await _storage.read(key: _userIdKey);
       _deviceKeyId = await _storage.read(key: _dkIdKey);
+      _loaded = DateTime.now();
     } catch (_) {
       _token = null;
     }
