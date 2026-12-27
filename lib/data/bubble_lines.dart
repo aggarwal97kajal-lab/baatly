@@ -74,6 +74,10 @@ Map<String, Object?> bubbleLine(
         card(Icons.looks_one_outlined, kind == MsgKind.video ? 'Video' : 'Photo', 'View once. Open it in BAATLY');
         break;
       }
+      if (!me && md['sp'] == true && md['shown'] != true) {
+        card(Icons.blur_on_rounded, kind == MsgKind.video ? 'Video' : 'Photo', 'Spoiler. Open it in BAATLY');
+        break;
+      }
       final rot = (md['rot'] as int?) ?? 0;
       var w = (md['w'] as num?)?.toDouble() ?? 4, h = (md['h'] as num?)?.toDouble() ?? 3;
       if (rot.isOdd) (w, h) = (h, w);
@@ -88,7 +92,9 @@ Map<String, Object?> bubbleLine(
     case MsgKind.voice:
       final secs = (j['vs'] as int?) ?? (md['dur'] as int?) ?? 0;
       final path = j['mp'] as String?;
-      if (md['audio'] == true) {
+      if (md['once'] == true) {
+        card(Icons.looks_one_outlined, 'Voice message', 'Plays once. Open it in BAATLY');
+      } else if (md['audio'] == true) {
         card(Icons.headphones_rounded, s('name', 'Audio'));
       } else {
         o['voice'] = {'secs': secs, if (path != null && File(path).existsSync()) 'path': path};

@@ -160,13 +160,13 @@ class Notifier {
       case 'image':
         if (md?['stk'] == true) return '🙂 Sticker';
         if (md?['gif'] == true) return 'GIF';
-        return md?['once'] == true ? '① Photo' : '📷 ${t.isEmpty ? 'Photo' : t}';
+        return md?['once'] == true ? '① Photo' : md?['sp'] == true ? '📷 Spoiler' : '📷 ${t.isEmpty ? 'Photo' : t}';
       case 'voice':
-        return '🎤 Voice message';
+        return md?['once'] == true ? '① Voice message' : '🎤 Voice message';
       case 'doc':
         return '📄 ${md?['name'] ?? 'Document'}';
       case 'video':
-        return '🎥 ${t.isEmpty ? 'Video' : t}';
+        return md?['sp'] == true ? '🎥 Spoiler' : '🎥 ${t.isEmpty ? 'Video' : t}';
       case 'poll':
         return '📊 ${md?['q'] ?? 'Poll'}';
       case 'location':

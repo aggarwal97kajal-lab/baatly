@@ -77,7 +77,7 @@ class ChatInfoScreen extends StatelessWidget {
 
     final media = [
       for (final m in chat.messages.reversed)
-        if (m.kind == MsgKind.image && !m.deleted && m.media?['stk'] != true && m.media?['once'] != true && m.mediaPath != null && File(m.mediaPath!).existsSync()) m,
+        if (m.kind == MsgKind.image && !m.deleted && !m.hidden && m.media?['stk'] != true && m.media?['once'] != true && m.mediaPath != null && File(m.mediaPath!).existsSync()) m,
     ];
     final heroH = (MediaQuery.of(context).size.height * 0.52).clamp(300.0, 520.0);
     return ListenableBuilder(

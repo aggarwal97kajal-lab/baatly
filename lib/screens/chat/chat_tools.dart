@@ -122,11 +122,12 @@ Future<void> pickChatsAndSend(BuildContext context, void Function(Chat c) send) 
 
 void _forwardTo(Chat c, Message m) {
   if (m.kind == MsgKind.screen) return; // only means something in its own chat
+  if (m.media?['once'] == true) return; // meant to be seen or heard once
   final ms = Messenger.instance;
   if (m.kind == MsgKind.text) {
     ms.forwardText(c, m.text);
   } else if (const {MsgKind.image, MsgKind.voice, MsgKind.doc, MsgKind.video}.contains(m.kind) && m.mediaPath != null && File(m.mediaPath!).existsSync()) {
-    ms.sendMedia(c, path: m.mediaPath!, kind: m.kind, caption: m.text, name: m.media?['name'] as String?, seconds: m.voiceSeconds, forwarded: true);
+    ms.sendMedia(c, path: m.mediaPath!, kind: m.kind, caption: m.text, name: m.media?['name'] as String?, seconds: m.voiceSeconds, forwarded: true, extra: m.media?['sp'] == true ? {'sp': true} : null);
   } else if (m.media != null) {
     final md = Map<String, dynamic>.from(m.media!)..remove('votes')..remove('rot')..remove('ed');
     if (m.kind == MsgKind.poll) md['votes'] = <String, dynamic>{};
@@ -204,7 +205,7 @@ class ChatMediaScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final bc = context.bc;
     final media = chat.messages.reversed
-        .where((m) => !m.deleted && (m.kind == MsgKind.image || m.kind == MsgKind.video) && m.media?['once'] != true)
+        .where((m) => !m.deleted && !m.hidden && (m.kind == MsgKind.image || m.kind == MsgKind.video) && m.media?['once'] != true)
         .toList();
     final docs = chat.messages.reversed.where((m) => !m.deleted && m.kind == MsgKind.doc).toList();
     final links = <(String, Message)>[

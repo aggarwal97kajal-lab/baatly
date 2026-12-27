@@ -62,6 +62,9 @@ import '../theme/app_theme.dart';
     } else if (m.kind == MsgKind.image && m.media?['gif'] == true) {
       pIcon = Icons.gif_box_outlined;
       preview = 'GIF';
+    } else if (m.hidden) {
+      pIcon = Icons.blur_on_rounded;
+      preview = 'Spoiler';
     } else if (m.kind == MsgKind.image) {
       pIcon = Icons.photo_camera_rounded;
       preview = m.text.trim().isEmpty ? 'Photo' : m.text.replaceAll('\n', ' ');
@@ -71,6 +74,9 @@ import '../theme/app_theme.dart';
     } else if (m.kind == MsgKind.voice && m.media?['audio'] == true) {
       pIcon = Icons.headphones_rounded;
       preview = (m.media?['name'] as String?) ?? 'Audio';
+    } else if (m.kind == MsgKind.voice && m.media?['once'] == true) {
+      pIcon = Icons.looks_one_outlined;
+      preview = m.opened ? 'Voice message, played' : 'Voice message';
     } else if (m.kind == MsgKind.voice) {
       pIcon = Icons.mic_rounded;
       preview = 'Voice message · ${MediaFiles.fmtDur(m.voiceSeconds)}';
@@ -102,7 +108,7 @@ class MiniBubble extends StatelessWidget {
     final bc = context.bc;
     final (icon, text) = messagePreview(m);
     final plain = !m.deleted && m.kind == MsgKind.text && m.media?['mention'] == null;
-    final photo = !m.deleted && m.kind == MsgKind.image && m.media?['once'] != true && m.mediaPath != null && File(m.mediaPath!).existsSync();
+    final photo = !m.deleted && m.kind == MsgKind.image && !m.hidden && m.media?['once'] != true && m.mediaPath != null && File(m.mediaPath!).existsSync();
     final fg = m.fromMe ? bc.onOutBubble : bc.text;
     return Align(
       alignment: m.fromMe ? Alignment.centerRight : Alignment.centerLeft,

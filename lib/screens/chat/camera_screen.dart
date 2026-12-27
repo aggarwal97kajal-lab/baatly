@@ -1,3 +1,4 @@
+import '../../widgets/spoiler.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -22,7 +23,8 @@ class CameraShot {
   final String caption;
   final bool once;
   final bool note; // round "video note"
-  const CameraShot(this.path, {this.video = false, this.caption = '', this.once = false, this.note = false});
+  final bool spoiler;
+  const CameraShot(this.path, {this.video = false, this.caption = '', this.once = false, this.note = false, this.spoiler = false});
 }
 
 enum _Mode { video, photo, note }
@@ -519,6 +521,7 @@ class VideoReviewScreen extends StatefulWidget {
 
 class _VideoReviewScreenState extends State<VideoReviewScreen> {
   late final VideoPlayerController _v = VideoPlayerController.file(File(widget.path));
+  bool _spoiler = false;
   final _caption = TextEditingController();
 
   @override
@@ -555,13 +558,14 @@ class _VideoReviewScreenState extends State<VideoReviewScreen> {
               child: Center(
                 child: _v.value.isInitialized
                     ? Stack(alignment: Alignment.center, children: [
-                        AspectRatio(aspectRatio: _v.value.aspectRatio, child: VideoPlayer(_v)),
+                        SpoilerPreview(on: _spoiler, child: AspectRatio(aspectRatio: _v.value.aspectRatio, child: VideoPlayer(_v))),
                         if (!_v.value.isPlaying) const Icon(Icons.play_circle_fill_rounded, size: 72, color: Colors.white70),
                       ])
                     : const CircularProgressIndicator(color: Colors.white),
               ),
             ),
           ),
+          SpoilerSwitch(on: _spoiler, onChanged: (v) => setState(() => _spoiler = v)),
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
             child: Row(children: [
@@ -579,7 +583,7 @@ class _VideoReviewScreenState extends State<VideoReviewScreen> {
               const SizedBox(width: 8),
               FloatingActionButton(
                 heroTag: 'vid-send',
-                onPressed: () => Navigator.pop(context, CameraShot(widget.path, video: true, caption: _caption.text.trim())),
+                onPressed: () => Navigator.pop(context, CameraShot(widget.path, video: true, caption: _caption.text.trim(), spoiler: _spoiler)),
                 child: const Icon(Icons.send_rounded),
               ),
             ]),
@@ -615,7 +619,7 @@ class PhotoEditScreen extends StatefulWidget {
 class _PhotoEditScreenState extends State<PhotoEditScreen> {
   final _caption = TextEditingController();
   int _filter = 0;
-  bool _once = false;
+  bool _once = false, _spoiler = false;
   bool _showFilters = false;
   bool _busy = false;
 
@@ -639,7 +643,7 @@ class _PhotoEditScreenState extends State<PhotoEditScreen> {
   Future<void> _send() async {
     setState(() => _busy = true);
     final p = await _applyFilter();
-    if (mounted) Navigator.pop(context, CameraShot(p, caption: _caption.text.trim(), once: _once));
+    if (mounted) Navigator.pop(context, CameraShot(p, caption: _caption.text.trim(), once: _once, spoiler: _spoiler));
   }
 
   @override
@@ -660,7 +664,8 @@ class _PhotoEditScreenState extends State<PhotoEditScreen> {
               label: const Text('Filters', style: TextStyle(color: Colors.white)),
             ),
           ]),
-          Expanded(child: GestureDetector(onVerticalDragEnd: (_) => setState(() => _showFilters = !_showFilters), child: Center(child: img))),
+          Expanded(child: GestureDetector(onVerticalDragEnd: (_) => setState(() => _showFilters = !_showFilters), child: Center(child: SpoilerPreview(on: _spoiler, child: img)))),
+          SpoilerSwitch(on: _spoiler, onChanged: (v) => setState(() => _spoiler = v)),
           if (_showFilters)
             SizedBox(
               height: 96,
@@ -763,7 +768,7 @@ Future<void> cameraToChats(BuildContext context) async {
         caption: s.caption,
         name: s.video ? 'video.mp4' : 'photo.jpg',
         once: s.once,
-        extra: {if (s.note) 'note': true},
+        extra: {if (s.note) 'note': true, if (s.spoiler) 'sp': true},
       );
     }
   });

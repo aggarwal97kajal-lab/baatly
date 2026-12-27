@@ -3,6 +3,7 @@ import 'package:baatly/screens/chat/topics.dart';
 import 'package:baatly/screens/home/reshare_screen.dart';
 import 'package:baatly/screens/settings/identities_screen.dart';
 import 'package:baatly/data/identities.dart';
+import 'package:baatly/screens/chat/media_widgets.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:baatly/data/app_state.dart';
@@ -120,27 +121,34 @@ void main() {
     add('Booked the hotel. Two rooms!', false, 'g');
     return c;
   }
-  CallSession held(bool cam) {
-    final x = CallSession(id: 'c1', peerId: AppState.instance.chats[0].peerId ?? 'p_s', peerName: 'Riya Sharma', outgoing: true, video: true, state: CallState.connected)
-      ..connectedAt = DateTime.now().subtract(const Duration(minutes: 3))
-      ..remoteVideo = true
-      ..peerHeld = true;
-    return x;
-  }
-  Chat files() {
+  Message pic(String id, {bool me = false, Map<String, dynamic> md = const {}, String text = ''}) => Message(id: id, text: text, fromMe: me, time: DateTime.now(), kind: MsgKind.image, mediaPath: 'assets/wallpapers/mausam.jpg', media: {'name': 'a.jpg', 'type': 'image', 'w': 4, 'h': 3, ...md});
+  Message voice(String id, {bool me = false, bool opened = false}) => Message(id: id, text: '', fromMe: me, time: DateTime.now(), kind: MsgKind.voice, voiceSeconds: 14, media: {'type': 'voice', 'once': true})..opened = opened;
+  Chat one1() {
     final x = top();
     x.topics.clear();
-    x.messages.removeRange(0, 4);
-    x.messages.removeWhere((m) => m.id == 'im');
-    Message f(String id, bool me, void Function(Message) set) => Message(id: id, text: '', fromMe: me, time: DateTime.now(), kind: MsgKind.doc, media: {'name': 'baatly (1).apk', 'type': 'doc', 'size': 92709809, 'cv': 2, 'id': 'q'});
-    void add(String id, bool me, void Function(Message) set) { final m = f(id, me, set); set(m); x.messages.add(m); }
-    add('f1', false, (m) { m.busy = true; m.progress = 0.386; });
-    add('f2', false, (m) => m.have = 0.5);
-    add('f3', false, (m) {});
-    add('f4', true, (m) { m.busy = true; m.progress = 1; });
-    add('f5', true, (m) { m.have = 0.27; m.media!['paused'] = true; });
+    x.messages.clear();
+    x.messages.addAll([
+      pic('s1', md: {'sp': true}, text: 'Guess what I got'),
+      pic('s2', me: true, md: {'sp': true}),
+      voice('v1'), voice('v2', opened: true), voice('v3', me: true),
+      Message(id: 'q1', text: 'I will, keep it between us', fromMe: true, time: DateTime.now(), media: {'gq': {'g': 'Goa Gang', 'n': 'Rakesh', 't': 'Who pays the hotel advance?'}}),
+    ]);
     return x;
   }
-  one('files', () => ChatScreen(chat: files()));
-  one('files_dark', () => ChatScreen(chat: files()), dark: true);
+  one('new1', () => ChatScreen(chat: one1(), quote: const {'g': 'Goa Gang', 'n': 'Rakesh', 't': 'Who pays the hotel advance?'}));
+  one('new1_dark', () => ChatScreen(chat: one1()), dark: true);
+  one('sendphoto', () => const SendPhotoScreen(path: 'assets/wallpapers/mausam.jpg', to: 'Shivani'));
+  one('menu', () => ChatScreen(chat: top(group: true)), then: (t) async { await t.longPress(find.text('Did you eat?')); await t.pump(const Duration(milliseconds: 600)); });
+  for (final (n, ms) in [('dust1', 250), ('dust2', 550), ('dust3', 900)]) {
+    testWidgets(n, (t) async {
+      final c = one1();
+      AppState.instance.chats.add(c);
+      await t.runAsync(() async => precacheImage(const AssetImage('assets/wallpapers/mausam.jpg'), t.element(find.byType(View).first)).timeout(const Duration(seconds: 1), onTimeout: () {}));
+      await shot(t, n, ChatScreen(chat: c), then: () async {
+        AppState.instance.dissolve(c, [c.messages[1], c.messages[5]]);
+        await t.pump();
+        for (var i = 0; i < ms; i += 50) { await t.pump(const Duration(milliseconds: 50)); }
+      });
+    });
+  }
 }

@@ -323,7 +323,7 @@ class _SearchScreenState extends State<SearchScreen> {
         final items = <(Chat, Message)>[
           for (final c in _chats)
             for (final m in c.messages)
-              if (!m.deleted && m.kind == kind && m.media?['once'] != true && m.media?['stk'] != true && (q.isEmpty || m.text.toLowerCase().contains(q) || c.name.toLowerCase().contains(q)))
+              if (!m.deleted && !m.hidden && m.kind == kind && m.media?['once'] != true && m.media?['stk'] != true && (q.isEmpty || m.text.toLowerCase().contains(q) || c.name.toLowerCase().contains(q)))
                 (c, m),
         ]..sort((a, b) => b.$2.time.compareTo(a.$2.time));
         if (items.isEmpty) return EmptyState(icon: _chip == 'Photos' ? Icons.photo_outlined : Icons.videocam_outlined, title: 'No ${_chip!.toLowerCase()} found');
