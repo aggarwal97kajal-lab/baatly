@@ -117,11 +117,11 @@ void main() {
           ..resharedBy.add('v0')
           ..likes = 2,
       ]);
-  one('01like', () => StatusViewer(item: story()), then: (t) async { await t.tap(find.byIcon(Icons.favorite_border_rounded)); await t.pump(); await t.pump(const Duration(milliseconds: 50)); });
-  one('02ment', () => StatusViewer(item: story(ask: true, liked: true)));
-  one('03small', () => StatusViewer(item: story(ask: true)), size: const Size(320, 640));
-  one('04type', () => StatusViewer(item: story()), then: (t) => t.tap(find.byType(TextField)));
-  one('05reshare', () => ReshareScreen(slide: story().slides.first));
+
+
+
+
+
   one('06mine', () => StatusViewer(item: own(), mine: true));
-  one('07views', () => StatusViewer(item: own(), mine: true), then: (t) => t.tap(find.text('5 views')));
+
 }

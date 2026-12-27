@@ -550,6 +550,18 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
     final slide = it.slides[_i];
     final bg = Color(slide.bg);
     final shade = [Shadow(blurRadius: 8, color: Colors.black.withOpacity(0.5))];
+    final line = Text.rich(
+                                TextSpan(children: [
+                                  TextSpan(text: widget.mine ? statusAgo(slide.at) : it.when),
+                                  for (final (icon, text) in [
+                                    if (slide.reshared) (Icons.repeat_rounded, 'Reshared from mention'),
+                                    if (slide.mentionsMe) (Icons.alternate_email_rounded, 'Mentioned you'),
+                                  ]) ...[
+                                    const TextSpan(text: '  •  '),
+                                    WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(icon, size: 16, color: Colors.white, shadows: shade)),
+                                    TextSpan(text: ' $text'),
+                                  ],
+                                  if (slide.audio != null) TextSpan(text: '   ♪ ${slide.audio!['name'] ?? 'Song'}');
     return Scaffold(
       backgroundColor: Colors.black,
       body: GestureDetector(
@@ -638,19 +650,11 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(it.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: 16.5, letterSpacing: -0.35, fontWeight: FontWeight.w600, shadows: shade)),
-                              Text.rich(
-                                TextSpan(children: [
-                                  TextSpan(text: widget.mine ? statusAgo(slide.at) : it.when),
-                                  for (final (icon, text) in [
-                                    if (slide.reshared) (Icons.repeat_rounded, 'Reshared from mention'),
-                                    if (slide.mentionsMe) (Icons.alternate_email_rounded, 'Mentioned you'),
-                                  ]) ...[
-                                    const TextSpan(text: '  •  '),
-                                    WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(icon, size: 16, color: Colors.white, shadows: shade)),
-                                    TextSpan(text: ' $text'),
-                                  ],
-                                  if (slide.audio != null) TextSpan(text: '   ♪ ${slide.audio!['name'] ?? 'Song'}'),
-                                ]),
+                              if (slide.audio == null)
+                                FittedBox(fit: BoxFit.scaleDown, child: line)
+                              else
+                                line,
+                            ]),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 13.5, shadows: shade),
@@ -753,7 +757,7 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
     Widget quick(String e) => GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => _emoji(slide, e),
-          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 8), child: Text(e, style: const TextStyle(fontSize: 26))),
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 8), child: Text(e, style: const TextStyle(fontSize: 26, color: Colors.white))),
         );
     return ListenableBuilder(
       listenable: Listenable.merge([_focus, _reply, AppState.instance]),
