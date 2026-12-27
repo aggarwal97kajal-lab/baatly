@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'media.dart';
+import 'messenger.dart';
+import 'models.dart';
 
 class Channel {
   final String id;
@@ -31,6 +35,13 @@ class ChannelPost {
   final Map<String, dynamic>? media;
   final DateTime at;
   List<({String e, int n, bool mine})> reactions;
+  /// My own post on its way: shown at once, sent in the background. Null once the server has it.
+  Message? going;
+  bool failed = false;
+  /// Its photo on this phone, so it isn't fetched again.
+  String? localPhoto;
+  bool leaving = false;
+  ChannelPost.mine(this.id, this.text, {this.media, this.localPhoto, this.going}) : at = DateTime.now(), reactions = const [];
   ChannelPost.fromJson(Map<String, dynamic> j)
       : id = j['id'] as String,
         text = j['text'] as String? ?? '',
@@ -79,8 +90,16 @@ class ChannelService extends ChangeNotifier {
 
   Timer? _soon;
   final _postListeners = <String, VoidCallback>{};
-  void listen(String id, VoidCallback f) => _postListeners[id] = f;
-  void unlisten(String id) => _postListeners.remove(id);
+  final _sentListeners = <String, void Function(ChannelPost)>{};
+  void listen(String id, VoidCallback f, {void Function(ChannelPost)? onSent}) {
+    _postListeners[id] = f;
+    if (onSent != null) _sentListeners[id] = onSent;
+  }
+
+  void unlisten(String id) {
+    _postListeners.remove(id);
+    _sentListeners.remove(id);
+  }
 
   void onNewPost(String channelId) {
     _postListeners[channelId]?.call();
@@ -117,9 +136,59 @@ class ChannelService extends ChangeNotifier {
     await refresh();
   }
 
-  Future<void> post(String id, String text, {Map<String, dynamic>? media}) async {
-    await Api.instance.request('POST', '/v1/channels/$id/posts', {'text': text, if (media != null) 'media': media});
-    unawaited(refresh());
+  /// My posts that are not on the server yet, by channel, newest first. They go on being sent
+  /// when the channel is closed.
+  final waiting = <String, List<ChannelPost>>{};
+  final _line = <String, Future<void>>{};
+
+  /// Shows the post at once and sends it in the background, one after another.
+  void post(String id, String text, {String? photo, int? width, int? height}) {
+    final nr = 'mine-${DateTime.now().microsecondsSinceEpoch}';
+    final p = ChannelPost.mine(
+      nr,
+      text,
+      localPhoto: photo,
+      media: photo == null ? null : {'w': width ?? 4, 'h': height ?? 3},
+      going: Message(id: nr, text: '', fromMe: true, time: DateTime.now(), kind: MsgKind.image, mediaPath: photo, media: photo == null ? null : {'type': 'image', 'name': photo.split('/').last, 'mime': MediaFiles.mime(photo)})..busy = photo != null,
+    );
+    (waiting[id] ??= []).insert(0, p);
+    notifyListeners();
+    retry(id, p);
+  }
+
+  void retry(String id, ChannelPost p) {
+    p.failed = false;
+    notifyListeners();
+    _line[id] = (_line[id] ?? Future.value()).then((_) => _send(id, p));
+  }
+
+  void drop(String id, ChannelPost p) {
+    waiting[id]?.remove(p);
+    notifyListeners();
+  }
+
+  Future<void> _send(String id, ChannelPost p) async {
+    if (waiting[id]?.contains(p) != true) return; // deleted meanwhile
+    final m = p.going!;
+    try {
+      if (p.localPhoto != null && m.media?['id'] == null) await Messenger.instance.uploadForChannel(m);
+      final d = await Api.instance.request('POST', '/v1/channels/$id/posts', {'text': p.text, if (p.localPhoto != null) 'media': m.media});
+      final real = ChannelPost.fromJson((d['post'] as Map).cast<String, dynamic>())..localPhoto = p.localPhoto;
+      if (p.localPhoto != null) {
+        // Where the post looks for its photo: mine never has to be downloaded.
+        final ext = MediaFiles.ext('${m.media?['name'] ?? ''}');
+        try {
+          await File(p.localPhoto!).copy('${(await MediaFiles.dir()).path}/ch-${real.id}${ext.isEmpty ? '' : '.$ext'}');
+        } catch (_) {}
+      }
+      waiting[id]?.remove(p);
+      _sentListeners[id]?.call(real);
+      notifyListeners();
+      unawaited(refresh());
+    } catch (_) {
+      p.failed = true;
+      notifyListeners();
+    }
   }
 
   Future<void> deletePost(String id, String postId) => Api.instance.request('DELETE', '/v1/channels/$id/posts/$postId');

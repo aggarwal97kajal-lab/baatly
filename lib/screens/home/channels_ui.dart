@@ -1,6 +1,7 @@
 import '../../widgets/states.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -14,6 +15,7 @@ import '../../data/models.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/common.dart';
+import '../../widgets/dust.dart';
 import '../chat/links.dart';
 
 String _when(DateTime? t) {
@@ -312,13 +314,12 @@ class _ChannelScreenState extends State<ChannelScreen> {
   List<ChannelPost> _posts = [];
   String? _error;
   final _ctrl = TextEditingController();
-  bool _sending = false;
 
   @override
   void initState() {
     super.initState();
     _load();
-    ChannelService.instance.listen(widget.id, _load);
+    ChannelService.instance.listen(widget.id, _load, onSent: _sent);
     _scroll.addListener(() {
       if (_scroll.position.extentAfter < 600) _loadOlder();
     });
@@ -392,9 +393,38 @@ class _ChannelScreenState extends State<ChannelScreen> {
         c.followers += on ? -1 : 1;
       }, () => ChannelService.instance.follow(c.id, on));
 
-  Future<void> _delete(ChannelPost p) {
+  Future<void> _delete(ChannelPost p) async {
+    final dust = Dust.burst('ch:${p.id}');
+    void gone() {
+      p.leaving = false;
+      if (p.going != null) {
+        Messenger.instance.cancelTransfer(p.going!);
+        ChannelService.instance.drop(widget.id, p);
+      }
+    }
+
+    if (p.going != null) {
+      if (!dust) return gone();
+      setState(() => p.leaving = true);
+      Timer(Dust.gone, gone);
+      return;
+    }
+    if (dust) {
+      // The server at once, the gap closes meanwhile.
+      setState(() => p.leaving = true);
+      final asked = ChannelService.instance.deletePost(widget.id, p.id).then((_) => null, onError: (Object e) => e);
+      await Future<void>.delayed(Dust.gone);
+      final e = await asked;
+      if (!mounted) return;
+      setState(() {
+        p.leaving = false;
+        if (e == null) _posts = [..._posts]..remove(p);
+      });
+      if (e != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e is ApiException ? e.message : "That didn't work. Check your internet.")));
+      return;
+    }
     final i = _posts.indexOf(p);
-    return _now(() => _posts = [..._posts]..remove(p), () => _posts = [..._posts]..insert(i.clamp(0, _posts.length), p), () => ChannelService.instance.deletePost(widget.id, p.id));
+    await _now(() => _posts = [..._posts]..remove(p), () => _posts = [..._posts]..insert(i.clamp(0, _posts.length), p), () => ChannelService.instance.deletePost(widget.id, p.id));
   }
 
   /// The reactions of a post after I choose [e] (null = take mine back).
@@ -409,21 +439,25 @@ class _ChannelScreenState extends State<ChannelScreen> {
     return out;
   }
 
+  /// On the screen at once; it goes out in the background.
   Future<void> _post({String? photo}) async {
     final text = _ctrl.text.trim();
     if (text.isEmpty && photo == null) return;
-    setState(() => _sending = true);
-    try {
-      Map<String, dynamic>? media;
-      if (photo != null) media = await Messenger.instance.uploadForChannel(photo);
-      await ChannelService.instance.post(widget.id, text, media: media);
-      _ctrl.clear();
-      await _load();
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e is ApiException ? e.message : "Couldn't post. Check your connection.")));
-    } finally {
-      if (mounted) setState(() => _sending = false);
+    _ctrl.clear();
+    int? w, h;
+    if (photo != null) {
+      try {
+        final d = await ui.ImageDescriptor.encoded(await ui.ImmutableBuffer.fromUint8List(await File(photo).readAsBytes()));
+        (w, h) = (d.width, d.height);
+        d.dispose();
+      } catch (_) {}
     }
+    ChannelService.instance.post(widget.id, text, photo: photo, width: w, height: h);
+    if (_scroll.hasClients) unawaited(_scroll.animateTo(0, duration: Mitti.medium, curve: Curves.easeOut));
+  }
+
+  void _sent(ChannelPost p) {
+    if (mounted && !_posts.any((x) => x.id == p.id)) setState(() => _posts = [p, ..._posts]);
   }
 
   Future<void> _react(ChannelPost p) async {
@@ -521,24 +555,35 @@ class _ChannelScreenState extends State<ChannelScreen> {
                     ? const SkeletonList()
                     : RefreshIndicator(
                         onRefresh: _load,
-                        child: _posts.isEmpty
-                            ? ListView(children: [
-                                const SizedBox(height: 120),
-                                EmptyState(icon: Icons.campaign_outlined, title: 'No updates yet', hint: c.mine ? 'Write your first one below.' : 'New posts show up here.'),
-                              ])
-                            : ListView.builder(
-                                controller: _scroll,
-                                reverse: true,
-                                padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                                itemCount: _posts.length,
-                                itemBuilder: (_, i) => _PostBubble(
-                                  key: ValueKey(_posts[i].id),
-                                  post: _posts[i],
-                                  owner: c.mine,
-                                  onReact: () => _react(_posts[i]),
-                                  onDelete: () => _delete(_posts[i]),
-                                ),
-                              ),
+                        child: ListenableBuilder(
+                          listenable: ChannelService.instance,
+                          builder: (context, _) {
+                            final posts = [...?ChannelService.instance.waiting[widget.id], ..._posts];
+                            return posts.isEmpty
+                                ? ListView(children: [
+                                    const SizedBox(height: 120),
+                                    EmptyState(icon: Icons.campaign_outlined, title: 'No updates yet', hint: c.mine ? 'Write your first one below.' : 'New posts show up here.'),
+                                  ])
+                                : ListView.builder(
+                                    controller: _scroll,
+                                    reverse: true,
+                                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                                    itemCount: posts.length,
+                                    itemBuilder: (_, i) {
+                                      final p = posts[i];
+                                      if (p.leaving) return DustSettle(key: ValueKey('gap_${p.id}'), id: 'ch:${p.id}');
+                                      return _PostBubble(
+                                        key: ValueKey(p.id),
+                                        post: p,
+                                        owner: c.mine,
+                                        onReact: () => _react(p),
+                                        onDelete: () => _delete(p),
+                                        onRetry: () => ChannelService.instance.retry(widget.id, p),
+                                      );
+                                    },
+                                  );
+                          },
+                        ),
                       ),
           ),
           if (c != null && c.mine)
@@ -562,26 +607,22 @@ class _ChannelScreenState extends State<ChannelScreen> {
                         ),
                         IconButton(
                           icon: Icon(Icons.photo_outlined, color: bc.muted),
-                          onPressed: _sending
-                              ? null
-                              : () async {
-                                  final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85, maxWidth: 2000);
-                                  if (x != null) await _post(photo: x.path);
-                                },
+                          onPressed: () async {
+                            final x = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85, maxWidth: 2000);
+                            if (x != null) await _post(photo: x.path);
+                          },
                         ),
                       ]),
                     ),
                   ),
                   const SizedBox(width: 8),
                   GestureDetector(
-                    onTap: _sending ? null : () => _post(),
+                    onTap: _post,
                     child: Container(
                       width: 50,
                       height: 50,
                       decoration: BoxDecoration(color: context.primary, gradient: bc.accentGradient, shape: BoxShape.circle),
-                      child: _sending
-                          ? Padding(padding: EdgeInsets.all(14), child: CircularProgressIndicator(strokeWidth: 2, color: context.onPrimary))
-                          : Icon(Icons.send_rounded, color: Theme.of(context).colorScheme.onPrimary),
+                      child: Icon(Icons.send_rounded, color: Theme.of(context).colorScheme.onPrimary),
                     ),
                   ),
                 ]),
@@ -608,21 +649,21 @@ class _PostBubble extends StatefulWidget {
   final ChannelPost post;
   final bool owner;
   final VoidCallback onReact;
-  final VoidCallback onDelete;
-  const _PostBubble({super.key, required this.post, required this.owner, required this.onReact, required this.onDelete});
+  final VoidCallback onDelete, onRetry;
+  const _PostBubble({super.key, required this.post, required this.owner, required this.onReact, required this.onDelete, required this.onRetry});
 
   @override
   State<_PostBubble> createState() => _PostBubbleState();
 }
 
 class _PostBubbleState extends State<_PostBubble> {
-  String? _photo;
+  late String? _photo = widget.post.localPhoto;
 
   @override
   void initState() {
     super.initState();
     final md = widget.post.media;
-    if (md != null && md['id'] != null) _get(md);
+    if (_photo == null && md != null && md['id'] != null) _get(md);
   }
 
   Future<void> _get(Map<String, dynamic> md) async {
@@ -661,8 +702,8 @@ class _PostBubbleState extends State<_PostBubble> {
                 if (ok == true) widget.onDelete();
               }
             : null,
-        onDoubleTap: widget.onReact,
-        child: Container(
+        onDoubleTap: p.going == null ? widget.onReact : null,
+        child: Dustable(id: 'ch:${p.id}', child: Container(
           margin: const EdgeInsets.symmetric(vertical: 5),
           constraints: BoxConstraints(maxWidth: chatWidth(context, 0.82)),
           padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
@@ -675,7 +716,20 @@ class _PostBubbleState extends State<_PostBubble> {
                 child: AspectRatio(
                   aspectRatio: (((md['w'] as num?) ?? 4) / ((md['h'] as num?) ?? 3)).clamp(0.6, 2.2).toDouble(),
                   child: _photo != null
-                      ? Image.file(File(_photo!), fit: BoxFit.cover, cacheWidth: 1000, width: double.infinity)
+                      ? Stack(fit: StackFit.expand, children: [
+                          Image.file(File(_photo!), fit: BoxFit.cover, cacheWidth: 1000, width: double.infinity),
+                          if (p.going != null && !p.failed)
+                            Center(
+                              child: Container(
+                                padding: const EdgeInsets.all(9),
+                                decoration: const BoxDecoration(color: Colors.black45, shape: BoxShape.circle),
+                                child: ValueListenableBuilder<double?>(
+                                  valueListenable: p.going!.transfer,
+                                  builder: (_, v, __) => SizedBox(width: 34, height: 34, child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white, value: v, backgroundColor: Colors.white24)),
+                                ),
+                              ),
+                            ),
+                        ])
                       : Container(color: bc.raised, child: const Center(child: CircularProgressIndicator(strokeWidth: 2))),
                 ),
               ),
@@ -686,8 +740,11 @@ class _PostBubbleState extends State<_PostBubble> {
               ),
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 4, 8, 2),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                InkWell(
+              child: p.failed ? InkWell(
+                onTap: widget.onRetry,
+                child: Text('Not sent. Tap to try again', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.error)),
+              ) : Row(mainAxisSize: MainAxisSize.min, children: [
+                if (p.going == null) InkWell(
                   borderRadius: BorderRadius.circular(12),
                   onTap: widget.onReact,
                   child: Container(
@@ -699,12 +756,13 @@ class _PostBubbleState extends State<_PostBubble> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                if (p.going == null) const SizedBox(width: 12),
                 Text(_when(p.at), style: TextStyle(fontSize: 11, color: bc.muted)),
+                if (p.going != null) ...[const SizedBox(width: 4), Icon(Icons.schedule_rounded, size: 13, color: bc.muted)],
               ]),
             ),
           ]),
-        ),
+        )),
       ),
     );
   }

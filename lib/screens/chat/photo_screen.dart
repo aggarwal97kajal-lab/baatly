@@ -1,3 +1,4 @@
+import '../../widgets/dust.dart';
 import '../home/status_editor.dart';
 import 'dart:io';
 
@@ -49,6 +50,7 @@ class _ChatPhotoScreenState extends State<ChatPhotoScreen> {
         .where((m) =>
             !m.deleted &&
             m.kind == MsgKind.image &&
+            !m.hidden &&
             m.media?['once'] != true &&
             m.media?['stk'] != true &&
             m.mediaPath != null &&
@@ -164,7 +166,8 @@ class _ChatPhotoScreenState extends State<ChatPhotoScreen> {
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
+    Dust.burst('photo:${_m.id}');
     AppState.instance.deleteMessage(widget.chat, _m);
     if (mounted) Navigator.pop(context);
   }
@@ -260,12 +263,15 @@ class _ChatPhotoScreenState extends State<ChatPhotoScreen> {
             itemBuilder: (_, i) => InteractiveViewer(
               minScale: 1,
               maxScale: 5,
-              child: Center(
+              child: Dustable(
+                id: 'photo:${_photos[i].id}',
+                child: Center(
                 // RotatedBox lays the photo out rotated, so it always fits the screen.
                 child: RotatedBox(
                   quarterTurns: (_photos[i].media?['rot'] as int?) ?? 0,
                   child: Image.file(File(_photos[i].mediaPath!), fit: BoxFit.contain, filterQuality: FilterQuality.high),
                 ),
+              ),
               ),
             ),
           ),

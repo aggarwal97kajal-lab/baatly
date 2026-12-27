@@ -1,3 +1,4 @@
+import '../widgets/dust.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -540,13 +541,35 @@ class AppState extends ChangeNotifier {
 
   /// Removes a chat (and its messages) from this phone.
   void deleteChat(Chat c) {
-    chats.remove(c);
+    if (!Dust.burst('chat:${c.id}')) {
+      chats.remove(c);
+      notifyListeners();
+      return;
+    }
+    c.leaving = true;
     notifyListeners();
+    Timer(Dust.gone, () {
+      chats.remove(c);
+      notifyListeners();
+    });
   }
 
-  void deleteMessage(Chat c, Message m) {
-    c.messages.remove(m);
+  void deleteMessage(Chat c, Message m) => dissolve(c, [m]);
+
+  /// Takes messages out of a chat; the ones on screen fall to dust.
+  void dissolve(Chat c, List<Message> ms) {
+    final seen = <Message>{for (final m in ms) if (!m.leaving && Dust.burst(m.id)) m};
+    final now = {for (final m in ms) if (!seen.contains(m) && !m.leaving) m};
+    c.messages.removeWhere(now.contains);
+    for (final m in seen) {
+      m.leaving = true;
+    }
     notifyListeners();
+    if (seen.isEmpty) return;
+    Timer(Dust.gone, () {
+      c.messages.removeWhere(seen.contains);
+      notifyListeners();
+    });
   }
 
   void addMyStatus(StatusSlide s) {

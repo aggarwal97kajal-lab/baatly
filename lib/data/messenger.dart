@@ -1,3 +1,4 @@
+import '../widgets/dust.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'dart:isolate';
 import 'identities.dart';
@@ -491,9 +492,10 @@ class Messenger {
     final now = DateTime.now();
     var changed = false;
     for (final c in _s.chats) {
-      final before = c.messages.length;
-      c.messages.removeWhere((m) => m.expiresAt != null && m.expiresAt!.isBefore(now));
-      if (c.messages.length != before) changed = true;
+      final over = [for (final m in c.messages) if (m.expiresAt != null && m.expiresAt!.isBefore(now) && !m.leaving) m];
+      if (over.isEmpty) continue;
+      changed = true;
+      _s.dissolve(c, over);
     }
     if (changed) _s.changed();
   }
@@ -700,7 +702,7 @@ class Messenger {
     if (_syncNotesProfile()) _s.changed();
     try {
       final data = jsonEncode({
-        'chats': [..._s.chats.where((c) => c.isReal).map((c) => c.toJson()), ..._unread],
+        'chats': [..._s.chats.where((c) => c.isReal && !c.leaving).map((c) => c.toJson()), ..._unread],
         'peers': _peers.map((k, v) => MapEntry(k, v.toJson())),
       });
       final f = await _file(uid);
@@ -1831,7 +1833,7 @@ class Messenger {
         'ts': m.time.millisecondsSinceEpoch,
         if (ttl > 0) 'ttl': ttl,
         if (chat.topicById(m.topic) != null) 'tp': chat.topicById(m.topic)!.tag,
-        if (m.media != null) 'md': ({...m.media!}..removeWhere((k, _) => const {'orig', 'tr', 'tx', 'sched', 'paused'}.contains(k) || Capsules.localKeys.contains(k))),
+        if (m.media != null) 'md': ({...m.media!}..removeWhere((k, _) => const {'orig', 'tr', 'tx', 'sched', 'paused', 'shown', 'started'}.contains(k) || Capsules.localKeys.contains(k))),
       });
       if (!ok) {
         // They have no key yet: their phone may still be setting BAATLY up. Not for ever, though.
@@ -1903,7 +1905,7 @@ class Messenger {
     } else {
       final keep = chat.vanishKeep?.toSet();
       if (keep == null) return;
-      chat.messages.removeWhere((m) => !keep.contains(m.id) && m.media?['sched'] == null);
+      _s.dissolve(chat, [for (final m in chat.messages) if (!keep.contains(m.id) && m.media?['sched'] == null) m]);
       chat.vanishKeep = null;
     }
     _s.changed();
@@ -2268,6 +2270,7 @@ class Messenger {
       m.have = null;
       unawaited(MediaFiles.partial().then((d) => BigFiles.forget(d, m.id)).then((_) {}, onError: (_) {}));
     }
+    Dust.burst(m.id);
     m.deleted = true;
     m.reaction = null;
     m.reactions.clear();
@@ -2918,13 +2921,8 @@ class Messenger {
     unawaited(_deliver(chat, m));
   }
 
-  /// Uploads a photo for a channel post; returns the details followers need to open it.
-  Future<Map<String, dynamic>> uploadForChannel(String path) async {
-    final name = path.split('/').last;
-    final m = Message(id: _newId(), text: '', fromMe: true, time: DateTime.now(), kind: MsgKind.image, mediaPath: path, media: {'type': 'image', 'name': name, 'mime': MediaFiles.mime(name)});
-    await _uploadMedia(m);
-    return m.media!;
-  }
+  /// Uploads the photo of a channel post; its details, for the followers to open it, end up in [m].
+  Future<void> uploadForChannel(Message m) => _uploadMedia(m);
 
   // ------------------------------------------------------------------ cancel / resume file transfers
   final Set<String> _cancel = {};

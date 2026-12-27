@@ -56,6 +56,10 @@ class Message {
   set progress(double? v) => transfer.value = v;
   /// A big file that was stopped on the way: how much of it is here (or there), 0..1.
   double? have;
+  /// Deleted, and falling to dust right now (see Dust). Never saved.
+  bool leaving = false;
+  /// Sent to me as a spoiler and not tapped yet: shown nowhere but blurred in its chat.
+  bool get hidden => !fromMe && media?['sp'] == true && media?['shown'] != true;
   /// Stopped by a tap just now, so not a failure to report (not saved).
   bool stopped = false;
   /// Goes on where it was after a pause. Smaller files are quick and simply start again.
@@ -326,7 +330,10 @@ class Chat {
   bool get muted => mutedUntil != null && DateTime.now().isBefore(mutedUntil!);
   bool get mutedForever => mutedUntil != null && mutedUntil!.year >= 9999;
 
-  Message? get last => messages.isEmpty ? null : messages.last;
+  /// Deleted, and falling to dust right now. Never saved.
+  bool leaving = false;
+
+  Message? get last => messages.where((m) => !m.leaving).lastOrNull;
 
   bool get isReal => peerId != null || groupId != null || isBroadcast;
   /// Broadcast list: my messages go to each member in their own 1:1 chat.
@@ -374,7 +381,7 @@ class Chat {
         if (photo != null) 'photo': photo,
         if (disappear > 0) 'dis': disappear,
         if (mutedUntil != null) 'mute': mutedUntil!.millisecondsSinceEpoch,
-        'msgs': messages.map((m) => m.toJson()).toList(),
+        'msgs': [for (final m in messages) if (!m.leaving) m.toJson()],
       };
 
   factory Chat.fromJson(Map<String, dynamic> j) {

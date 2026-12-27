@@ -1,3 +1,7 @@
+import 'once_voice.dart';
+import '../../widgets/mini_bubble.dart';
+import '../../widgets/spoiler.dart';
+import '../../widgets/dust.dart';
 import '../../widgets/states.dart';
 import '../settings/identities_screen.dart';
 import 'screen_share_ui.dart';
@@ -61,7 +65,9 @@ import 'package:image_cropper/image_cropper.dart';
 
 class ChatScreen extends StatefulWidget {
   final Chat chat;
-  const ChatScreen({super.key, required this.chat});
+  /// "Reply privately": the group message being answered ('g' group, 'n' who, 't' what).
+  final Map<String, dynamic>? quote;
+  const ChatScreen({super.key, required this.chat, this.quote});
   @override
   State<ChatScreen> createState() => _ChatScreenState();
 }
@@ -70,6 +76,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _ctrl = TextEditingController();
   final _scroll = ScrollController();
   Message? _replyTo;
+  late Map<String, dynamic>? _quote = widget.quote;
   // WhatsApp-style selection: long-press a message.
   final Set<String> _sel = {};
   Message? _editing;
@@ -119,7 +126,8 @@ class _ChatScreenState extends State<ChatScreen> {
             await Clipboard.setData(ClipboardData(text: m.text));
             _toast('Message copied');
           }),
-        MessageAction(Icons.shortcut_rounded, 'Forward', () => picked(_forwardSelected)),
+        if (chat.isRealGroup && !m.fromMe && m.from != null) MessageAction(Icons.person_outline_rounded, 'Reply privately', () => _replyPrivately(m)),
+        if (m.media?['once'] != true) MessageAction(Icons.shortcut_rounded, 'Forward', () => picked(_forwardSelected)),
         if (m.kind == MsgKind.text && m.text.trim().isNotEmpty)
           m.media?['tr'] != null
               ? MessageAction(Icons.translate_rounded, 'Hide translation', () {
@@ -137,6 +145,23 @@ class _ChatScreenState extends State<ChatScreen> {
         MessageAction(Icons.delete_outline_rounded, 'Delete', () => picked(_deleteSelected), danger: true),
       ],
     );
+  }
+
+  /// Answers a group message in the private chat with whoever wrote it.
+  Future<void> _replyPrivately(Message m) async {
+    final to = await Messenger.instance.chatForUser(m.from!);
+    if (!mounted) return;
+    if (to == null) {
+      _toast("Couldn't open their chat. Check your internet.");
+      return;
+    }
+    final words = switch (m.kind) {
+      MsgKind.text => m.text.split('\n').where((l) => !l.startsWith('↪ ')).join(' ').trim(),
+      _ => messagePreview(m).$2,
+    };
+    final quote = {'g': chat.name, 'n': Messenger.instance.nameIn(chat, m.from!), 't': words.length > 160 ? '${words.substring(0, 160)}…' : words};
+    AppState.instance.openChat(to);
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(chat: to, quote: quote)));
   }
 
   void _onTapMsg(Message m) {
@@ -176,19 +201,21 @@ class _ChatScreenState extends State<ChatScreen> {
       _clearSel(); // Cancel also ends the selection
       return;
     }
-    for (final m in ms) {
-      if (r == 'all') {
+    if (r == 'all') {
+      for (final m in ms) {
         Messenger.instance.deleteForEveryone(chat, m);
-      } else {
-        AppState.instance.deleteMessage(chat, m);
       }
+    } else {
+      AppState.instance.dissolve(chat, ms);
     }
     _clearSel();
   }
 
   Future<void> _forwardSelected() async {
-    final ms = _selMsgs.where((m) => !m.deleted).toList();
+    final all = _selMsgs.where((m) => !m.deleted).toList();
+    final ms = all.where((m) => m.media?['once'] != true).toList();
     _clearSel();
+    if (all.length > ms.length) _toast("What can be opened once can't be forwarded");
     if (ms.length == 1) {
       await forwardMessage(context, ms.first);
     } else if (ms.isNotEmpty) {
@@ -322,6 +349,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _recording = false; // mic is live (holding or locked)
   bool _recLocked = false; // slid up: hands-free
   bool _recPaused = false;
+  bool _recOnce = false; // can be played one time
   bool _holding = false; // finger is still on the mic
   Offset _drag = Offset.zero; // finger travel while holding
   DateTime? _recStart; // start of the current (unpaused) stretch
@@ -345,9 +373,9 @@ class _ChatScreenState extends State<ChatScreen> {
     m.showSnackBar(SnackBar(content: Text(t), duration: duration));
   }
 
-  void _sendMedia(String path, MsgKind kind, {String caption = '', String? name, int seconds = 0, bool once = false}) {
+  void _sendMedia(String path, MsgKind kind, {String caption = '', String? name, int seconds = 0, bool once = false, bool spoiler = false}) {
     if (chat.isReal) {
-      Messenger.instance.sendMedia(chat, path: path, kind: kind, caption: caption, name: name, seconds: seconds, once: once);
+      Messenger.instance.sendMedia(chat, path: path, kind: kind, caption: caption, name: name, seconds: seconds, once: once, extra: spoiler && !once ? {'sp': true} : null);
     } else {
       final s = AppState.instance;
       chat.messages.add(Message(
@@ -383,10 +411,10 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     if (f == null || !mounted) return;
-    final r = await Navigator.of(context).push<(String, bool)>(MaterialPageRoute(builder: (_) => SendPhotoScreen(path: f!.path, to: chat.name)));
+    final r = await Navigator.of(context).push<(String, bool, bool)>(MaterialPageRoute(builder: (_) => SendPhotoScreen(path: f!.path, to: chat.name)));
     if (r == null) return;
     final kept = await _keep(f.path, f.name.isEmpty ? 'photo.jpg' : f.name);
-    _sendMedia(kept, MsgKind.image, caption: r.$1, name: 'photo.jpg', once: r.$2);
+    _sendMedia(kept, MsgKind.image, caption: r.$1, name: 'photo.jpg', once: r.$2, spoiler: r.$3);
   }
 
   void _sendSticker(String path) {
@@ -492,8 +520,9 @@ class _ChatScreenState extends State<ChatScreen> {
       _toast('Photos permission needed');
       return;
     }
-    if (f == null) return;
-    await _sendVideoPath(f.path, f.name);
+    if (f == null || !mounted) return;
+    final s = await Navigator.of(context).push<CameraShot>(MaterialPageRoute(builder: (_) => VideoReviewScreen(path: f!.path, to: chat.name)));
+    if (s != null) await _sendVideoPath(f.path, f.name, caption: s.caption, spoiler: s.spoiler);
   }
 
   Future<void> _openCamera() async {
@@ -501,15 +530,15 @@ class _ChatScreenState extends State<ChatScreen> {
     if (shots == null) return;
     for (final s in shots) {
       if (s.video) {
-        await _sendVideoPath(s.path, 'video.mp4', note: s.note, caption: s.caption);
+        await _sendVideoPath(s.path, 'video.mp4', note: s.note, caption: s.caption, spoiler: s.spoiler);
       } else {
         final kept = await _keep(s.path, s.path.toLowerCase().endsWith('.png') ? 'photo.png' : 'photo.jpg');
-        _sendMedia(kept, MsgKind.image, caption: s.caption, name: 'photo.jpg', once: s.once);
+        _sendMedia(kept, MsgKind.image, caption: s.caption, name: 'photo.jpg', once: s.once, spoiler: s.spoiler);
       }
     }
   }
 
-  Future<void> _sendVideoPath(String path, String pickedName, {bool note = false, String caption = ''}) async {
+  Future<void> _sendVideoPath(String path, String pickedName, {bool note = false, String caption = '', bool spoiler = false}) async {
     final f = XFile(path, name: pickedName);
     final size = await File(f.path).length();
     if (size > 500 * 1024 * 1024) {
@@ -550,7 +579,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final name = f.name.isEmpty ? 'video.mp4' : f.name;
     final kept = await _keep(src, name.toLowerCase().endsWith('.mp4') ? name : '$name.mp4');
     if (chat.isReal) {
-      Messenger.instance.sendMedia(chat, path: kept, kind: MsgKind.video, caption: caption, name: name, seconds: secs, extra: {if (thumb != null) 'thumb': thumb, if (note) 'note': true});
+      Messenger.instance.sendMedia(chat, path: kept, kind: MsgKind.video, caption: caption, name: name, seconds: secs, extra: {if (thumb != null) 'thumb': thumb, if (note) 'note': true, if (spoiler) 'sp': true});
     } else {
       _sendMedia(kept, MsgKind.video, name: name, seconds: secs);
     }
@@ -818,6 +847,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _ampSub?.cancel();
     _ampSub = null;
     final secs = _recElapsed.inMilliseconds / 1000;
+    final once = _recOnce;
     String? path;
     try {
       path = await _rec.stop();
@@ -827,6 +857,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _recording = false;
         _recLocked = false;
         _recPaused = false;
+        _recOnce = false;
         _holding = false;
         _drag = Offset.zero;
         _recStart = null;
@@ -841,7 +872,7 @@ class _ChatScreenState extends State<ChatScreen> {
       } catch (_) {}
       return;
     }
-    _sendMedia(path, MsgKind.voice, name: 'voice.m4a', seconds: secs.round().clamp(1, 1 << 30));
+    _sendMedia(path, MsgKind.voice, name: 'voice.m4a', seconds: secs.round().clamp(1, 1 << 30), once: once);
   }
 
   @override
@@ -857,6 +888,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) Messenger.instance.openChat(chat);
+      if (mounted && _quote != null) _focus.requestFocus();
     });
     AppState.instance.addListener(_autoTranslate);
     _autoTranslate();
@@ -944,10 +976,12 @@ class _ChatScreenState extends State<ChatScreen> {
     final topic = chat.openTopic ?? chat.topicById(_replyTo?.topic)?.id;
     final full = _replyTo == null ? text : '↪ ${_replyTo!.text.split('\n').first}\n$text';
     final lp = _lp != null && firstUrl(text) == _lp!['u'] ? _lp : null;
+    final quote = _replyTo == null ? _quote : null;
     _ctrl.clear();
     _lpTimer?.cancel();
     setState(() {
       _replyTo = null;
+      _quote = null;
       _lp = _lpFor = _lpOff = null;
     });
     final to = chat.sendTranslate;
@@ -955,11 +989,15 @@ class _ChatScreenState extends State<ChatScreen> {
       // "Translate what I send": they get it in their language, I see what I wrote under it.
       Translate.instance.run(text, to: to).then((r) {
         final out = _replyTo == null && !full.startsWith('↪ ') ? r.text : '${full.split('\n').first}\n${r.text}';
-        Messenger.instance.send(chat, out, extra: r.from == to ? null : {'orig': text}, topic: topic ?? '');
+        Messenger.instance.send(chat, out, extra: {if (r.from != to) 'orig': text, if (quote != null) 'gq': quote}, topic: topic ?? '');
       }).catchError((Object e) {
         _toast(e is TranslateError ? '${e.message} · sent as written' : "Couldn't translate · sent as written");
         AppState.instance.send(chat, full, lp: lp, topic: topic ?? '');
       });
+      return;
+    }
+    if (quote != null && chat.isReal) {
+      Messenger.instance.send(chat, full, lp: lp, extra: {'gq': quote}, topic: topic ?? '');
       return;
     }
     AppState.instance.send(chat, full, lp: lp, topic: topic ?? '');
@@ -1381,6 +1419,13 @@ class _ChatScreenState extends State<ChatScreen> {
               paused: _recPaused,
               onCancel: () => _stopRecording(send: false),
               onPause: _togglePause,
+              once: _recOnce,
+              onOnce: chat.isReal && !chat.isNotes && !chat.isBroadcast
+                  ? () {
+                      setState(() => _recOnce = !_recOnce);
+                      _toast(_recOnce ? 'Can be played once' : 'Can be played any time', duration: const Duration(milliseconds: 1400));
+                    }
+                  : null,
               onSend: () => _stopRecording(send: true),
             )
           else if (Messenger.instance.isBlocked(chat.peerId))
@@ -1511,11 +1556,13 @@ class _ChatScreenState extends State<ChatScreen> {
             },
             ctrl: _ctrl,
             replyTo: _replyTo,
+            quote: _replyTo == null ? _quote : null,
             editing: _editing,
             onCancelReply: () {
               if (_editing != null) _ctrl.clear();
               setState(() {
                 _replyTo = null;
+                _quote = null;
                 _editing = null;
               });
             },
@@ -1694,6 +1741,7 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
         ? null
         : Padding(padding: const EdgeInsets.fromLTRB(6, 6, 6, 0), child: LinkText(m.text, style: TextStyle(fontSize: 16, letterSpacing: -0.2, color: fg, height: 1.32), linkColor: me ? fg : context.primary));
     final accent = me ? fg : context.primary;
+    Widget spoil(Widget w) => m.media?['sp'] == true ? SpoilerCover(key: ValueKey('sp_${m.id}'), m: m, child: w) : w;
     if (m.deleted) {
       content = Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(Icons.block_rounded, size: 16, color: fg.withOpacity(0.7)),
@@ -1705,6 +1753,8 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
       content = StickerContent(m: m);
     } else if (m.kind == MsgKind.image && m.media?['once'] == true) {
       content = ViewOnceContent(chat: widget.chat, m: m, fg: fg);
+    } else if (m.kind == MsgKind.voice && m.media?['once'] == true) {
+      content = OnceVoiceContent(chat: widget.chat, m: m, fg: fg, accent: accent);
     } else if (m.kind == MsgKind.poll) {
       content = PollContent(chat: widget.chat, m: m, fg: fg, accent: accent);
     } else if (m.kind == MsgKind.checklist) {
@@ -1722,9 +1772,9 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
     } else if (m.kind == MsgKind.event) {
       content = EventContent(m: m, fg: fg);
     } else if (m.kind == MsgKind.video) {
-      content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [VideoContent(m: m, fg: fg), if (caption != null) caption]);
+      content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [spoil(VideoContent(m: m, fg: fg)), if (caption != null) caption]);
     } else if (m.kind == MsgKind.image) {
-      content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [ImageContent(m: m, fg: fg, onOpen: () => ChatPhotoScreen.open(context, widget.chat, m, onReply: widget.onReply)), if (caption != null) caption]);
+      content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [spoil(ImageContent(m: m, fg: fg, onOpen: () => ChatPhotoScreen.open(context, widget.chat, m, onReply: widget.onReply))), if (caption != null) caption]);
     } else if (m.kind == MsgKind.doc && const {'mp3', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'flac', 'amr'}.contains(MediaFiles.ext((m.media?['name'] as String?) ?? ''))) {
       // Audio files play right in the chat, like WhatsApp.
       content = VoiceContent(m: m, fg: fg, accent: me ? fg : context.primary);
@@ -1763,6 +1813,11 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
             ),
             child: Text(lines.first.substring(2), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: fg.withOpacity(0.85))),
           ),
+        if (m.media?['gq'] is Map)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: GroupQuote(q: (m.media!['gq'] as Map).cast<String, dynamic>(), fg: fg, accent: me ? fg : context.primary),
+          ),
         if (m.media?['sr'] is Map)
           StoryLink(
             open: () => openRepliedStatus(context, '${(m.media!['sr'] as Map)['id']}', near: m.time),
@@ -1792,7 +1847,7 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
     }
 
     final bare = !m.deleted &&
-        ((m.kind == MsgKind.image && m.media?['stk'] == true) || (m.kind == MsgKind.text && m.media?['sr'] == null && m.media?['mention'] == null && isBigEmoji(m.text)));
+        ((m.kind == MsgKind.image && m.media?['stk'] == true) || (m.kind == MsgKind.text && m.media?['sr'] == null && m.media?['gq'] == null && m.media?['mention'] == null && isBigEmoji(m.text)));
     if (bare && m.kind == MsgKind.text) content = Text(m.text.trim(), style: const TextStyle(fontSize: 56, height: 1.15));
     final metaFg = bare ? bc.muted : fg;
     // Photo / video without a caption: time sits on the picture, like WhatsApp.
@@ -1801,7 +1856,7 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
         m.media?['once'] != true &&
         m.media?['stk'] != true &&
         m.text.trim().isEmpty;
-    final short = !bare && !m.deleted && m.kind == MsgKind.text && !m.text.contains('\n') && !['sr', 'mention', 'lp', 'tr', 'orig'].any((k) => m.media?[k] != null);
+    final short = !bare && !m.deleted && m.kind == MsgKind.text && !m.text.contains('\n') && !['sr', 'mention', 'lp', 'tr', 'orig', 'gq'].any((k) => m.media?[k] != null);
     Widget metaRow(Color c) => Row(mainAxisSize: MainAxisSize.min, children: [
           if (m.media?['ed'] == true) ...[Text('Edited ', style: TextStyle(fontSize: 10.5, fontStyle: FontStyle.italic, color: c.withOpacity(0.7)))],
           if (m.starred) ...[Icon(Icons.star_rounded, size: 12, color: c.withOpacity(0.8)), const SizedBox(width: 3)],
@@ -1925,6 +1980,12 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
             ),
           ]);
 
+    final shown = m.leaving
+        ? DustSettle(key: ValueKey('gap_${m.id}'), id: m.id)
+        : m.deleted
+            ? DustSettle(key: ValueKey('was_${m.id}'), id: m.id, child: Dustable(id: m.id, child: withReaction))
+            : Dustable(id: m.id, child: withReaction);
+
     return FadeTransition(
       opacity: _a,
       child: SlideTransition(
@@ -1945,8 +2006,8 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
                   child: IgnorePointer(
                     ignoring: widget.selecting,
                     child: m.error == null
-                        ? withReaction
-                        : Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [withReaction, notSent(m)]),
+                        ? shown
+                        : Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [shown, notSent(m)]),
                   ),
                 ),
               ),
@@ -1962,6 +2023,7 @@ class _Composer extends StatelessWidget {
   final TextEditingController ctrl;
   final Message? replyTo;
   final Message? editing;
+  final Map<String, dynamic>? quote;
   final VoidCallback onCancelReply;
   final VoidCallback onSend;
   final VoidCallback? onScheduleSend;
@@ -1981,6 +2043,7 @@ class _Composer extends StatelessWidget {
     required this.emojiOpen,
     required this.ctrl,
     required this.replyTo,
+    this.quote,
     this.editing,
     required this.onCancelReply,
     required this.onSend,
@@ -2017,6 +2080,16 @@ class _Composer extends StatelessWidget {
                     Text(editing!.text.split('\n').last, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: bc.muted)),
                   ]),
                 ),
+                IconButton(onPressed: onCancelReply, icon: Icon(Icons.close_rounded, size: 18, color: bc.muted)),
+              ]),
+            ),
+          if (quote != null && editing == null)
+            Container(
+              margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              padding: const EdgeInsets.fromLTRB(8, 7, 2, 7),
+              decoration: BoxDecoration(color: bc.raised, borderRadius: BorderRadius.circular(18)),
+              child: Row(children: [
+                Expanded(child: GroupQuote(q: quote!, fg: bc.text, accent: context.primary)),
                 IconButton(onPressed: onCancelReply, icon: Icon(Icons.close_rounded, size: 18, color: bc.muted)),
               ]),
             ),
@@ -2384,8 +2457,9 @@ class _HoldingStrip extends StatelessWidget {
 class _RecordingBar extends StatelessWidget {
   final Duration elapsed;
   final List<double> amps;
-  final bool paused;
+  final bool paused, once;
   final VoidCallback onCancel, onPause, onSend;
+  final VoidCallback? onOnce;
   const _RecordingBar({
     required this.elapsed,
     required this.amps,
@@ -2393,6 +2467,8 @@ class _RecordingBar extends StatelessWidget {
     required this.onCancel,
     required this.onPause,
     required this.onSend,
+    this.once = false,
+    this.onOnce,
   });
   @override
   Widget build(BuildContext context) {
@@ -2428,6 +2504,10 @@ class _RecordingBar extends StatelessWidget {
                 label: Text(paused ? 'Resume' : 'Pause', style: const TextStyle(color: Color(0xFFE53935), fontWeight: FontWeight.w600)),
               ),
               const Spacer(),
+              if (onOnce != null) ...[
+                IconButton(tooltip: 'Play once', isSelected: once, onPressed: onOnce, icon: OnceBadge(color: once ? context.primary : bc.muted, filled: once)),
+                const SizedBox(width: 6),
+              ],
               GestureDetector(
                 onTap: onSend,
                 child: Container(
@@ -2627,7 +2707,7 @@ class _InfoBubble extends StatelessWidget {
     final label = switch (m.kind) {
       MsgKind.image => m.text.trim().isEmpty ? '📷 Photo' : '📷 ${m.text}',
       MsgKind.video => m.text.trim().isEmpty ? '🎥 Video' : '🎥 ${m.text}',
-      MsgKind.voice => '🎤 Voice message',
+      MsgKind.voice => m.media?['once'] == true ? '① Voice message' : '🎤 Voice message',
       MsgKind.doc => '📄 ${(m.media?['name'] as String?) ?? 'Document'}',
       MsgKind.location => '📍 Location',
       MsgKind.contact => '👤 ${(m.media?['name'] as String?) ?? 'Contact'}',

@@ -1,3 +1,4 @@
+import '../../widgets/dust.dart';
 import '../../widgets/states.dart';
 import '../../widgets/mini_bubble.dart';
 import '../chat/memory_lane_screen.dart';
@@ -503,10 +504,11 @@ class _ChatRow extends StatelessWidget {
     final time = chat.draft != null && chat.draftAt != null && chat.sortTime == chat.draftAt ? chatTime(chat.draftAt!) : (m == null ? '' : chatTime(m.time));
     final quiet = TextStyle(fontSize: 15, height: 1.3, color: bc.muted);
     final loud = TextStyle(fontSize: 15, height: 1.3, color: bc.text, fontWeight: FontWeight.w500);
+    if (chat.leaving) return DustSettle(id: 'chat:${chat.id}');
     return InkWell(
       onTap: () => _open(context),
       onLongPress: () => _menu(context),
-      child: Padding(
+      child: Dustable(id: 'chat:${chat.id}', child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
         child: Row(children: [
           GestureDetector(
@@ -560,7 +562,7 @@ class _ChatRow extends StatelessWidget {
             if (unread) CountBadge(chat.unread, quiet: chat.muted) else const SizedBox(height: 22),
           ]),
         ]),
-      ),
+      )),
     );
   }
 }

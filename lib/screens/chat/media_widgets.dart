@@ -1,3 +1,4 @@
+import '../../widgets/spoiler.dart';
 import '../../widgets/states.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -363,7 +364,7 @@ class SendPhotoScreen extends StatefulWidget {
 
 class _SendPhotoScreenState extends State<SendPhotoScreen> {
   final _c = TextEditingController();
-  bool _once = false;
+  bool _once = false, _spoiler = false;
   @override
   void dispose() {
     _c.dispose();
@@ -377,7 +378,8 @@ class _SendPhotoScreenState extends State<SendPhotoScreen> {
       appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: Text(widget.to)),
       body: SafeArea(
         child: Column(children: [
-          Expanded(child: Center(child: Image.file(File(widget.path), fit: BoxFit.contain))),
+          Expanded(child: Center(child: SpoilerPreview(on: _spoiler, child: Image.file(File(widget.path), fit: BoxFit.contain)))),
+          SpoilerSwitch(on: _spoiler, onChanged: (v) => setState(() => _spoiler = v)),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
             child: Row(children: [
@@ -425,7 +427,7 @@ class _SendPhotoScreenState extends State<SendPhotoScreen> {
                 heroTag: 'send-photo',
                 backgroundColor: Theme.of(context).colorScheme.primary,
                 foregroundColor: Colors.white,
-                onPressed: () => Navigator.pop(context, (_c.text.trim(), _once)),
+                onPressed: () => Navigator.pop(context, (_c.text.trim(), _once, _spoiler)),
                 child: const Icon(Icons.send_rounded),
               ),
             ]),

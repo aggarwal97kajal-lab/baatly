@@ -1,3 +1,4 @@
+import '../../widgets/dust.dart';
 import 'status_editor.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -375,7 +376,7 @@ class StatusViewer extends StatefulWidget {
   State<StatusViewer> createState() => _StatusViewerState();
 }
 
-class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderStateMixin {
+class _StatusViewerState extends State<StatusViewer> with TickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 5));
   int _i = 0;
   final _reply = TextEditingController();
@@ -385,6 +386,40 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
   int _hearts = 0;
 
   final _audio = StatusAudioPlayer();
+
+  // Two fingers: a closer look, for as long as they are on the screen. Not with a song playing.
+  final _zoom = ValueNotifier<(double, Offset)>((1, Offset.zero));
+  late final AnimationController _back = AnimationController(vsync: this, duration: const Duration(milliseconds: 220))
+    ..addListener(() {
+      final (z, o) = _from;
+      final v = 1 - Curves.easeOutCubic.transform(_back.value);
+      _zoom.value = (1 + (z - 1) * v, o * v);
+    });
+  (double, Offset) _from = (1, Offset.zero);
+  Offset? _grip;
+  bool _zooming = false;
+
+  void _pinch(ScaleUpdateDetails d, StatusSlide slide) {
+    if (d.pointerCount < 2 || slide.audio != null) return;
+    if (_grip == null) {
+      _back.stop();
+      _grip = d.localFocalPoint;
+      setState(() => _zooming = true);
+      _pause();
+    }
+    final z = d.scale.clamp(1.0, 5.0);
+    // The point between the fingers stays between them.
+    _zoom.value = (z, d.localFocalPoint - _grip! * z);
+  }
+
+  void _pinchEnd() {
+    if (_grip == null) return;
+    _grip = null;
+    _from = _zoom.value;
+    _back.forward(from: 0);
+    setState(() => _zooming = false);
+    _resume();
+  }
 
   @override
   void initState() {
@@ -423,7 +458,7 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
   }
 
   void _resume() {
-    if (_hold || _focus.hasFocus) return;
+    if (_hold || _zooming || _focus.hasFocus) return;
     _c.forward();
     _audio.resume();
   }
@@ -526,6 +561,7 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
       _resume();
       return;
     }
+    Dust.burst('story');
     AppState.instance.deleteMyStatus(slide);
     if (widget.item.slides.isEmpty) {
       Navigator.pop(context);
@@ -538,6 +574,8 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
   @override
   void dispose() {
     _audio.dispose();
+    _back.dispose();
+    _zoom.dispose();
     _c.dispose();
     _reply.dispose();
     _focus.dispose();
@@ -574,6 +612,8 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
         onTapUp: (d) => _focus.hasFocus ? _focus.unfocus() : d.globalPosition.dx < MediaQuery.of(context).size.width * 0.35 ? _prev() : _next(),
         onLongPressStart: (_) => _pause(),
         onLongPressEnd: (_) => _resume(),
+        onScaleUpdate: (d) => _pinch(d, slide),
+        onScaleEnd: (_) => _pinchEnd(),
         child: SafeArea(
           top: false,
           child: Column(children: [
@@ -581,7 +621,10 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
               child: ClipRRect(
                 borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
                 child: Stack(fit: StackFit.expand, children: [
-                  AnimatedSwitcher(
+                  ValueListenableBuilder<(double, Offset)>(
+                    valueListenable: _zoom,
+                    builder: (_, z, child) => Transform(transform: Matrix4.translationValues(z.$2.dx, z.$2.dy, 0)..multiply(Matrix4.diagonal3Values(z.$1, z.$1, 1)), child: child),
+                    child: Dustable(id: 'story', child: AnimatedSwitcher(
                     duration: Mitti.medium,
                     layoutBuilder: (now, before) => Stack(fit: StackFit.expand, children: [...before, if (now != null) now]),
                     child: slide.isPhoto
@@ -603,15 +646,15 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(color: Colors.white, fontSize: 34, fontWeight: FontWeight.w600, letterSpacing: -1, height: 1.2)),
                           ),
-                  ),
-                  const IgnorePointer(
+                  ))),
+                  if (!_zooming) const IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x8C000000), Color(0x00000000), Color(0x00000000), Color(0x99000000)], stops: [0, 0.2, 0.72, 1]),
                       ),
                     ),
                   ),
-                  if (slide.isPhoto && (slide.caption ?? '').isNotEmpty)
+                  if (!_zooming && slide.isPhoto && (slide.caption ?? '').isNotEmpty)
                     Positioned(
                       left: 24,
                       right: 24,
@@ -619,7 +662,7 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
                       child: Text(slide.caption!, textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 19, height: 1.3, letterSpacing: -0.4, fontWeight: FontWeight.w600, shadows: shade)),
                     ),
                   if (_hearts > 0) _HeartBurst(key: ValueKey(_hearts)),
-                  Positioned(
+                  if (!_zooming) Positioned(
                     left: 0,
                     right: 0,
                     top: MediaQuery.of(context).padding.top + 8,
@@ -1077,7 +1120,7 @@ void showMyUpdates(BuildContext context) {
             if (list.isEmpty)
               const Padding(padding: EdgeInsets.all(24), child: Text('No stories yet')),
             for (final st in list)
-              ListTile(
+              Dustable(key: ObjectKey(st), id: 'my:${identityHashCode(st)}', child: ListTile(
                 leading: StatusThumb(slide: st, size: 44),
                 title: Text(st.isPhoto ? ((st.caption ?? '').isEmpty ? 'Photo' : st.caption!) : (st.text ?? ''), maxLines: 1, overflow: TextOverflow.ellipsis),
                 subtitle: Text(st.uploading
@@ -1092,10 +1135,13 @@ void showMyUpdates(BuildContext context) {
                   IconButton(
                     icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFE5392F)),
                     tooltip: 'Delete',
-                    onPressed: () => s.deleteMyStatus(st),
+                    onPressed: () {
+                      Dust.burst('my:${identityHashCode(st)}');
+                      s.deleteMyStatus(st);
+                    },
                   ),
                 ]),
-              ),
+              )),
             ListTile(
               leading: CircleAvatar(backgroundColor: sheet.primary, child: const Icon(Icons.add_rounded, color: Colors.white)),
               title: const Text('Add to your story', style: TextStyle(fontWeight: FontWeight.w700)),
