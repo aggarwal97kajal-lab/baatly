@@ -37,6 +37,14 @@ void main() {
     expect(ticks.single['ids'], ['t1', 't2']);
   });
 
+  test('Only those who may edit a group can pin in it', () {
+    Chat g(String who) => Chat(id: 'g', name: 'G', initials: 'G', colorIndex: 0, groupId: 'g', isGroup: true)
+      ..admins.addAll(['boss'])
+      ..editInfo = who;
+    expect([for (final x in ['all', 'admins']) for (final u in ['boss', 'riya']) Messenger.mayPin(g(x), u)], [true, true, true, false]);
+    expect(Messenger.mayPin(Chat(id: 'r', name: 'R', initials: 'R', colorIndex: 0, peerId: 'riya'), 'riya'), true);
+  });
+
   test('A message that cannot be sent says so, also after a restart', () {
     final m = Message(id: 'x', text: 'hi', fromMe: true, time: DateTime.now(), status: MsgStatus.sending)..error = 'Only admins can send messages to this group.';
     expect(Message.fromJson(jsonDecode(jsonEncode(m.toJson())) as Map<String, dynamic>).error, m.error);

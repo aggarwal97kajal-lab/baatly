@@ -34,7 +34,7 @@ import { signOutSockets, chatRoute, profileChanged } from './chat';
 import { pushConfigured } from './fcm';
 import { deleteUserStatuses, expireStatuses, statusRoute } from './status';
 import { expireMedia, mediaConfigured, mediaRoute } from './media';
-import { groupRoute } from './groups';
+import { groupEvent, groupRoute } from './groups';
 import { birthdayRoute } from './birthdays';
 import { callRoute } from './calls';
 import { groupCallRoute } from './gcalls';
@@ -44,7 +44,7 @@ import { supportRoute } from './support';
 import { channelRoute } from './channels';
 import { truecallerUser } from './truecaller';
 import { checkPinTicket, needsPin, startPinReset, twoStepRoute } from './twostep';
-import { cleanupRateLimits, safetyRoute } from './safety';
+import { cleanOld, cleanupRateLimits, safetyRoute } from './safety';
 
 type User = { id: string; phone: string; name: string; username: string | null; about: string; created_at: number };
 type Ctx = { req: Request; env: Env; url: URL; later?: (p: Promise<unknown>) => void };
@@ -449,6 +449,7 @@ async function resetPasskeys(c: Ctx) {
 async function deleteAccount(c: Ctx) {
   const { user } = await requireUser(c);
   await deleteUserStatuses(c.env, user.id);
+  const groups = (await c.env.DB.prepare('SELECT group_id FROM group_members WHERE user_id = ?').bind(user.id).all<{ group_id: string }>()).results.map((x) => x.group_id);
   await c.env.DB.batch([
     c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM passkeys WHERE user_id = ?').bind(user.id),
@@ -467,9 +468,23 @@ async function deleteAccount(c: Ctx) {
     c.env.DB.prepare('DELETE FROM identity_people WHERE user_id = ? OR person_id = ?').bind(user.id, user.id),
     c.env.DB.prepare('DELETE FROM blocks WHERE user_id = ? OR blocked_id = ?').bind(user.id, user.id),
     c.env.DB.prepare('DELETE FROM challenges WHERE user_id = ?').bind(user.id),
+    c.env.DB.prepare('DELETE FROM mutes WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
   ]);
   await signOutSockets(c.env, user.id, {});
+  // Scheduled messages and reminders wait in the person's own hub.
+  await c.env.HUB.get(c.env.HUB.idFromName(user.id)).fetch('https://hub/forget', { method: 'POST' });
+  if (groups.length) {
+    // A group whose only admin left: the oldest member takes over.
+    await c.env.DB.prepare(
+      `UPDATE group_members SET role = 'admin' WHERE (group_id, user_id) IN (
+         SELECT g.value, (SELECT x.user_id FROM group_members x WHERE x.group_id = g.value ORDER BY x.added_at, x.rowid LIMIT 1) FROM json_each(?) g
+          WHERE NOT EXISTS (SELECT 1 FROM group_members a WHERE a.group_id = g.value AND a.role = 'admin'))`,
+    )
+      .bind(JSON.stringify(groups))
+      .run();
+    c.later?.(Promise.all(groups.map((g) => groupEvent(c.env, g, { action: 'left', actor: user.id, targets: [user.id] }))));
+  }
   return json({ ok: true });
 }
 
@@ -658,12 +673,14 @@ async function secureHtml(r: Response): Promise<Response> {
 }
 
 export default {
-  async scheduled(_ev: ScheduledController, env: Env): Promise<void> {
+  async scheduled(ev: ScheduledController, env: Env): Promise<void> {
     await logCtx.run({ rid: `cron-${randomId(6)}`, route: 'cron' }, async () => {
       const jobs: [string, () => Promise<unknown>][] = [
         ['statuses', () => expireStatuses(env)],
         ['media', () => expireMedia(env)],
         ['rate limits', () => cleanupRateLimits(env)],
+        // 2:30 at night in India.
+        ['old rows', async () => void (new Date(ev.scheduledTime).getUTCHours() === 21 && (await cleanOld(env)))],
         [
           'health',
           async () => {

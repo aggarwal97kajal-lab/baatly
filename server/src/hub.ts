@@ -108,6 +108,12 @@ export class UserHub extends DurableObject<Env> {
       await this.jobs.add(b.jobs, b.delayMs);
       return Response.json({ ok: true });
     }
+    if (url.pathname === '/forget') {
+      // The account is deleted: nothing it had planned may still go out.
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      return Response.json({ ok: true });
+    }
     if (url.pathname === '/gate-reset') {
       const { other } = (await req.json()) as { other: string };
       await this.ctx.storage.delete('g:' + other);

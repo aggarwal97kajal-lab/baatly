@@ -21,6 +21,7 @@ export async function statusRoute(c: Ctx, me: Me, m: string, p: string): Promise
     const body = String(b.body ?? '');
     if (!body) throw new HttpError(400, 'BAD_STATUS');
     if (body.length > MAX_BODY) throw new HttpError(413, 'STATUS_TOO_LARGE', 'This photo is too large. Try a smaller one.');
+    await limit(env, 'story', me.id, 100, 86400, 'You can post up to 100 stories a day. Please try again tomorrow.');
     const all = Object.entries(b.keys ?? {}).filter(([v, k]) => typeof v === 'string' && typeof k === 'string' && k.length < 2000);
     const keys: [string, string][] = [];
     for (const kv of all) if (kv[0] === me.id || !(await blocked(env, me.id, kv[0]))) keys.push(kv);
@@ -77,6 +78,7 @@ export async function statusRoute(c: Ctx, me: Me, m: string, p: string): Promise
          LEFT JOIN user_keys uk ON uk.user_id = s.owner_id
          LEFT JOIN status_views v ON v.status_id = s.id AND v.viewer_id = ?
         WHERE k.viewer_id = ? AND s.owner_id != ? AND s.expires_at > ?
+          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = s.owner_id AND b.blocked_id = k.viewer_id) OR (b.user_id = k.viewer_id AND b.blocked_id = s.owner_id))
         ORDER BY s.created_at
         LIMIT 1000`,
     )
@@ -114,8 +116,9 @@ export async function statusRoute(c: Ctx, me: Me, m: string, p: string): Promise
   const st = await env.DB.prepare('SELECT id, owner_id, expires_at FROM statuses WHERE id = ?').bind(id).first<{ id: string; owner_id: string; expires_at: number }>();
   if (!st || st.expires_at <= t) throw new HttpError(404, 'STATUS_GONE', 'This status is no longer available.');
   const mine = st.owner_id === me.id;
+  // Posted before the block: hidden all the same.
   const allowed =
-    mine || !!(await env.DB.prepare('SELECT 1 FROM status_keys WHERE status_id = ? AND viewer_id = ?').bind(id, me.id).first());
+    mine || (!!(await env.DB.prepare('SELECT 1 FROM status_keys WHERE status_id = ? AND viewer_id = ?').bind(id, me.id).first()) && !(await blocked(env, me.id, st.owner_id)));
   if (!allowed) throw new HttpError(404, 'STATUS_GONE', 'This status is no longer available.');
 
   if (m === 'GET' && sub === 'body') {
@@ -131,7 +134,6 @@ export async function statusRoute(c: Ctx, me: Me, m: string, p: string): Promise
   }
   if (m === 'POST' && sub === 'like') {
     if (mine) throw new HttpError(400, 'OWN_STATUS');
-    if (await blocked(env, me.id, st.owner_id)) throw new HttpError(404, 'STATUS_GONE', 'This status is no longer available.');
     await limit(env, 'like', me.id, 300, 3600);
     const on = (await readJson<{ on: boolean }>(c.req)).on !== false;
     const old = await env.DB.prepare('SELECT liked FROM status_views WHERE status_id = ? AND viewer_id = ?').bind(id, me.id).first<{ liked: number }>();
@@ -186,4 +188,12 @@ export async function deleteUserStatuses(env: Env, userId: string) {
   await deleteStatuses(env, r.results.map((x) => x.id));
   await env.DB.prepare('DELETE FROM status_keys WHERE viewer_id = ?').bind(userId).run();
   await env.DB.prepare('DELETE FROM status_views WHERE viewer_id = ?').bind(userId).run();
+}
+
+/** After a block: their stories disappear from each other's screens now, not at the next refresh. */
+export async function hideStories(env: Env, a: string, b: string) {
+  const r = await env.DB.prepare('SELECT s.id, s.owner_id, k.viewer_id FROM statuses s JOIN status_keys k ON k.status_id = s.id WHERE s.expires_at > ?1 AND ((s.owner_id = ?2 AND k.viewer_id = ?3) OR (s.owner_id = ?3 AND k.viewer_id = ?2)) LIMIT 200')
+    .bind(now(), a, b)
+    .all<{ id: string; owner_id: string; viewer_id: string }>();
+  await Promise.all(r.results.map((x) => push(env, x.viewer_id, { type: 'status', from: x.owner_id, id: x.id, deleted: true })));
 }

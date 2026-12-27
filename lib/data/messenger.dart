@@ -2176,10 +2176,25 @@ class Messenger {
     return ts is int && late.inDays < 3 && DateTime.fromMillisecondsSinceEpoch(ts).difference(m.time).inMinutes < minutes;
   }
 
+  /// The chat with message [id], if [from] is in it too.
+  Chat? _chatOf(String id, String from) {
+    for (final c in _s.chats) {
+      if (c.groupId == null ? c.peerId != from : c.members.isNotEmpty && !c.members.contains(from)) continue;
+      if (c.messages.any((m) => m.id == id)) return c;
+    }
+    return null;
+  }
+
+  /// Who may pin: both people in a chat; in a group whoever may edit it. The phone of the
+  /// sender checks this too, but that one could be running a changed BAATLY.
+  static bool mayPin(Chat c, String who) => c.groupId == null || c.editInfo == 'all' || c.admins.contains(who);
+
   void _onControl(String from, Map<String, dynamic> c, DateTime at) {
+    // Only in a chat they are in: knowing a message's number is not enough.
+    Message? find(String id) => _chatOf(id, from)?.messages.firstWhere((m) => m.id == id);
     if (c['rx'] is Map) {
       final v = (c['rx'] as Map).cast<String, dynamic>();
-      final m = _find(v['m'] as String? ?? '');
+      final m = find(v['m'] as String? ?? '');
       final e = v['e'] as String? ?? '';
       if (m != null && !m.deleted) {
         if (e.isEmpty || e.length > 16) {
@@ -2189,30 +2204,29 @@ class Messenger {
         }
       }
     } else if (c['del'] is String) {
-      final m = _find(c['del'] as String);
+      final m = find(c['del'] as String);
       // Only the sender can delete it, and only for a short while.
       if (m != null && !m.fromMe && (m.from == null || m.from == from) && _inTime(m, at, c['ts'], 10)) {
         _wipe(m);
       }
     } else if (c['edit'] is Map) {
       final v = (c['edit'] as Map).cast<String, dynamic>();
-      final m = _find(v['id'] as String? ?? '');
+      final m = find(v['id'] as String? ?? '');
       // Only the sender can edit, and only for a short while.
       if (m != null && !m.fromMe && !m.deleted && (m.from == null || m.from == from) && _inTime(m, at, c['ts'], 20)) {
         m.text = (v['t'] as String? ?? m.text);
         (m.media ??= <String, dynamic>{})['ed'] = true;
       }
     } else if (c['opened'] is String) {
-      final m = _find(c['opened'] as String);
+      final m = find(c['opened'] as String);
       if (m != null && m.fromMe) m.opened = true;
     } else if (c['pin'] is String || c['unpin'] is String) {
       final id = (c['pin'] ?? c['unpin']) as String;
-      for (final ch in _s.chats) {
-        if (ch.messages.any((m) => m.id == id)) ch.pinnedId = c['pin'] is String ? id : null;
-      }
+      final ch = _chatOf(id, from);
+      if (ch != null && mayPin(ch, from)) ch.pinnedId = c['pin'] is String ? id : null;
     } else if (c['live'] is Map) {
       final v = (c['live'] as Map).cast<String, dynamic>();
-      final m = _find(v['m'] as String? ?? '');
+      final m = find(v['m'] as String? ?? '');
       if (m != null && m.kind == MsgKind.location && !m.fromMe) {
         if (v['stop'] == true) {
           m.media!['stopped'] = true;
@@ -2224,22 +2238,22 @@ class Messenger {
       }
     } else if (c['ss'] is Map) {
       final v = (c['ss'] as Map).cast<String, dynamic>();
-      final m = _find(v['m'] as String? ?? '');
+      final m = find(v['m'] as String? ?? '');
       if (m != null && m.kind == MsgKind.screen && !m.fromMe) {
         m.media!['secs'] = v['secs'];
         screenEnded(m.id);
       }
     } else if (c['cl'] is Map) {
       final v = (c['cl'] as Map).cast<String, dynamic>();
-      final m = _find(v['m'] as String? ?? '');
+      final m = find(v['m'] as String? ?? '');
       if (m != null && m.kind == MsgKind.checklist) _applyChecklist(from, m, v);
     } else if (c['hs'] is Map) {
       final v = (c['hs'] as Map).cast<String, dynamic>();
-      final m = _find(v['m'] as String? ?? '');
+      final m = find(v['m'] as String? ?? '');
       if (m != null && m.kind == MsgKind.ledger) _applyLedger(from, m, v);
     } else if (c['vote'] is Map) {
       final v = (c['vote'] as Map).cast<String, dynamic>();
-      final m = _find(v['m'] as String? ?? '');
+      final m = find(v['m'] as String? ?? '');
       if (m != null && m.kind == MsgKind.poll) {
         final votes = ((m.media!['votes'] as Map?) ?? {}).cast<String, dynamic>();
         votes[from] = [for (final x in (v['c'] as List? ?? [])) (x as num).toInt()];
@@ -2832,10 +2846,7 @@ class Messenger {
     final old = chat.pinnedId;
     chat.pinnedId = m?.id;
     _s.changed();
-    if (!chat.isReal) return;
-    try {
-      await _sendPayload(chat, _newId(), m == null ? {'unpin': old ?? ''} : {'pin': m.id}, silent: true);
-    } catch (_) {}
+    await _tell(chat, m == null ? {'unpin': old ?? ''} : {'pin': m.id});
   }
 
   Future<void> _syncGroupPhoto(Chat chat, int ver) async {
