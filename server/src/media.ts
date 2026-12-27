@@ -1,3 +1,4 @@
+import { limit } from './safety';
 import { Env, HttpError, json, now, randomId } from './util';
 
 type Me = { id: string };
@@ -6,7 +7,16 @@ type Ctx = { req: Request; env: Env; url: URL };
 const MAX = 64 * 1024 * 1024; // single-request upload (small files)
 const BIG_MAX = 2 * 1024 * 1024 * 1024 + 64 * 1024 * 1024; // 2 GB (+ encryption overhead), sent in parts
 const PART_MAX = 12 * 1024 * 1024; // one encrypted 8 MB chunk per part, with room to spare
+/** Per person: more than anyone sends by hand, so a script can't fill the storage (which costs money). */
+const DAY_MAX = 10 * 1024 * 1024 * 1024;
+const PARTS = Math.ceil(BIG_MAX / (8 * 1024 * 1024)) + 1;
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000; // ciphertext kept 30 days for late downloads
+
+async function room(env: Env, me: string, size: number) {
+  await limit(env, 'file', me, 1000, 3600);
+  const r = await env.DB.prepare('SELECT COALESCE(SUM(size), 0) AS n FROM media WHERE owner_id = ? AND created_at > ?').bind(me, now() - 86_400_000).first<{ n: number }>();
+  if ((r?.n ?? 0) + size > DAY_MAX) throw new HttpError(429, 'DAY_FULL', 'You can send up to 10 GB of files a day. Please try again tomorrow.');
+}
 
 export function mediaConfigured(env: Env) {
   return !!env.MEDIA;
@@ -19,6 +29,7 @@ export async function mediaRoute(c: Ctx, me: Me, m: string, p: string): Promise<
   if (m === 'POST' && p === '/v1/media') {
     const len = Number(c.req.headers.get('content-length') ?? '0');
     if (len > MAX) throw new HttpError(413, 'FILE_TOO_LARGE', 'Files up to 64 MB can be sent.');
+    await room(env, me.id, len);
     const body = await c.req.arrayBuffer();
     if (body.byteLength === 0) throw new HttpError(400, 'EMPTY_FILE');
     if (body.byteLength > MAX) throw new HttpError(413, 'FILE_TOO_LARGE', 'Files up to 64 MB can be sent.');
@@ -34,6 +45,7 @@ export async function mediaRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     const size = Number(b.size ?? 0);
     if (!(size > 0)) throw new HttpError(400, 'EMPTY_FILE');
     if (size > BIG_MAX) throw new HttpError(413, 'FILE_TOO_LARGE', 'Files up to 2 GB can be sent.');
+    await room(env, me.id, size);
     const id = randomId(18);
     const mp = await env.MEDIA.createMultipartUpload(`m/${id}`, { httpMetadata: { contentType: 'application/octet-stream' } });
     return json({ id, upload: mp.uploadId });
@@ -42,7 +54,7 @@ export async function mediaRoute(c: Ctx, me: Me, m: string, p: string): Promise<
   if (m === 'PUT' && bp) {
     const upload = c.url.searchParams.get('u') ?? '';
     const n = Number(bp[2]);
-    if (!upload || n < 1 || n > 10000) throw new HttpError(400, 'BAD_PART');
+    if (!upload || n < 1 || n > PARTS) throw new HttpError(400, 'BAD_PART');
     const len = Number(c.req.headers.get('content-length') ?? '0');
     if (len > PART_MAX) throw new HttpError(413, 'PART_TOO_LARGE');
     const body = await c.req.arrayBuffer();

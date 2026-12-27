@@ -3,7 +3,9 @@ import { call, login, sql, wait, type User } from './helpers';
 
 let a: User, b: User, c: User;
 beforeAll(async () => {
+  sql('DELETE FROM otp_requests'); // the limit per address is shared by all tests
   [a, b, c] = [await login('9811000001'), await login('9811000002'), await login('9811000003')];
+  sql('DELETE FROM otp_requests');
 });
 const ids = (r: { group: { members: { id: string }[] } }) => r.group.members.map((x) => x.id);
 

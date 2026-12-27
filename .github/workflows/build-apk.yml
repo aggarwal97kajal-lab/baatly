@@ -73,6 +73,9 @@ jobs:
           test -n "$TC"
           sed -i "s|</application>|    <meta-data android:name=\"com.truecaller.android.sdk.ClientId\" android:value=\"$TC\"/>\n    </application>|" android/app/src/main/AndroidManifest.xml
           grep -n "truecaller" android/app/src/main/AndroidManifest.xml
+          # Android must not copy chats and the login to Google's backup or to a new phone by itself.
+          sed -i '0,/<manifest /s|<manifest |<manifest xmlns:tools="http://schemas.android.com/tools" |; 0,/<application/s|<application|<application android:allowBackup="false" android:dataExtractionRules="@xml/no_copies" tools:replace="android:allowBackup"|' android/app/src/main/AndroidManifest.xml
+          grep -n "xmlns:tools" android/app/src/main/AndroidManifest.xml && grep -n 'allowBackup="false"' android/app/src/main/AndroidManifest.xml
           cp android_overrides/proguard-rules.pro android/app/proguard-rules.pro
           # The Truecaller plugin names itself through generated resources, which new Android builds switch off.
           printf '\nandroid.defaults.buildfeatures.resvalues=true\n' >> android/gradle.properties

@@ -291,11 +291,12 @@ class _CallScreenState extends State<CallScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Stack(alignment: Alignment.center, children: [
             Avatar(initials: initials, colorIndex: color, photo: photo, size: 132),
-            const SizedBox.square(
+            SizedBox.square(
               dimension: 132,
               child: DecoratedBox(
-                decoration: BoxDecoration(shape: BoxShape.circle, color: Color(0x8C000000)),
-                child: Icon(Icons.pause_rounded, color: Colors.white, size: 56),
+                // Over initials it would be a jumble: only a photo shows through.
+                decoration: BoxDecoration(shape: BoxShape.circle, color: photo == null ? const Color(0xFF241C18) : const Color(0x8C000000)),
+                child: const Icon(Icons.pause_rounded, color: Colors.white, size: 56),
               ),
             ),
           ]),

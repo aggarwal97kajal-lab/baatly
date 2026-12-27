@@ -44,14 +44,14 @@ const PRIVACY = `<h1>Privacy Policy</h1><p class="d">Last updated ${UPDATED}</p>
 <li><b>Channels</b>: posts there are public and are not end-to-end encrypted.</li>
 <li><b>Help requests and reports</b>: what you write to us, and messages someone chooses to send us with a report.</li></ul>
 <h2>Your contacts</h2><p>If you allow it, BAATLY sends the phone numbers from your phone book to our server to find who is here. We keep the matches, not the rest of the list.</p>
-<h2>How long</h2><p>Encrypted messages wait on our server until they are delivered, then they are removed. Encrypted photos and files stay up to 30 days, so they can still be downloaded. Stories go after 24 hours. Profile and account details stay until you change or delete them.</p>
+<h2>How long</h2><p>Encrypted messages wait on our server until they are delivered, then they are removed. Messages nobody collects go after 60 days, call records after 30. Encrypted photos and files stay up to 30 days, so they can still be downloaded. Stories go after 24 hours. Profile and account details stay until you change or delete them.</p>
 <h2>Who helps us</h2><p>These companies handle some data so that BAATLY works. We don't sell your data and there are no ads.</p>
 <ul><li>Cloudflare: our server and storage</li><li>Google: notifications (who wrote to you, and the message still encrypted), and your backup if you choose Google Drive</li>
 <li>StartMessaging or Message Central (SMS companies): your number, to send the sign-in code</li><li>Truecaller: if you choose to sign in with it, it gives us your verified number and name</li>
 <li>Ola Maps: the map areas you look at when you use a map</li><li>Klipy: what you type when you search for GIFs</li><li>Resend: help requests you send us by e-mail</li></ul>
 <h2>Your choices</h2>
 <ul><li>In Privacy you decide who sees your number, last seen, photo, about and stories, and whether people can find you by username.</li>
-<li>You, Account, Delete my account removes your account, profile, contacts and stories from our server. Messages you already sent stay with the people who received them. Sign-in records, reports and help requests may be kept longer to prevent misuse and meet legal duties.</li>
+<li>You, Account, Delete my account removes your account, profile, contacts, stories and scheduled messages from our server. Encrypted files you sent go within 30 days. Messages you already sent stay with the people who received them. Sign-in records, reports and help requests may be kept longer to prevent misuse and meet legal duties.</li>
 <li>To see or correct what we have about you, or to complain, contact us.</li></ul>
 <h2>Children</h2><p>BAATLY isn't meant for children under 13. Under 18, use it only if a parent or guardian agrees.</p>
 <h2>Changes</h2><p>If this policy changes, the new version appears here with a new date.</p>
