@@ -36,21 +36,20 @@ class TopicBar extends StatelessWidget {
                 onTap: onTap,
                 onLongPress: onLongPress,
                 child: Container(
-                  constraints: const BoxConstraints(minWidth: 44, maxWidth: 220),
+                  constraints: const BoxConstraints(minWidth: 48, maxWidth: 220),
                   padding: const EdgeInsets.symmetric(horizontal: 15),
-                  alignment: Alignment.center,
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
                     Flexible(
                       child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, letterSpacing: -0.2, fontWeight: FontWeight.w500, color: on ? (color == bc.text ? bc.bg : Colors.white) : bc.text)),
                     ),
                     if (unread > 0)
                       Container(
                         margin: const EdgeInsets.only(left: 7),
+                        height: 20,
+                        constraints: const BoxConstraints(minWidth: 20),
                         padding: const EdgeInsets.symmetric(horizontal: 6),
-                        constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-                        alignment: Alignment.center,
                         decoration: BoxDecoration(color: context.primary, borderRadius: BorderRadius.circular(10)),
-                        child: Text(unread > 99 ? '99+' : '$unread', style: TextStyle(fontSize: 12, height: 1.1, fontWeight: FontWeight.w600, color: context.onPrimary)),
+                        child: Center(widthFactor: 1, child: Text(unread > 99 ? '99+' : '$unread', style: TextStyle(fontSize: 12, height: 1.1, fontWeight: FontWeight.w600, color: context.onPrimary))),
                       ),
                   ]),
                 ),

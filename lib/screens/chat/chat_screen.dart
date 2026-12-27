@@ -132,6 +132,7 @@ class _ChatScreenState extends State<ChatScreen> {
           Messenger.instance.reminders.containsKey(m.id)
               ? MessageAction(Icons.notifications_off_outlined, 'Remove reminder', () => Messenger.instance.clearReminder(m))
               : MessageAction(Icons.notifications_none_rounded, 'Remind me', () => remindMe(context, chat, m)),
+        if (chat.liveTopics.isNotEmpty && !sched && Messenger.instance.canUseTopics(chat)) MessageAction(Icons.label_outline_rounded, 'Move to topic', () => moveMessages(context, chat, [m])),
         MessageAction(Icons.check_circle_outline_rounded, 'Select, pin, more', () => setState(() => _sel.add(m.id))),
         MessageAction(Icons.delete_outline_rounded, 'Delete', () => picked(_deleteSelected), danger: true),
       ],
@@ -1810,6 +1811,19 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
           Text(m.media?['sched'] != null ? dayTime(m.time) : hhmm(m.time), style: TextStyle(fontSize: 10.5, color: c.withOpacity(0.85))),
           if (me && !m.deleted) ...[const SizedBox(width: 4), Ticks(status: m.status, color: c == Colors.white ? Colors.white : (bare ? bc.muted : fg), readColor: bare || c == Colors.white ? const Color(0xFF6FC3FF) : bc.readTick)],
         ]);
+    final topic = m.deleted || widget.chat.openTopic != null ? null : widget.chat.topicById(m.topic);
+    final sender = !me && widget.chat.isGroup ? m.from : null;
+    if (topic != null || sender != null) {
+      Widget label(String t, Color c) => Padding(
+            padding: overlayMeta ? const EdgeInsets.fromLTRB(9, 3, 9, 4) : const EdgeInsets.only(bottom: 3),
+            child: Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c)),
+          );
+      content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        if (sender != null) label(Messenger.instance.nameIn(widget.chat, sender), Mitti.avatarColors[sender.length % Mitti.avatarColors.length]),
+        if (topic != null) label(topic.name, me ? fg.withOpacity(0.88) : topicInk(topic.color, context.isDark)),
+        content,
+      ]);
+    }
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: chatWidth(context, 0.76)),
       margin: EdgeInsets.only(top: 2, bottom: m.reacted ? 16 : 2),
@@ -1824,27 +1838,6 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
         borderRadius: radius,
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-        if (!me && widget.chat.isGroup && m.from != null)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 3),
-              child: Text(Messenger.instance.nameIn(widget.chat, m.from!),
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Mitti.avatarColors[m.from!.length % Mitti.avatarColors.length])),
-            ),
-          ),
-        if (!m.deleted && widget.chat.openTopic == null && widget.chat.topicById(m.topic) != null)
-          Align(
-            alignment: Alignment.centerLeft,
-            widthFactor: 1,
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(overlayMeta ? 8 : 0, overlayMeta ? 4 : 0, 8, 3),
-              child: Text(widget.chat.topicById(m.topic)!.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: me ? fg.withOpacity(0.88) : topicInk(widget.chat.topicById(m.topic)!.color, context.isDark))),
-            ),
-          ),
         if (m.media?['fw'] == true && !m.deleted)
           Align(
             alignment: Alignment.centerLeft,
