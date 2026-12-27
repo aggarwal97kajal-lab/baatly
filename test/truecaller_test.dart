@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:baatly/data/truecaller.dart';
 import 'package:baatly/screens/onboarding/phone_screen.dart';
+import 'package:baatly/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -73,11 +74,11 @@ void main() {
 
   testWidgets('the button is there only when Truecaller can log in', (t) async {
     phone.usable = false;
-    await t.pumpWidget(const MaterialApp(home: PhoneScreen()));
+    await t.pumpWidget(MaterialApp(theme: AppTheme.dark(), home: const PhoneScreen()));
     await t.pump(const Duration(milliseconds: 50));
     expect(find.text('Continue with Truecaller'), findsNothing);
     phone.usable = true;
-    await t.pumpWidget(const MaterialApp(home: PhoneScreen(key: ValueKey(2))));
+    await t.pumpWidget(MaterialApp(theme: AppTheme.dark(), home: const PhoneScreen(key: ValueKey(2))));
     await t.pump(const Duration(milliseconds: 50));
     expect(find.text('Continue with Truecaller'), findsOneWidget);
     expect(find.text('Continue'), findsOneWidget);

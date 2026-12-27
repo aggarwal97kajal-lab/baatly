@@ -112,7 +112,7 @@ class _Legal extends StatelessWidget {
         borderRadius: BorderRadius.circular(6),
         onTap: () => launchUrl(Uri.parse('$kApiBase$path'), mode: LaunchMode.externalApplication).ignore(),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(vertical: 4),
           child: Text(label, style: _style.copyWith(color: const Color(0xFFE3D5C7), decoration: TextDecoration.underline, decorationColor: const Color(0xFFA39385))),
         ),
       );
