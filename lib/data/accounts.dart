@@ -14,6 +14,7 @@ import '../screens/onboarding/phone_screen.dart';
 import '../screens/onboarding/splash_screen.dart';
 import 'api.dart';
 import 'app_state.dart';
+import 'calls.dart';
 import 'messenger.dart';
 import 'secure_screen.dart';
 
@@ -233,6 +234,50 @@ class Accounts {
     await _restorePrefs(((target['prefs'] as Map?) ?? {}).cast<String, dynamic>());
     await Api.instance.adoptSession(target['token'] as String, uid);
     await _go(const HomeShell());
+  }
+
+  /// Said on the first screen, once.
+  static bool signedOutNotice = false;
+
+  bool _ending = false;
+
+  /// The server ended this login: the number was used on another phone, or logged out from there.
+  Future<void> signedOut() async {
+    if (_ending || adding) return;
+    _ending = true;
+    try {
+      final who = AppState.instance.name;
+      if (CallService.instance.current != null) await CallService.instance.hangUp(reason: 'Call ended', remote: true);
+      await AppState.instance.resetDemo();
+      if (await afterLogout()) {
+        final c = navigatorKey.currentContext;
+        if (c != null && c.mounted) ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text('${who.isEmpty ? 'Your other account' : who} was logged out: the number is in use on another phone.')));
+        return;
+      }
+      signedOutNotice = true;
+      navigatorKey.currentState?.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const SplashScreen()), (_) => false);
+    } finally {
+      _ending = false;
+    }
+  }
+
+  /// At start, before anything is shown: no login here, but another account is kept
+  /// (the app was closed halfway through "Add account"). Opens that one.
+  Future<void> recover() async {
+    if (!kHasBackend || Api.instance.loggedIn) return;
+    final slots = await _slots();
+    if (slots.isEmpty) {
+      signedOutNotice = AppState.instance.onboarded;
+      return;
+    }
+    final uid = slots.keys.first;
+    final target = (slots[uid] as Map).cast<String, dynamic>();
+    slots.remove(uid);
+    await _saveSlots(slots);
+    await _clearAccountPrefs();
+    await _restorePrefs(((target['prefs'] as Map?) ?? {}).cast<String, dynamic>());
+    await Api.instance.adoptSession(target['token'] as String, uid);
+    await AppState.instance.load();
   }
 
   /// After logging out (or deleting) the open account: open the other one if there is one.

@@ -15,8 +15,8 @@ class MediaFiles {
   }
 
   static String ext(String name) {
-    final i = name.lastIndexOf('.');
-    return i < 0 ? '' : name.substring(i + 1).toLowerCase();
+    // The name comes from whoever sent the file: only a plain ending may become part of a path here.
+    return RegExp(r'\.([A-Za-z0-9]{1,10})$').firstMatch(name)?.group(1)!.toLowerCase() ?? '';
   }
 
   static String mime(String name) => switch (ext(name)) {

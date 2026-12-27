@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../nav.dart';
 import '../screens/call/call_screen.dart';
 import 'api.dart';
+import 'call_keeper.dart';
 import 'group_calls.dart';
 import 'app_state.dart';
 import 'messenger.dart';
@@ -134,6 +135,7 @@ class CallService {
       s.cameraOff = true;
     }
     s.localView.srcObject = s.local;
+    if (current == s) unawaited(CallKeeper.start(s.peerName, video: s.video));
     s.pc = await createPeerConnection({'iceServers': await _ice(), 'sdpSemantics': 'unified-plan'});
     for (final t in s.local!.getTracks()) {
       await s.pc!.addTrack(t, s.local!);
@@ -477,6 +479,7 @@ class CallService {
       s.video = true;
       s.cameraOff = false;
       if (!s.speaker) speaker(s, true);
+      unawaited(CallKeeper.start(s.peerName, video: true)); // the camera too, from now on
       s.changed();
       final offer = await s.pc!.createOffer();
       await s.pc!.setLocalDescription(offer);
@@ -594,6 +597,7 @@ class CallService {
     s.endReason = reason;
     s.changed();
     _stopRing();
+    unawaited(CallKeeper.stop());
     s._ringTimer?.cancel();
     s._tick?.cancel();
     if (!remote) unawaited(_signal(s, 'end'));

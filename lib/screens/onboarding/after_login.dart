@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../data/accounts.dart';
 import '../../data/api.dart';
 import '../../data/app_state.dart';
 import '../home/home_shell.dart';
@@ -9,6 +10,7 @@ import 'profile_setup_screen.dart';
 /// Where to go once the number is confirmed: the profile (new account), the fingerprint offer, or the chats.
 void afterLogin(BuildContext context, AuthResult r) {
   final s = AppState.instance;
+  Accounts.signedOutNotice = false;
   s.phone = r.user.phone;
   final fp = Api.instance.hasFingerprint;
   s.setPasskey(fp);

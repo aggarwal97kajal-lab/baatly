@@ -16,6 +16,16 @@ class MainActivity : FlutterFragmentActivity() {
             setRecentsScreenshotEnabled(call.arguments != true)
             result.success(true)
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "baatly/call_service").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> result.success(CallService.start(applicationContext, call.argument<String>("title") ?: "BAATLY", call.argument<String>("text") ?: "Ongoing call", call.argument<Boolean>("video") == true))
+                "stop" -> {
+                    CallService.stop(applicationContext)
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "baatly/screen_service")
         ScreenShareService.stopped = { channel.invokeMethod("stopped", null) }
         channel.setMethodCallHandler { call, result ->

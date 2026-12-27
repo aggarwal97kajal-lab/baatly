@@ -1,4 +1,4 @@
-import { ACK_MS, deliverMany, push } from './chat';
+import { ACK_MS, deliverMany, messageId, push } from './chat';
 import { enqueue } from './jobs';
 import { pushConfigured } from './fcm';
 import { allowed, facesFor, photoAllowed, privacyOf, shownNames, numbersFor } from './privacy';
@@ -221,8 +221,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     if (settings.send_messages === 'admins' && !admin && !b.control) {
       throw new HttpError(403, 'ADMINS_ONLY_MESSAGES', 'Only admins can send messages to this group.');
     }
-    const msgId = String(b.msgId ?? '').slice(0, 64);
-    if (!msgId) throw new HttpError(400, 'BAD_MESSAGE');
+    const msgId = messageId(b.msgId);
     await limit(env, 'gmsg', me.id, 120, 60);
     const members = new Set(await memberIds(env, gid));
     const name = (await env.DB.prepare('SELECT name FROM groups WHERE id = ?').bind(gid).first<{ name: string }>())?.name ?? 'Group';

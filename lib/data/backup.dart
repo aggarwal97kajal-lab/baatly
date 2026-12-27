@@ -450,7 +450,7 @@ class BackupService extends ChangeNotifier {
       progress = null;
       notifyListeners();
       final docs = await getApplicationDocumentsDirectory();
-      var restoredKey = false;
+      String? seed, chats;
       final r = await plain.open();
       final len = await r.length();
       var pos = 0;
@@ -460,7 +460,8 @@ class BackupService extends ChangeNotifier {
         final dl = _readU64(await r.read(8));
         pos += 4 + nl + 8;
         if (name.contains('..')) throw _Msg('This backup is damaged.');
-        if (name == 'key.seed') {
+        // These two last, once everything else is safely here.
+        if (name == 'key.seed' || name == 'chats.json') {
           final b = BytesBuilder();
           var left = dl;
           while (left > 0) {
@@ -470,11 +471,12 @@ class BackupService extends ChangeNotifier {
             left -= c.length;
           }
           pos += dl;
-          await E2E.instance.importSeed(uid, utf8.decode(b.takeBytes()));
-          restoredKey = true;
+          final text = utf8.decode(b.takeBytes());
+          name == 'key.seed' ? seed = text : chats = text;
           continue;
         }
-        final dest = File(name == 'chats.json' ? '${docs.path}/chats_$uid.json' : '${docs.path}/$name');
+        if (!const ['media/', 'stickers/', 'photos/'].any(name.startsWith)) throw _Msg('This backup is damaged.');
+        final dest = File('${docs.path}/$name');
         await dest.parent.create(recursive: true);
         final w = dest.openWrite();
         var left = dl;
@@ -488,8 +490,12 @@ class BackupService extends ChangeNotifier {
         pos += dl;
       }
       await r.close();
-      await Messenger.instance.reloadLocal();
-      if (restoredKey) await Messenger.instance.republishKey();
+      if (chats == null || Api.instance.userId != uid) throw _Msg('This backup is damaged.');
+      await Messenger.instance.adoptBackup(chats);
+      if (seed != null) {
+        await E2E.instance.importSeed(uid, seed);
+        await Messenger.instance.republishKey();
+      }
       return true;
     } on _Msg catch (e) {
       error = e.m;

@@ -155,7 +155,7 @@ describe('SQL injection', () => {
       expect((await call('GET', `/v1/users/${e}`, undefined, user)).status).toBe(404);
       expect((await call('POST', '/v1/auth/otp/verify', { requestId: x, code: '123456' })).status).toBe(400);
       expect((await call('POST', '/v1/auth/pin', { ticket: x, pin: x })).status).toBe(400);
-      expect((await call('POST', '/v1/messages', { to: x, msgId: x, body: x }, user)).status).toBe(404);
+      expect((await call('POST', '/v1/messages', { to: x, msgId: x, body: x }, user)).status).toBe(400);
       expect((await call('POST', '/v1/messages/recall', { msgId: x, to: [x], media: [x], capsule: x }, user)).status).toBe(200);
     }
     expect(sql<{ n: number }>('SELECT COUNT(*) AS n FROM users')[0].n).toBe(before);

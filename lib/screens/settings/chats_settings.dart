@@ -126,7 +126,7 @@ class _ChatBackupScreenState extends State<ChatBackupScreen> {
         context: context,
         builder: (d) => AlertDialog(
           title: const Text('Restore backup?'),
-          content: Text('Backup from ${_when(info.at)} (${_size(info.size)}). Chats on this phone will be replaced.'),
+          content: Text('Backup from ${_when(info.at)} (${_size(info.size)}). It is added to the chats on this phone.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
             TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Restore')),
