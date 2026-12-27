@@ -96,13 +96,17 @@ class AssistantIntro extends StatelessWidget {
         const SizedBox(height: 13),
         line(true, 'Lyra', 'Send a file and I put it in its folder by its name: bills, ID cards, tickets and more.'),
         const SizedBox(height: 13),
-        Text('What you save here stays on your phone.', style: TextStyle(fontSize: 12.5, color: bc.muted)),
+        Text('Only you can see what you save here.', style: TextStyle(fontSize: 12.5, color: bc.muted)),
       ]),
     );
   }
 }
 
-String reminderWhen(DateTime at) => dayTime(at);
+/// "Tomorrow, 10:00 AM": always with AM or PM, a wrong half of the day is a missed reminder.
+String reminderWhen(DateTime at) {
+  final day = dayTime(at).split(', ').first;
+  return '$day, ${at.hour % 12 == 0 ? 12 : at.hour % 12}:${at.minute.toString().padLeft(2, '0')} ${at.hour < 12 ? 'AM' : 'PM'}';
+}
 
 /// What Baatu or Lyra says under something I saved. Null: nothing.
 Widget? assistantCard(BuildContext context, Chat chat, Message m) {

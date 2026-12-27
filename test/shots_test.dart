@@ -159,9 +159,17 @@ void main() {
   one('as_all', () => ChatScreen(chat: notes()));
   for (final (n, tab, dark) in [('as_rem', 'Reminders', false), ('as_doc', 'Documents', true), ('as_imp', 'Important', false), ('as_task', 'Tasks', false)]) {
     one(n, () => ChatScreen(chat: notes()), dark: dark, then: (t) async {
+      if (tab == 'Tasks') { await t.drag(find.text('Reminders'), const Offset(-300, 0)); await t.pump(const Duration(milliseconds: 400)); }
       final f = find.text(tab);
       await t.ensureVisible(f); await t.pump(const Duration(milliseconds: 400));
       await t.tap(f); await t.pump(const Duration(milliseconds: 400));
     });
   }
+  one('as_live', () => ChatScreen(chat: notes(empty: true)), then: (t) async {
+    await t.enterText(find.byType(TextField).last, 'Remind me to call Neha tomorrow at 6 pm'); await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.byIcon(Icons.arrow_upward_rounded)); await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('Call Neha'), findsOneWidget);
+    expect(find.textContaining('6:00 PM'), findsOneWidget);
+    await t.tap(find.text('Call Neha')); await t.pump(const Duration(milliseconds: 600));
+  });
 }

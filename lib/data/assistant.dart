@@ -182,8 +182,8 @@ class Assistant {
   };
 
   static final _ask = [
-    RegExp(r'\b(?:please\s+|pls\s+)?remind\s+(?:me|us)\b(?:\s+(?:to|about|that|of|for))?', caseSensitive: false),
-    RegExp(r'^\s*(?:set\s+(?:a\s+)?)?reminder\b\s*(?:to|for|about|:|-)?', caseSensitive: false),
+    RegExp(r'\b(?:please\s+|pls\s+)?remind\s+(?:me|us)\b(?:\s+(?:to|about|that|of|for)\b)?', caseSensitive: false),
+    RegExp(r'^\s*(?:set\s+(?:a\s+)?)?reminder\b\s*(?:(?:to|for|about)\b|:|-)?', caseSensitive: false),
     RegExp(r'\b(?:mujhe\s+|muje\s+|mujhko\s+)?(?:ye\s+|yeh\s+|ki\s+)?(?:yaad|yad)\s+(?:dila|dilaa|dilw?a)(?:na|o|do|dena)?\b(?:\s+(?:dena|do|dijiye|ki))?', caseSensitive: false),
     RegExp(r'\b(?:mujhe\s+)?(?:yaad|yad)\s+(?:karwana|karana|karwa\s+dena|kara\s+dena)\b', caseSensitive: false),
   ];
@@ -335,7 +335,7 @@ class Assistant {
 
   static String _clean(String s) {
     var t = s.replaceAll(RegExp(r'\s+'), ' ').trim();
-    t = t.replaceAll(RegExp(r'^(?:[,.:;\-।]|(?:to|that|about|ki|ko|for|at|on|please|pls|and)\b)+\s*', caseSensitive: false), '').replaceAll(RegExp(r'\s*(?:[,.:;\-।]|\b(?:ko|ki|at|on|by|please|pls)\b)+$', caseSensitive: false), '').trim();
+    t = t.replaceAll(RegExp(r'^(?:[,.:;\-।]|(?:to|that|about|ki|ko|for|at|on|please|pls|and|mujhe|muje|mujhko)\b)+\s*', caseSensitive: false), '').replaceAll(RegExp(r'\s*(?:[,.:;\-।]|\b(?:ko|ki|at|on|by|please|pls)\b)+$', caseSensitive: false), '').trim();
     if (t.isEmpty) return 'Reminder';
     return t[0].toUpperCase() + t.substring(1);
   }
