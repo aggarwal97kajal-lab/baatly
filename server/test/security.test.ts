@@ -180,7 +180,9 @@ describe('limits and keys', () => {
     for (let i = 0; i < 6; i++) r.push((await call('POST', '/v1/auth/otp/send', { countryCode: '+91', number: '9800000021' })).status);
     expect(r.slice(0, 3)).toEqual([200, 200, 200]);
     expect(r.slice(3)).toEqual([429, 429, 429]);
-    sql(`INSERT INTO rate_limits (k, n, expires) VALUES ('contacts:${user.id}:${Math.floor(Date.now() / 3600_000)}', 120, 9999999999999) ON CONFLICT(k) DO UPDATE SET n = 120`);
+// This hour and the next: the test may run just as the hour changes.
+    const hour = Math.floor(Date.now() / 3600_000);
+    sql(`INSERT INTO rate_limits (k, n, expires) VALUES ${[hour, hour + 1].map((h) => `('contacts:${user.id}:${h}', 120, 9999999999999)`).join(', ')} ON CONFLICT(k) DO UPDATE SET n = 120`);
     expect((await call('POST', '/v1/contacts/match', { numbers: [] }, user)).status).toBe(429);
   });
 

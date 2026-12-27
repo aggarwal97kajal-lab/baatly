@@ -70,6 +70,8 @@ jobs:
           sed -i "s|</application>|    <meta-data android:name=\"com.truecaller.android.sdk.ClientId\" android:value=\"$TC\"/>\n    </application>|" android/app/src/main/AndroidManifest.xml
           grep -n "truecaller" android/app/src/main/AndroidManifest.xml
           cp android_overrides/proguard-rules.pro android/app/proguard-rules.pro
+          # The Truecaller plugin names itself through generated resources, which new Android builds switch off.
+          printf '\nandroid.defaults.buildfeatures.resvalues=true\n' >> android/gradle.properties
           cp -r android_overrides/res/. android/app/src/main/res/
           # Passkeys (Credential Manager) need Android 9+.
           GRADLE=android/app/build.gradle.kts
