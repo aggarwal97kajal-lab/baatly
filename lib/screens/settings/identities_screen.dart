@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -157,6 +158,8 @@ class _EditIdentityScreenState extends State<EditIdentityScreen> {
   late String? _photo = _was?.photo;
   /// Null: picture not touched.
   String? _newPhoto;
+  late String? _cover = _was?.cover;
+  String? _newCover;
   late final Set<String> _in = {
     for (final e in Identities.instance.people.entries)
       if (e.value == widget.kind) e.key
@@ -210,6 +213,38 @@ class _EditIdentityScreenState extends State<EditIdentityScreen> {
     if (mounted) setState(show);
   }
 
+  Future<void> _pickCover() async {
+    final main = AppState.instance.myCover;
+    final c = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sh) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: Icon(Icons.photo_library_outlined, color: sh.primary), title: const Text('Gallery'), onTap: () => Navigator.pop(sh, 'gallery')),
+          ListTile(leading: Icon(Icons.photo_camera_outlined, color: sh.primary), title: const Text('Camera'), onTap: () => Navigator.pop(sh, 'camera')),
+          if (main != null && File(main).existsSync())
+            ListTile(leading: Icon(Icons.person_outline_rounded, color: sh.primary), title: const Text('Same as my main profile'), onTap: () => Navigator.pop(sh, 'main')),
+          if (_cover != null) ListTile(leading: Icon(Icons.hide_image_outlined, color: sh.primary), title: const Text('No cover'), onTap: () => Navigator.pop(sh, 'none')),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (c == null || !mounted) return;
+    if (c == 'none') {
+      setState(() {
+        _cover = null;
+        _newCover = '';
+      });
+      return;
+    }
+    final p = c == 'main'
+        ? main
+        : await pickCoverPhoto(c == 'camera' ? ImageSource.camera : ImageSource.gallery, (t) {
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+          });
+    if (p != null && mounted) setState(() => _cover = _newCover = p);
+  }
+
   Future<void> _pick() async {
     final c = await showModalBottomSheet<String>(
       context: context,
@@ -244,7 +279,7 @@ class _EditIdentityScreenState extends State<EditIdentityScreen> {
     }
     setState(() => _busy = true);
     try {
-      await Identities.instance.put(widget.kind, name: _name.text.trim(), about: _about.text.trim(), photo: _newPhoto, members: _circle ? _in : null);
+      await Identities.instance.put(widget.kind, name: _name.text.trim(), about: _about.text.trim(), photo: _newPhoto, cover: _newCover, members: _circle ? _in : null);
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
@@ -298,26 +333,78 @@ class _EditIdentityScreenState extends State<EditIdentityScreen> {
       body: CustomScrollView(slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Center(
-                child: GestureDetector(
-                  onTap: _pick,
-                  child: Stack(clipBehavior: Clip.none, children: [
-                    Avatar(initials: Messenger.initialsOf(_name.text), colorIndex: 2, size: 104, photo: _photo),
-                    Positioned(
-                      right: -2,
-                      bottom: -2,
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(color: context.primary, shape: BoxShape.circle),
-                        child: Icon(Icons.photo_camera_outlined, size: 19, color: context.onPrimary),
+              SizedBox(
+                height: 226,
+                child: Stack(children: [
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: 172,
+                    child: Material(
+                      color: bc.raised,
+                      borderRadius: BorderRadius.circular(26),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: _pickCover,
+                        child: _cover == null
+                            ? null
+                            : Ink.image(image: ResizeImage(FileImage(File(_cover!)), width: 1080), fit: BoxFit.cover),
                       ),
                     ),
-                  ]),
-                ),
+                  ),
+                  Positioned(
+                    right: 12,
+                    top: 12,
+                    child: Material(
+                      color: _cover == null ? bc.surface : const Color(0x99000000),
+                      shape: const StadiumBorder(),
+                      child: InkWell(
+                        customBorder: const StadiumBorder(),
+                        onTap: _pickCover,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 9, 15, 9),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.photo_camera_rounded, size: 18, color: _cover == null ? bc.text : Colors.white),
+                            const SizedBox(width: 7),
+                            Text(_cover == null ? 'Add cover' : 'Edit cover', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: _cover == null ? bc.text : Colors.white)),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 14,
+                    bottom: 0,
+                    child: GestureDetector(
+                      onTap: _pick,
+                      child: Stack(children: [
+                        Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: BoxDecoration(color: bc.bg, shape: BoxShape.circle),
+                          child: Avatar(initials: Messenger.initialsOf(_name.text), colorIndex: 2, size: 104, photo: _photo),
+                        ),
+                        Positioned(
+                          right: 1,
+                          bottom: 3,
+                          child: Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(color: bc.bg, shape: BoxShape.circle),
+                            child: CircleAvatar(radius: 16, backgroundColor: context.primary, child: Icon(Icons.photo_camera_rounded, size: 17, color: context.onPrimary)),
+                          ),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ]),
               ),
+              if (_cover == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text("Without a cover here, they see none. Your main cover isn't shown to them.", style: TextStyle(fontSize: 14, height: 1.4, color: bc.muted)),
+                ),
               const SizedBox(height: 22),
               TextField(controller: _name, maxLength: 60, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Name', counterText: '')),
               const SizedBox(height: 14),

@@ -89,7 +89,7 @@ export async function presenceFor(env: Env, owner: string, viewer: string, onlin
   };
 }
 
-export type Face = { kind: string; name: string; about: string; photo_ver: number };
+export type Face = { kind: string; name: string; about: string; photo_ver: number; cover_ver: number };
 
 async function inChunks<T, R>(ids: T[], run: (part: T[]) => Promise<R[]>): Promise<R[]> {
   const out: R[] = [];
@@ -150,7 +150,7 @@ export async function facesFor(env: Env, owners: string[], viewer: string): Prom
   const rows = await inChunks(owners.filter((o) => o !== viewer), async (ids) =>
     (
       await env.DB.prepare(
-        `SELECT i.user_id, i.kind, i.name, i.about, i.photo_ver FROM identities i WHERE i.user_id IN (${ids.map(() => '?').join(',')}) AND i.kind = COALESCE(
+        `SELECT i.user_id, i.kind, i.name, i.about, i.photo_ver, i.cover_ver FROM identities i WHERE i.user_id IN (${ids.map(() => '?').join(',')}) AND i.kind = COALESCE(
            (SELECT p.kind FROM identity_people p WHERE p.user_id = i.user_id AND p.person_id = ?),
            CASE WHEN EXISTS (SELECT 1 FROM user_contacts c WHERE c.user_id = i.user_id AND c.contact_id = ?) THEN NULL ELSE 'unknown' END)`,
       )
@@ -201,8 +201,8 @@ export async function publicViews<T extends Row>(env: Env, rows: T[], viewer: st
       if ('name' in row) out.name = face.name;
       out.about = face.about;
       out.photo_ver = face.photo_ver;
-      // The cover belongs to the main profile and could give it away.
-      if ('cover_ver' in row) out.cover_ver = 0;
+      // This circle's own cover or none: the main one could give the main profile away.
+      if ('cover_ver' in row) out.cover_ver = face.cover_ver;
       // The username is the same everywhere and may give the real name away.
       if ('username' in row) out.username = null;
     }

@@ -19,7 +19,9 @@ class Identity {
   final String about;
   final int ver;
   String? photo;
-  Identity(this.kind, this.name, this.about, this.ver, this.photo);
+  final int coverVer;
+  String? cover;
+  Identity(this.kind, this.name, this.about, this.ver, this.photo, [this.coverVer = 0, this.cover]);
 }
 
 /// Split Identity: one number, a different name, photo and about for each
@@ -86,7 +88,10 @@ class Identities extends ChangeNotifier {
       final kind = m['kind'] as String;
       final ver = (m['photo_ver'] as num?)?.toInt() ?? 0;
       final known = keepPhotos && old[kind]?.ver == ver ? old[kind]?.photo : m['photo'] as String?;
-      mine[kind] = Identity(kind, m['name'] as String? ?? '', m['about'] as String? ?? '', ver, ver > 0 && known != null && File(known).existsSync() ? known : null);
+      final cv = (m['cover_ver'] as num?)?.toInt() ?? 0;
+      final cover = keepPhotos && old[kind]?.coverVer == cv ? old[kind]?.cover : m['cover'] as String?;
+      String? have(int v, String? path) => v > 0 && path != null && File(path).existsSync() ? path : null;
+      mine[kind] = Identity(kind, m['name'] as String? ?? '', m['about'] as String? ?? '', ver, have(ver, known), cv, have(cv, cover));
     }
     people
       ..clear()
@@ -102,15 +107,21 @@ class Identities extends ChangeNotifier {
     notifyListeners();
     await _save();
     for (final i in mine.values.toList()) {
-      if (i.ver == 0 || i.photo != null) continue;
-      try {
-        final r = await Api.instance.request('GET', '/v1/me/identities/${i.kind}/photo');
-        final dir = Directory('${(await getApplicationDocumentsDirectory()).path}/photos');
-        await dir.create(recursive: true);
-        final f = File('${dir.path}/id_${uid}_${i.kind}_${i.ver}.jpg');
-        await f.writeAsBytes(base64Decode(r['photo'] as String), flush: true);
-        i.photo = f.path;
-      } catch (_) {}
+      Future<String?> get(String what, int ver) async {
+        try {
+          final r = await Api.instance.request('GET', '/v1/me/identities/${i.kind}/$what');
+          final dir = Directory('${(await getApplicationDocumentsDirectory()).path}/photos');
+          await dir.create(recursive: true);
+          final f = File('${dir.path}/id_${uid}_${i.kind}_${what == 'cover' ? 'cover_' : ''}$ver.jpg');
+          await f.writeAsBytes(base64Decode(r['photo'] as String), flush: true);
+          return f.path;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      if (i.ver > 0) i.photo ??= await get('photo', i.ver);
+      if (i.coverVer > 0) i.cover ??= await get('cover', i.coverVer);
     }
     if (_uid != uid) return; // switched account meanwhile
     notifyListeners();
@@ -124,7 +135,7 @@ class Identities extends ChangeNotifier {
           _key,
           jsonEncode({
             'identities': [
-              for (final i in mine.values) {'kind': i.kind, 'name': i.name, 'about': i.about, 'photo_ver': i.ver, 'photo': i.photo}
+              for (final i in mine.values) {'kind': i.kind, 'name': i.name, 'about': i.about, 'photo_ver': i.ver, 'photo': i.photo, 'cover_ver': i.coverVer, 'cover': i.cover}
             ],
             'people': people,
             'groups': groups,
@@ -132,14 +143,16 @@ class Identities extends ChangeNotifier {
     } catch (_) {}
   }
 
-  /// Saves one identity. [photo]: a new picture's path, '' = no picture, null = unchanged.
-  Future<void> put(String kind, {required String name, required String about, String? photo, Set<String>? members}) async {
+  /// Saves one identity. [photo] and [cover]: a new picture's path, '' = no picture, null = unchanged.
+  Future<void> put(String kind, {required String name, required String about, String? photo, String? cover, Set<String>? members}) async {
     await _take(await Api.instance.request('PUT', '/v1/me/identities/$kind', {
       'name': name,
       'about': about,
       if (photo != null) 'photo': photo.isEmpty ? null : base64Encode(await MediaFiles.photoBytes(photo)),
       if (members != null) 'people': members.toList(),
     }));
+    if (cover == null) return;
+    await _take(await Api.instance.request('PUT', '/v1/me/identities/$kind/cover', {'photo': cover.isEmpty ? null : base64Encode(await File(cover).readAsBytes())}));
   }
 
   Future<void> remove(String kind) async => _take(await Api.instance.request('DELETE', '/v1/me/identities/$kind'));

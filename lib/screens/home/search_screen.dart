@@ -173,7 +173,12 @@ class _SearchScreenState extends State<SearchScreen> {
           if (!m.deleted && m.kind != MsgKind.system && m.kind != MsgKind.call && m.text.toLowerCase().contains(q)) (c, m),
     ]..sort((a, b) => b.$2.time.compareTo(a.$2.time));
     if (chats.isEmpty && msgs.isEmpty) {
-      if (byName) return ListView(children: [find]);
+      if (byName) {
+        return ListView(children: [
+          find,
+          Padding(padding: const EdgeInsets.fromLTRB(20, 14, 20, 0), child: Text('No results for "$_q"', style: TextStyle(fontSize: 14.5, color: bc.muted))),
+        ]);
+      }
       return EmptyState(icon: Icons.search_off_rounded, title: 'No results for "$_q"', hint: 'Check the spelling, or try fewer letters.');
     }
     // Built as they scroll into view.

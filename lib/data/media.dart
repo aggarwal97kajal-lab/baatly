@@ -63,6 +63,17 @@ class MediaFiles {
   /// A photo's bytes for sending, as small as they get.
   static Future<Uint8List> photoBytes(String path) async => await webp(path) ?? await File(path).readAsBytes();
 
+  /// A clear small copy (base64) that still fits inside a message: [side] pixels on the short side, less if it gets too big.
+  static Future<String?> preview(String path, int side) async {
+    try {
+      for (final (s, q) in [(side, 65), (side * 3 ~/ 4, 58), (side ~/ 2, 50), (side ~/ 3, 45)]) {
+        final out = await FlutterImageCompress.compressWithFile(path, format: CompressFormat.webp, quality: q, minWidth: s, minHeight: s);
+        if (out != null && out.isNotEmpty && out.length < 20000) return base64Encode(out);
+      }
+    } catch (_) {}
+    return (await thumb(path))?.$1;
+  }
+
   static Future<(String, int, int)?> thumb(String path) async {
     try {
       final bytes = await File(path).readAsBytes();

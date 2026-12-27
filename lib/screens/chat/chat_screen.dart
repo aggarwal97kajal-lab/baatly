@@ -5,6 +5,7 @@ import 'capsule_animation.dart';
 import 'capsule_screens.dart';
 import 'rewind_screen.dart';
 import 'memory_lane_screen.dart';
+import '../../data/status_service.dart';
 import '../home/status_tab.dart';
 import '../settings/wallpaper_screen.dart';
 import '../../widgets/photo_viewer.dart';
@@ -1751,7 +1752,8 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
               bg: fg.withOpacity(0.09),
             ),
           ),
-        LinkText(quoted ? lines.skip(1).join('\n') : m.text,
+        if (m.text.isNotEmpty || m.media?['mention'] is! Map)
+          LinkText(quoted ? lines.skip(1).join('\n') : m.text,
             style: TextStyle(fontSize: 16, letterSpacing: -0.2, color: fg, height: 1.32), linkColor: me ? fg : context.primary),
         if (m.media?['tr'] is Map) TranslationLine(tr: (m.media!['tr'] as Map).cast<String, dynamic>(), fg: fg),
         if (me && m.media?['orig'] is String) TranslationLine(tr: {'t': m.media!['orig'], 'label': 'You wrote'}, fg: fg),
@@ -2604,6 +2606,13 @@ class _InfoBubble extends StatelessWidget {
   }
 }
 
+/// A story in a chat: the real picture while I have it, else the copy that came with the message.
+Widget _storyPicture(Map<String, dynamic> d, double w, double h) {
+  final copy = Image.memory(base64Decode(d['th'] as String), fit: BoxFit.cover, width: w, height: h, filterQuality: FilterQuality.medium, gaplessPlayback: true, errorBuilder: (_, __, ___) => SizedBox(width: w, height: h));
+  final f = StatusService.instance.pictureOf(d['id']);
+  return f == null ? copy : Image.file(f, fit: BoxFit.cover, width: w, height: h, cacheWidth: (w * 3).round(), filterQuality: FilterQuality.medium, gaplessPlayback: true, errorBuilder: (_, __, ___) => copy);
+}
+
 /// Reply to a status: small copy of that status on top of the message.
 class _StatusQuote extends StatelessWidget {
   final Map<String, dynamic> sr;
@@ -2617,12 +2626,12 @@ class _StatusQuote extends StatelessWidget {
     Widget? pic;
     if (sr['th'] is String) {
       try {
-        pic = Image.memory(base64Decode(sr['th'] as String), fit: BoxFit.cover, width: 46, height: 52, gaplessPlayback: true);
+        pic = _storyPicture(sr, 46, 52);
       } catch (_) {}
     } else if (sr['bg'] is int) {
       pic = Container(width: 46, height: 52, color: Color(sr['bg'] as int), alignment: Alignment.center, child: const Icon(Icons.text_fields_rounded, color: Colors.white70, size: 18));
     }
-    return Container(
+    return IntrinsicWidth(child: Container(
       margin: const EdgeInsets.only(bottom: 6),
       constraints: const BoxConstraints(minWidth: 200),
       clipBehavior: Clip.antiAlias,
@@ -2631,8 +2640,8 @@ class _StatusQuote extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         border: Border(left: BorderSide(color: accent, width: 3)),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Flexible(
+      child: Row(children: [
+        Expanded(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -2643,7 +2652,7 @@ class _StatusQuote extends StatelessWidget {
         ),
         if (pic != null) pic,
       ]),
-    );
+    ));
   }
 }
 
@@ -2659,12 +2668,12 @@ class _MentionCard extends StatelessWidget {
     Widget? pic;
     if (md['th'] is String) {
       try {
-        pic = Image.memory(base64Decode(md['th'] as String), fit: BoxFit.cover, width: 220, height: 150, gaplessPlayback: true);
+        pic = _storyPicture(md, 220, 220);
       } catch (_) {}
     } else if (md['bg'] is int) {
       pic = Container(
         width: 220,
-        height: 150,
+        height: 220,
         color: Color(md['bg'] as int),
         alignment: Alignment.center,
         padding: const EdgeInsets.all(12),

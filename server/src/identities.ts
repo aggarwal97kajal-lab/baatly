@@ -11,7 +11,7 @@ const KINDS = [...CIRCLES, 'unknown'];
 
 async function all(env: Env, me: string) {
   const [i, p, g] = await Promise.all([
-    env.DB.prepare('SELECT kind, name, about, photo_ver FROM identities WHERE user_id = ?').bind(me).all(),
+    env.DB.prepare('SELECT kind, name, about, photo_ver, cover_ver FROM identities WHERE user_id = ?').bind(me).all(),
     env.DB.prepare('SELECT person_id, kind FROM identity_people WHERE user_id = ?').bind(me).all<{ person_id: string; kind: string }>(),
     env.DB.prepare('SELECT group_id, identity FROM group_members WHERE user_id = ? AND identity IS NOT NULL').bind(me).all<{ group_id: string; identity: string }>(),
   ]);
@@ -45,14 +45,36 @@ export async function identityRoute(c: Ctx, me: Me, m: string, p: string): Promi
     return all(env, me.id);
   }
 
-  const k = p.match(/^\/v1\/me\/identities\/(\w+)(\/photo)?$/);
+  const k = p.match(/^\/v1\/me\/identities\/(\w+)(\/photo|\/cover)?$/);
   if (!k || !KINDS.includes(k[1])) return null;
   const kind = k[1];
+
+  if (m === 'GET' && k[2] === '/cover') {
+    const r = await env.DB.prepare('SELECT photo FROM identity_covers WHERE user_id = ? AND kind = ?').bind(me.id, kind).first<{ photo: string }>();
+    if (!r) throw new HttpError(404, 'NO_COVER');
+    return json({ photo: r.photo });
+  }
 
   if (m === 'GET' && k[2]) {
     const r = await env.DB.prepare('SELECT photo, photo_ver FROM identities WHERE user_id = ? AND kind = ?').bind(me.id, kind).first<{ photo: string | null; photo_ver: number }>();
     if (!r?.photo) throw new HttpError(404, 'NO_PHOTO');
     return json({ photo: r.photo, ver: r.photo_ver });
+  }
+
+  if (m === 'PUT' && k[2] === '/cover') {
+    await limit(env, 'identity', me.id, 60, 3600);
+    const photo = (await readJson<{ photo: string | null }>(c.req)).photo;
+    if (photo !== null && (typeof photo !== 'string' || photo.length < 100 || photo.length > 1_200_000)) throw new HttpError(413, 'PHOTO_TOO_LARGE', 'This photo is too large.');
+    if (!(await env.DB.prepare('SELECT 1 FROM identities WHERE user_id = ? AND kind = ?').bind(me.id, kind).first())) throw new HttpError(400, 'NO_IDENTITY', 'Set up this identity first.');
+    await env.DB.batch([
+      photo === null
+        ? env.DB.prepare('DELETE FROM identity_covers WHERE user_id = ? AND kind = ?').bind(me.id, kind)
+        : env.DB.prepare('INSERT OR REPLACE INTO identity_covers (user_id, kind, photo) VALUES (?,?,?)').bind(me.id, kind, photo),
+      env.DB.prepare('UPDATE identities SET cover_ver = ? WHERE user_id = ? AND kind = ?').bind(photo === null ? 0 : now(), me.id, kind),
+    ]);
+    const who = await env.DB.prepare('SELECT person_id FROM identity_people WHERE user_id = ? AND kind = ?').bind(me.id, kind).all<{ person_id: string }>();
+    bg(profileChanged(env, me.id, who.results.map((x) => x.person_id)));
+    return all(env, me.id);
   }
 
   if (m === 'PUT' && !k[2]) {
@@ -85,6 +107,7 @@ export async function identityRoute(c: Ctx, me: Me, m: string, p: string): Promi
     const groups = await groupsAs(env, me.id, kind);
     await env.DB.batch([
       env.DB.prepare('DELETE FROM identities WHERE user_id = ? AND kind = ?').bind(me.id, kind),
+      env.DB.prepare('DELETE FROM identity_covers WHERE user_id = ? AND kind = ?').bind(me.id, kind),
       env.DB.prepare('DELETE FROM identity_people WHERE user_id = ? AND kind = ?').bind(me.id, kind),
       env.DB.prepare('UPDATE group_members SET identity = NULL WHERE user_id = ? AND identity = ?').bind(me.id, kind),
     ]);

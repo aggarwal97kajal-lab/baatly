@@ -139,13 +139,16 @@ Future<void> changeCover(BuildContext context) async {
     }
     return;
   }
-  final path = await _pick(choice == 'camera' ? ImageSource.camera : ImageSource.gallery, toast, const CropAspectRatio(ratioX: 4, ratioY: 3), CropStyle.rectangle, 1280, 'cover');
+  final path = await pickCoverPhoto(choice == 'camera' ? ImageSource.camera : ImageSource.gallery, toast);
   if (path == null) return;
   await _swap(path, s.myCover, (v) => s.toggle(() => s.myCover = v), online ? () => Messenger.instance.uploadMyCover(path) : null, toast);
 }
 
 /// Takes or chooses a photo and crops it square. Returns our own copy.
 Future<String?> pickSquarePhoto(ImageSource source, void Function(String) toast) => _pick(source, toast, const CropAspectRatio(ratioX: 1, ratioY: 1), CropStyle.circle, 1080, 'photo');
+
+/// The same for a cover: wide, 4:3.
+Future<String?> pickCoverPhoto(ImageSource source, void Function(String) toast) => _pick(source, toast, const CropAspectRatio(ratioX: 4, ratioY: 3), CropStyle.rectangle, 1280, 'cover');
 
 Future<String?> _pick(ImageSource source, void Function(String) toast, CropAspectRatio ratio, CropStyle style, int width, String name) async {
   XFile? file;

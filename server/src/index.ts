@@ -439,6 +439,7 @@ async function deleteAccount(c: Ctx) {
     c.env.DB.prepare('DELETE FROM group_members WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM identities WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM covers WHERE user_id = ?').bind(user.id),
+    c.env.DB.prepare('DELETE FROM identity_covers WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM dm_requests WHERE user_id = ? OR from_id = ?').bind(user.id, user.id),
     c.env.DB.prepare('DELETE FROM user_roles WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM two_step WHERE user_id = ?').bind(user.id),

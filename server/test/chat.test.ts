@@ -254,6 +254,20 @@ describe('profile photo and cover', () => {
     expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, f)).status).toBe(404);
     await call('PUT', '/v1/me/identities/office', { name: 'D.', about: '', people: [e.id] }, d);
     expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, e)).status).toBe(404);
+    // Esha's circle gets a cover of its own; the main one stays hidden from her.
+    const own = 'B'.repeat(400);
+    const mine = await call('PUT', '/v1/me/identities/office/cover', { photo: own }, d);
+    expect(mine.identities[0].cover_ver).toBeGreaterThan(0);
+    expect((await call('GET', '/v1/me/identities/office/cover', undefined, d)).photo).toBe(own);
+    expect((await call('GET', `/v1/users/${d.id}`, undefined, e)).user.cover_ver).toBe(mine.identities[0].cover_ver);
+    expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, e)).photo).toBe(own);
+    expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, f)).status).toBe(404);
+    expect((await call('PUT', '/v1/me/identities/family/cover', { photo: own }, d)).status).toBe(400);
+    // Changing the name keeps it.
+    await call('PUT', '/v1/me/identities/office', { name: 'Devi S.', about: '' }, d);
+    expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, e)).photo).toBe(own);
+    await call('PUT', '/v1/me/identities/office/cover', { photo: null }, d);
+    expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, e)).status).toBe(404);
     await call('DELETE', '/v1/me/identities/office', undefined, d);
     await call('DELETE', '/v1/me/cover', undefined, d);
     expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, d)).status).toBe(404);

@@ -218,9 +218,16 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
 
   const cv = p.match(/^\/v1\/users\/([\w-]+)\/cover$/);
   if (m === 'GET' && cv) {
-    const row = await env.DB.prepare('SELECT u.id, u.cover_ver, c.photo FROM users u JOIN covers c ON c.user_id = u.id WHERE u.id = ?').bind(cv[1]).first<{ id: string; cover_ver: number; photo: string }>();
-    if (!row || !(await publicView(env, { id: row.id, cover_ver: row.cover_ver }, me.id)).cover_ver) throw new HttpError(404, 'NO_COVER');
-    return json({ photo: row.photo, ver: row.cover_ver });
+    const row = await env.DB.prepare('SELECT id, cover_ver FROM users WHERE id = ?').bind(cv[1]).first<{ id: string; cover_ver: number }>();
+    const ver = row && (await publicView(env, row, me.id)).cover_ver;
+    if (!ver) throw new HttpError(404, 'NO_COVER');
+    const face = await faceFor(env, cv[1], me.id);
+    const got = await (face
+      ? env.DB.prepare('SELECT photo FROM identity_covers WHERE user_id = ? AND kind = ?').bind(cv[1], face.kind)
+      : env.DB.prepare('SELECT photo FROM covers WHERE user_id = ?').bind(cv[1])
+    ).first<{ photo: string }>();
+    if (!got) throw new HttpError(404, 'NO_COVER');
+    return json({ photo: got.photo, ver });
   }
 
   if (m === 'PUT' && p === '/v1/me/cover') {

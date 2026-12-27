@@ -327,7 +327,7 @@ class StatusService {
   /// @mentions in my status: each person gets a note (with a small copy) in their chat with me.
   Future<void> _mention(StatusSlide st, Set<String> people) async {
     String? thumb;
-    if (st.isPhoto && st.imagePath != null) thumb = (await MediaFiles.thumb(st.imagePath!))?.$1;
+    if (st.isPhoto && st.imagePath != null) thumb = await MediaFiles.preview(st.imagePath!, 540);
     for (final u in people) {
       final chat = await Messenger.instance.chatForUser(u);
       if (chat == null) continue;
@@ -349,7 +349,7 @@ class StatusService {
     final chat = Messenger.instance.chatWithUser(owner, item.name, '', null);
     final what = st.isPhoto ? ((st.caption ?? '').isEmpty ? 'Photo' : st.caption!) : (st.text ?? '');
     String? thumb;
-    if (st.isPhoto && st.imagePath != null) thumb = (await MediaFiles.thumb(st.imagePath!))?.$1;
+    if (st.isPhoto && st.imagePath != null) thumb = await MediaFiles.preview(st.imagePath!, 160);
     Messenger.instance.send(chat, text, extra: {
       'sr': {
         'n': item.name,
@@ -359,6 +359,17 @@ class StatusService {
         if (st.remoteId != null) 'id': st.remoteId,
       },
     });
+  }
+
+  /// The story's own picture, while it is still on this phone. Small copies sent by older versions are blurry.
+  File? pictureOf(Object? id) {
+    if (id is! String || id.isEmpty) return null;
+    for (final x in [..._s.myStatuses, for (final i in _s.statuses) ...i.slides]) {
+      if (x.remoteId != id || !x.isPhoto || x.imagePath == null) continue;
+      final f = File(x.imagePath!);
+      return f.existsSync() ? f : null;
+    }
+    return null;
   }
 
   static String _ago(DateTime t) {
