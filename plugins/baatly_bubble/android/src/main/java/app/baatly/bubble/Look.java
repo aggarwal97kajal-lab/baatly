@@ -276,10 +276,10 @@ class Look {
             b.setMaxWidth(room);
             t.addView(b);
         }
-        r.addView(t, new LinearLayout.LayoutParams(WRAP, WRAP, 1));
+        r.addView(t, title.isEmpty() ? new LinearLayout.LayoutParams(WRAP, WRAP) : new LinearLayout.LayoutParams(0, WRAP, 1));
         if (pic) r.addView(picture(l.id + "q", q, px(48), px(54), false), new LinearLayout.LayoutParams(px(48), px(54)));
         tap(r, Chat.str(q.get("open")));
-        r.setLayoutParams(at(title.isEmpty() ? WRAP : FILL, WRAP, 0, 0, 0, px(6)));
+        r.setLayoutParams(at(title.isEmpty() ? WRAP : Math.min(max, px(222)), WRAP, 0, px(2), 0, px(6)));
         return r;
     }
 
