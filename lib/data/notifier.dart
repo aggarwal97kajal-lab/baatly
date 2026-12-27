@@ -509,7 +509,7 @@ class Notifier {
     var showPreview = true;
     var line = 'New message', who = '';
     Object? tag;
-    Map<String, Object?>? raw;
+    Map<String, Object?>? whole;
     var look = const <String, Object?>{};
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -546,7 +546,7 @@ class Notifier {
           if (const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz'].any(plain.containsKey)) return;
           text = _reacted(local, chat, plain) ?? _inTopic(plain, _preview(plain));
           tag = plain['tp'];
-          raw = pushedMessage(plain, data['msgId'] as String? ?? '', from, DateTime.now().millisecondsSinceEpoch);
+          whole = pushedMessage(plain, data['msgId'] as String? ?? '', from, DateTime.now().millisecondsSinceEpoch);
         }
         final name = (peer?['name'] as String?)?.isNotEmpty == true
             ? peer!['name'] as String
@@ -567,7 +567,7 @@ class Notifier {
     final req = data['req'] == '1'; // found me by my username, not accepted yet
     if (req) text = 'Message request: $text';
     await _show(chat, title, text, {'chat': chat, 'from': from, if (group != null) 'group': group, 'msgId': data['msgId'] ?? '', if (tag != null) 'tp': tag},
-        request: req, bubble: test || req ? null : (line: line, who: who, preview: showPreview, look: look, raw: raw));
+        request: req, bubble: test || req ? null : (line: line, who: who, preview: showPreview, look: look, raw: whole));
   }
 
   /// 'Reacted 🙏 to "See you at 5"'
@@ -603,7 +603,7 @@ class Notifier {
     String text;
     var line = 'New message', who = '';
     Object? tag;
-    Map<String, Object?>? raw;
+    Map<String, Object?>? whole;
     Map<String, Object?>? look;
     if (type == 'call') {
       text = data['video'] == '1' ? 'Incoming video call · switch account to answer' : 'Incoming voice call · switch account to answer';
@@ -647,7 +647,7 @@ class Notifier {
             if (const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz'].any(plain.containsKey)) return;
             text = _reacted(local, chat, plain) ?? _inTopic(plain, _preview(plain));
             tag = plain['tp'];
-            raw = pushedMessage(plain, data['msgId'] as String? ?? '', from, DateTime.now().millisecondsSinceEpoch);
+            whole = pushedMessage(plain, data['msgId'] as String? ?? '', from, DateTime.now().millisecondsSinceEpoch);
           }
           final name = (peer?['name'] as String?)?.isNotEmpty == true ? peer!['name'] as String : (data['sender'] as String? ?? title);
           line = text;
@@ -665,7 +665,7 @@ class Notifier {
     await Accounts.bumpUnread(acct);
     await _show('acct_${acct}_$chat', title, text,
         {'chat': 'acct:$acct:$chat', 'acct': acct, 'from': data['from'] ?? data['fromId'] ?? '', if (data['group'] != null) 'group': data['group'], 'msgId': data['msgId'] ?? '', if (tag != null) 'tp': tag},
-        actions: false, sub: label, request: data['req'] == '1', bubble: look == null || data['req'] == '1' ? null : (line: line, who: who, preview: true, look: look, raw: raw));
+        actions: false, sub: label, request: data['req'] == '1', bubble: look == null || data['req'] == '1' ? null : (line: line, who: who, preview: true, look: look, raw: whole));
   }
 
   Future<void> _show(String chat, String title, String line, Map<String, dynamic> payload, {bool actions = true, bool request = false, String? sub, ({String line, String who, bool preview, Map<String, Object?> look, Map<String, Object?>? raw})? bubble}) async {

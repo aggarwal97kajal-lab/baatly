@@ -62,7 +62,7 @@ Map<String, Object?> bubbleLine(
     if (from['bg'] is int) to['bg'] = from['bg'];
   }
 
-  void card(IconData icon, String title, [String sub = '']) => o['card'] = {'icon': icon.codePoint, 'title': title, 'sub': sub};
+  void card(IconData icon, String title, [String sub = '']) => o['card'] = <String, Object?>{'icon': icon.codePoint, 'title': title, 'sub': sub};
   String s(String k, String or) => (md[k] as String?)?.trim().isNotEmpty == true ? (md[k] as String).trim() : or;
 
   var text = ((j['t'] ?? j['text']) as String? ?? '').trim(); // 'text': kept by an older BAATLY
@@ -114,6 +114,7 @@ Map<String, Object?> bubbleLine(
       final word = video ? 'video call' : 'voice call';
       card(video ? Icons.videocam_rounded : Icons.call_rounded, !me && missed ? 'Missed $word' : '${word[0].toUpperCase()}${word.substring(1)}',
           !me && missed ? '' : (missed || secs == 0 ? 'No answer' : (secs >= 60 ? '${secs ~/ 60} min' : '$secs sec')));
+      if (!me && missed) (o['card'] as Map)['warn'] = true;
     case MsgKind.text || MsgKind.system:
       final lines = text.split('\n');
       if (lines.first.startsWith('↪ ')) {

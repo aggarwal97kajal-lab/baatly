@@ -24,7 +24,7 @@ Future<void> main() async {
       {'id': 'h8', 'text': 'From the roof', 'me': true, 'tick': 1, 'time': '5:31', 'photo': {'ratio': 1.4, 'rot': 0, 'pic': pic, 'video': true}},
       {'id': 'h9', 'me': false, 'time': '5:32', 'voice': {'secs': 14}},
       {'id': 'ha', 'me': true, 'tick': 3, 'time': '5:33', 'card': {'icon': Icons.insert_drive_file_rounded.codePoint, 'title': 'April sheet.pdf', 'sub': ''}},
-      {'id': 'hb', 'me': false, 'time': '5:34', 'card': {'icon': Icons.call_rounded.codePoint, 'title': 'Missed voice call', 'sub': ''}},
+      {'id': 'hb', 'me': false, 'time': '5:34', 'card': {'icon': Icons.call_rounded.codePoint, 'title': 'Missed voice call', 'sub': '', 'warn': true}},
       {'id': 'hc', 'text': 'https://example.com/goa', 'me': false, 'time': '5:35', 'link': {'title': 'Ten beaches in Goa', 'text': 'Quiet ones, away from the crowd', 'site': 'example.com', 'pic': pic, 'wide': true, 'url': 'https://example.com'}},
       {'id': 'hd', 'text': '🔥', 'me': true, 'tick': 3, 'time': '5:36', 'big': true},
       {'id': 'he', 'text': 'This message was deleted', 'me': false, 'time': '5:36', 'faint': true},

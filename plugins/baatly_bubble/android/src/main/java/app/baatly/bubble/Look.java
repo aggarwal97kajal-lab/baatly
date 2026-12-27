@@ -163,8 +163,8 @@ class Look {
         if (quote != null) box.addView(quote(l, quote, fg, strong, inner));
         if (mention != null) mention(box, l, mention, fg);
         if (link != null) box.addView(link(l, link, fg, inner));
-        if (card != null) box.addView(card(card, fg));
-        if (voice != null) box.addView(voice(l, voice, me, fg, strong));
+        if (card != null) box.addView(card(card, fg), at(WRAP, WRAP, 0, 0, 0, 0));
+        if (voice != null) box.addView(voice(l, voice, me, fg, strong), at(WRAP, WRAP, 0, 0, 0, 0));
 
         View meta = meta(l, bare ? chat.color("muted") : fg);
         if (photo != null) {
@@ -178,7 +178,7 @@ class Look {
                 f.addView(on, p);
                 meta = null;
             }
-            box.addView(f);
+            box.addView(f, at(WRAP, WRAP, 0, 0, 0, 0));
         }
         if (!l.text.isEmpty()) {
             TextView t = text(l.text, big ? 50 : 16, l.is("faint") ? fade(fg, .7f) : fg, 0);
@@ -343,7 +343,7 @@ class Look {
         r.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout dot = new FrameLayout(all.ctx);
         dot.setBackground(Bubbles.shape(fade(fg, .12f), px(20)));
-        dot.addView(icon(num(m.get("icon")), 20, fg), new FrameLayout.LayoutParams(FILL, FILL));
+        dot.addView(icon(num(m.get("icon")), 20, m.get("warn") != null ? 0xFFE5484D : fg), new FrameLayout.LayoutParams(FILL, FILL));
         r.addView(dot, new LinearLayout.LayoutParams(px(40), px(40)));
         LinearLayout t = stack(false);
         t.addView(one(Chat.str(m.get("title")), 15, fg, 2, 2));
