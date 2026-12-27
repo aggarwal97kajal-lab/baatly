@@ -212,7 +212,8 @@ class _RealNewChatScreenState extends State<RealNewChatScreen> {
           IconButton(icon: const Icon(Icons.refresh_rounded), tooltip: 'Refresh', onPressed: _load),
         ],
       ),
-      body: _body(context, r),
+      // Photos come in while the list is open.
+      body: ListenableBuilder(listenable: AppState.instance, builder: (context, _) => _body(context, r)),
     );
   }
 
@@ -261,7 +262,7 @@ class _RealNewChatScreenState extends State<RealNewChatScreen> {
       if (on.isNotEmpty) const SectionLabel('Contacts on BAATLY'),
       for (final c in on)
         ListTile(
-          leading: Avatar(initials: Messenger.initialsOf(c.name), colorIndex: c.userId.codeUnits.fold<int>(0, (a, b) => a + b) % 7, photo: Messenger.instance.chatById(c.userId)?.photo, size: 44),
+          leading: Avatar(initials: Messenger.initialsOf(c.name), colorIndex: c.userId.codeUnits.fold<int>(0, (a, b) => a + b) % 7, photo: Messenger.instance.photoOf(c.userId), size: 44),
           title: Text(c.name, style: bold),
           subtitle: Text(c.about.isEmpty ? ContactBook.pretty(c.phone) : c.about, maxLines: 1, overflow: TextOverflow.ellipsis),
           onTap: () => _open(c),

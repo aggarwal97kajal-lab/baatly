@@ -227,6 +227,7 @@ class Messenger {
     unawaited(StatusService.instance.refresh());
     unawaited(_pullPrivacy());
     ContactBook.instance.onLoaded = _applyProfileNames;
+    ContactBook.instance.onUsers = (l) => unawaited(_takeContacts(l));
     unawaited(Identities.instance.start(uid));
     _resumeLive();
     _closeOldScreens();
@@ -391,6 +392,31 @@ class Messenger {
     final mine = _s.myPhoto;
     if (mine != null && !File(mine).existsSync()) _s.myPhoto = null;
     _syncNotesProfile();
+  }
+
+  bool _takingContacts = false;
+
+  /// Photos of everyone in my phone book, before I open their chat.
+  Future<void> _takeContacts(List<Map<String, dynamic>> users) async {
+    if (_takingContacts) return;
+    _takingContacts = true;
+    final me = _uid;
+    // Without a photo here first.
+    final l = [...users]..sort((a, b) => (_peers[a['id']]?.photo == null ? 0 : 1).compareTo(_peers[b['id']]?.photo == null ? 0 : 1));
+    try {
+      for (var k = 0; k < l.length && _uid == me; k += 6) {
+        await Future.wait(l.skip(k).take(6).map((u) async {
+          try {
+            await _takePeer(u);
+          } catch (_) {}
+        }));
+      }
+    } finally {
+      _takingContacts = false;
+    }
+    if (_uid != me) return;
+    _s.changed();
+    _scheduleSave();
   }
 
   /// Everyone's latest name/about/photo, a few at a time so photos show up fast.
@@ -883,7 +909,7 @@ class Messenger {
     final gone = peer.photo != null && !File(peer.photo!).existsSync();
     if (ver != peer.photoVer || (ver > 0 && (peer.photo == null || gone))) await _syncPhoto(peer, ver);
     final cv = (u['cover_ver'] as num?)?.toInt() ?? 0;
-    if (cv != peer.coverVer || (cv > 0 && (peer.cover == null || !File(peer.cover!).existsSync()))) unawaited(_syncCover(peer, cv));
+    if (cv != peer.coverVer || (cv > 0 && (peer.cover == null || !File(peer.cover!).existsSync()))) unawaited(_covers = _covers.then((_) => _syncCover(peer, cv))); // one at a time, photos go first
     return peer;
   }
 
@@ -936,6 +962,8 @@ class Messenger {
     }
     if (any) _s.changed();
   }
+
+  Future<void> _covers = Future.value();
 
   Future<void> _syncCover(Peer peer, int ver) async {
     try {

@@ -145,7 +145,8 @@ describe('lists', () => {
 
 describe('Split Identity', () => {
   it('shows each person only what is meant for them', async () => {
-    await call('POST', '/v1/contacts/match', { numbers: [b.number] }, a);
+    // Someone I only just saved comes back with the number I saved.
+    expect((await call('POST', '/v1/contacts/match', { numbers: [b.number] }, a)).users[0].phone).toMatch(/^\+91\d{10}$/);
     await call('PUT', '/v1/me/identities/office', { name: 'A. Sharma', about: 'Finance', people: [b.id] }, a);
     await call('PUT', '/v1/me/identities/unknown', { name: 'A', about: '' }, a);
     const see = async (u: User) => (await call('GET', `/v1/users/${a.id}`, undefined, u)).user;

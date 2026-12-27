@@ -123,7 +123,9 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
       const chunk = phones.slice(i, i + 90);
       const q = `SELECT u.id, u.phone, u.name, u.username, u.about, u.photo_ver, u.cover_ver, k.x25519 FROM users u LEFT JOIN user_keys k ON k.user_id = u.id WHERE u.phone IN (${chunk.map(() => '?').join(',')})`;
       const r = await env.DB.prepare(q).bind(...chunk).all<{ id: string; about: string; photo_ver: number }>();
-      out.push(...(await publicViews(env, r.results, me.id)));
+      // They were found by their number, so whoever asks has it.
+      const views = await publicViews(env, r.results, me.id);
+      out.push(...views.map((v, n) => ({ ...v, phone: (r.results[n] as { phone?: string }).phone })));
     }
     // The uploaded phone book is not stored. We only remember which BAATLY
     // users are in it, so "My contacts" privacy options can be enforced.

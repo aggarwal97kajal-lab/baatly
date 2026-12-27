@@ -40,6 +40,9 @@ class ContactBook {
   /// BAATLY user id -> 'MM-DD' (phone-book birthdays of people on BAATLY).
   final Map<String, String> userBirthdays = {};
 
+  /// Called with what the server says about everyone in the phone book who is on BAATLY.
+  void Function(List<Map<String, dynamic>> users)? onUsers;
+
   /// Called after the phone book was read.
   void Function()? onLoaded;
 
@@ -107,6 +110,7 @@ class ContactBook {
         m['x25519'] as String?,
       ));
     }
+    onUsers?.call([for (final u in (d['users'] as List? ?? [])) (u as Map).cast<String, dynamic>()]);
     on.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final invite = people.values.where((p) => !onPhones.contains(p.e164)).toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
