@@ -126,7 +126,7 @@ void main() {
 
   testWidgets('ep', (t) async {
     AppState.instance.username = 'sk.thakur33';
-    await shot(t, 'ep1', Scaffold(backgroundColor: Colors.black54, body: Align(alignment: Alignment.bottomCenter, child: Material(color: Colors.white, child: EditProfile(available: (u) async => false)))), then: (t) async {
+    await shot(t, 'ep1', Scaffold(backgroundColor: Colors.black54, body: Align(alignment: Alignment.bottomCenter, child: Material(color: Colors.white, child: EditProfile(available: (u) async => false)))), then: () async {
       await t.enterText(find.byKey(const ValueKey('username')), 'sk.thakur97');
       await t.pump(const Duration(milliseconds: 500));
       await t.pump(const Duration(milliseconds: 400));
