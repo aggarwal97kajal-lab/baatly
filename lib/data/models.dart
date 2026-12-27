@@ -373,6 +373,17 @@ class StatusSlide {
   /// Own updates: who viewed it (user id -> time, ms).
   final Map<String, int> viewerAt = {};
   int get viewCount => viewerAt.length > views ? viewerAt.length : views;
+  /// Own updates: who liked it, who put it in their own story.
+  int likes = 0;
+  final Set<String> likedBy = {};
+  final Set<String> resharedBy = {};
+  /// Someone else's: I like it / they mentioned me / they let me put it in mine.
+  bool liked = false;
+  bool mentionsMe = false;
+  bool canReshare = false;
+  /// "Reshared from mention", and the story it comes from (while posting it).
+  bool reshared = false;
+  String? reshareOf;
 
   StatusSlide.text(this.text, this.bg, {DateTime? at, this.remoteId})
       : imagePath = null,

@@ -50,9 +50,9 @@ class StatusService {
   Future<Map<String, dynamic>> _payload(StatusSlide st) async {
     if (st.isPhoto) {
       final bytes = await MediaFiles.photoBytes(st.imagePath!);
-      return {'type': 'photo', 'caption': st.caption ?? '', 'img': base64Encode(bytes)};
+      return {'type': 'photo', 'caption': st.caption ?? '', 'img': base64Encode(bytes), if (st.reshared) 'rs': true};
     }
-    return {'type': 'text', 'text': st.text ?? '', 'bg': st.bg};
+    return {'type': 'text', 'text': st.text ?? '', 'bg': st.bg, if (st.reshared) 'rs': true};
   }
 
   Future<void> post(StatusSlide st) async {
@@ -87,6 +87,8 @@ class StatusService {
         'body': base64Encode(blob),
         'keys': keys,
         'allowShare': _s.statusAllowSharing,
+        if (st.mentions.isNotEmpty) 'mentions': st.mentions.toList(),
+        if (st.reshareOf != null) 'reshareOf': st.reshareOf,
       });
       st.remoteId = d['id'] as String;
       unawaited(HapticFeedback.vibrate());
@@ -133,6 +135,7 @@ class StatusService {
         slide = StatusSlide.text(p['text'] as String? ?? '', (p['bg'] as int?) ?? 0xFFC8553D, at: at, remoteId: id);
       }
       slide.audio = (p['audio'] as Map?)?.cast<String, dynamic>();
+      slide.reshared = p['rs'] == true;
       return slide;
     } catch (_) {
       return null; // expired, deleted, or not decryptable on this phone
@@ -166,17 +169,22 @@ class StatusService {
       // Mine
       final mine = await Api.instance.request('GET', '/v1/status/mine');
       final myKey = E2E.instance.publicKey;
-      final keep = _s.myStatuses.where((x) => x.remoteId == null && (x.uploading || x.failed)).toList();
+      final before = {for (final x in _s.myStatuses) if (x.remoteId != null) x};
       final known = {for (final x in _s.myStatuses) if (x.remoteId != null) x.remoteId!: x};
       final myList = <StatusSlide>[];
-      for (final r in (mine['statuses'] as List? ?? [])) {
-        final m = r as Map<String, dynamic>;
-        final id = m['id'] as String;
-        final at = DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int);
-        final st = known[id] ?? await _open(id, m['sealed'] as String, myKey, at);
+      final rows = (mine['statuses'] as List? ?? []).cast<Map<String, dynamic>>();
+      final slides = await Future.wait([
+        for (final m in rows)
+          known[m['id']] != null
+              ? Future.value(known[m['id']])
+              : _open(m['id'] as String, m['sealed'] as String, myKey, DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int)),
+      ]);
+      for (final (n, m) in rows.indexed) {
+        final st = slides[n];
         if (st == null) continue;
         final v = (m['views'] as int?) ?? 0;
         if (v > st.views) st.views = v;
+        st.likes = (m['likes'] as int?) ?? 0;
         myList.add(st);
       }
       // Others
@@ -203,6 +211,9 @@ class StatusService {
         final st = oldSlides[id] ?? opened[id];
         if (st == null) continue;
         st.seen = _seen.contains(id) || m['viewed'] == 1;
+        st.liked = m['liked'] == 1;
+        st.mentionsMe = m['mentioned'] == 1;
+        st.canReshare = st.mentionsMe && m['allow_share'] == 1;
         byOwner.putIfAbsent(owner, () => []).add(st);
         owners[owner] = m;
       }
@@ -222,7 +233,7 @@ class StatusService {
         ));
       });
       items.sort((a, b) => b.slides.last.at.compareTo(a.slides.last.at));
-      _s.useRealStatuses(items, [...myList, ...keep]);
+      _s.useRealStatuses(items, mergeMine(myList, before, _s.myStatuses));
       for (final owner in byOwner.keys) {
         unawaited(Messenger.instance.ensurePeer(owner));
       }
@@ -237,6 +248,19 @@ class StatusService {
         refreshSoon();
       }
     }
+  }
+
+  /// My stories after a refresh. [server]: what it had when asked. [before]: those of mine it had then, [now]: my list now.
+  /// What I posted or deleted while the answer was on its way counts, not the older answer.
+  static List<StatusSlide> mergeMine(List<StatusSlide> server, Set<StatusSlide> before, List<StatusSlide> now) {
+    final gone = {for (final x in before) if (!now.contains(x)) x.remoteId};
+    final posted = {for (final x in now) if (x.remoteId != null) x.remoteId};
+    return [
+      for (final x in server)
+        if (now.contains(x) || (!posted.contains(x.remoteId) && !gone.contains(x.remoteId))) x,
+      for (final x in now)
+        if (!server.contains(x) && !before.contains(x)) x,
+    ]..sort((a, b) => a.at.compareTo(b.at));
   }
 
   /// Downloads + decrypts a status song (cached).
@@ -281,6 +305,34 @@ class StatusService {
     unawaited(Api.instance.request('POST', '/v1/status/$id/view').catchError((_) => <String, dynamic>{}));
   }
 
+  /// Likes someone's story, or takes it back. Theirs to see, not a chat message.
+  Future<void> like(StatusSlide st, bool on) async {
+    final id = st.remoteId;
+    if (id == null || st.liked == on) return;
+    st.liked = on;
+    _s.changed();
+    try {
+      await Api.instance.request('POST', '/v1/status/$id/like', {'on': on});
+    } catch (_) {
+      st.liked = !on;
+      _s.changed();
+    }
+  }
+
+  /// Puts a story I'm mentioned in into my own.
+  Future<void> reshare(StatusSlide st, {String caption = ''}) async {
+    final mine = st.isPhoto ? StatusSlide.photo(st.imagePath, caption: caption) : StatusSlide.text(st.text, st.bg);
+    mine
+      ..reshared = true
+      ..reshareOf = st.remoteId;
+    final song = st.audio == null ? null : await audioFile(st);
+    if (song != null) {
+      mine.audioPath = song;
+      mine.audio = {'start': st.audio!['start'], 'dur': st.audio!['dur'], 'name': st.audio!['name']};
+    }
+    _s.addMyStatus(mine);
+  }
+
   Timer? _soon;
 
   /// New status from someone (pushed live): refresh shortly.
@@ -290,11 +342,13 @@ class StatusService {
   }
 
   /// Someone just viewed one of my updates (pushed live).
-  void onView(String statusId, String viewer, int at) {
+  /// [more]: they also liked it, took that back, or reshared it.
+  void onView(String statusId, String viewer, int at, {bool more = false}) {
     for (final st in _s.myStatuses) {
       if (st.remoteId == statusId) {
         st.viewerAt[viewer] = at;
         _s.changed();
+        if (more) unawaited(loadViewers(st));
       }
     }
   }
@@ -305,25 +359,38 @@ class StatusService {
     if (id == null) return;
     try {
       final d = await Api.instance.request('GET', '/v1/status/$id/views');
+      st.likedBy.clear();
+      st.resharedBy.clear();
       for (final v in (d['views'] as List? ?? [])) {
         final m = v as Map<String, dynamic>;
-        st.viewerAt[m['viewer_id'] as String] = m['at'] as int;
+        final who = m['viewer_id'] as String;
+        st.viewerAt[who] = m['at'] as int;
+        if (m['liked'] == 1) st.likedBy.add(who);
+        if (m['reshared'] == 1) st.resharedBy.add(who);
       }
+      st.likes = st.likedBy.length;
       if (st.viewerAt.length > st.views) st.views = st.viewerAt.length;
       _s.changed();
     } catch (_) {}
   }
 
-  /// Viewers of an update, newest first, with display names.
-  List<(String, String?, DateTime)> viewerList(StatusSlide st) {
-    final l = st.viewerAt.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+  /// Viewers of an update: likes first, then newest first.
+  List<({String name, String? photo, DateTime at, bool liked, bool reshared})> viewerList(StatusSlide st) {
+    int first(String id) => st.likedBy.contains(id) || st.resharedBy.contains(id) ? 0 : 1;
+    final l = st.viewerAt.entries.toList()
+      ..sort((a, b) => first(a.key) != first(b.key) ? first(a.key) - first(b.key) : b.value.compareTo(a.value));
     return [
       for (final e in l)
-        (Messenger.instance.nameFor(e.key), Messenger.instance.photoOf(e.key), DateTime.fromMillisecondsSinceEpoch(e.value)),
+        (
+          name: Messenger.instance.nameFor(e.key),
+          photo: Messenger.instance.photoOf(e.key),
+          at: DateTime.fromMillisecondsSinceEpoch(e.value),
+          liked: st.likedBy.contains(e.key),
+          reshared: st.resharedBy.contains(e.key),
+        ),
     ];
   }
 
-  /// Reply to someone's status = a normal (encrypted) chat message to them.
   /// @mentions in my status: each person gets a note (with a small copy) in their chat with me.
   Future<void> _mention(StatusSlide st, Set<String> people) async {
     String? thumb;

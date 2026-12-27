@@ -132,6 +132,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       id = rest;
     }
     if (id.isEmpty || id == 'test') return;
+    if (id.startsWith('story:')) {
+      if (mounted && _tab != 1) _go(1);
+      if (mounted) await openRepliedStatus(context, id.substring(6));
+      return;
+    }
     // Leave Updates (or any other tab) at once; the chat opens on top of Chats.
     if (mounted && _tab != 0) _go(0);
     Chat? chat = id.startsWith('u:') ? await Messenger.instance.chatForUser(id.substring(2)) : Messenger.instance.chatById(id);

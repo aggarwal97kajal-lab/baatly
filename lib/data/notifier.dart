@@ -363,6 +363,31 @@ class Notifier {
     );
   }
 
+  /// "Liked your story" / "Reshared your story": tapping opens that story.
+  Future<void> _showStory(Map<String, dynamic> data) async {
+    final id = data['story'] as String? ?? '';
+    final from = data['from'] as String? ?? '';
+    if (id.isEmpty) return;
+    var name = data['title'] as String? ?? 'BAATLY';
+    try {
+      await Api.instance.load();
+      final me = Api.instance.userId;
+      if (me != null) {
+        final n = (((await _localData(me))['peers'] as Map?)?[from] as Map?)?['name'] as String?;
+        if (n != null && n.isNotEmpty) name = n;
+      }
+    } catch (_) {}
+    await _plugin.show(
+      _idFor('story_${id}_$from'),
+      name,
+      data['preview'] as String? ?? 'Liked your story',
+      NotificationDetails(
+        android: AndroidNotificationDetails(_channel.id, _channel.name, channelDescription: _channel.description, importance: Importance.high, priority: Priority.high, category: AndroidNotificationCategory.social),
+      ),
+      payload: jsonEncode({'chat': 'story:$id'}),
+    );
+  }
+
   /// Decrypts the pushed message on this phone and shows it.
   Future<void> showFromPush(Map<String, dynamic> raw) async {
     // The sender's id arrives as "fromId" ("from" is reserved by Firebase).
@@ -469,6 +494,10 @@ class Notifier {
       await _showCall(data);
       return;
     }
+    if (data['type'] == 'story') {
+      await _showStory(data);
+      return;
+    }
     if (data['type'] != 'msg') return;
     final chat = data['chat'] as String? ?? '';
     final from = data['from'] as String? ?? '';
@@ -541,7 +570,7 @@ class Notifier {
     final label = await Accounts.labelFor(acct);
     if (label == null) return; // that account isn't on this phone any more
     final type = data['type'] as String?;
-    final chat = data['chat'] as String? ?? data['rchat'] as String? ?? '';
+    final chat = type == 'story' ? 'story:${data['story'] ?? ''}' : data['chat'] as String? ?? data['rchat'] as String? ?? '';
     var title = data['title'] as String? ?? 'BAATLY';
     String text;
     var line = 'New message', who = '';
@@ -554,6 +583,8 @@ class Notifier {
       final isBday = (data['msgId'] as String? ?? '').startsWith('bday:');
       title = isBday ? '🎂 Birthday today' : '⏰ Reminder';
       text = isBday ? 'Send them a wish' : 'Tap to see the message';
+    } else if (type == 'story') {
+      text = data['preview'] as String? ?? 'Liked your story';
     } else if (type == 'msg') {
       text = data['preview'] as String? ?? 'New message';
       final from = data['from'] as String? ?? '';
