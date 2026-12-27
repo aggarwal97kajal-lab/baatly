@@ -12,6 +12,7 @@ import '../../data/messenger.dart';
 import '../../data/models.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../home/search_screen.dart';
 import 'chat_screen.dart';
 import 'group_screens.dart';
 import 'communities.dart';
@@ -207,12 +208,15 @@ class _RealNewChatScreenState extends State<RealNewChatScreen> {
               _q = '';
             }),
           ),
+          if (r != null && !r.permission) IconButton(icon: const Icon(Icons.alternate_email_rounded), tooltip: 'Find by username', onPressed: _byUsername),
           IconButton(icon: const Icon(Icons.refresh_rounded), tooltip: 'Refresh', onPressed: _load),
         ],
       ),
       body: _body(context, r),
     );
   }
+
+  void _byUsername() => Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const SearchScreen(start: '@')));
 
   Widget _body(BuildContext context, ContactsResult? r) {
     final bc = context.bc;
@@ -229,6 +233,13 @@ class _RealNewChatScreenState extends State<RealNewChatScreen> {
     final inv = r.invite.where((c) => _match(c.name, c.number)).toList();
     final bold = TextStyle(fontWeight: FontWeight.w700, color: bc.text);
     return ListView(children: [
+      if (_q.isEmpty)
+        ListTile(
+          leading: CircleAvatar(backgroundColor: context.primary, child: Icon(Icons.alternate_email_rounded, color: context.onPrimary)),
+          title: Text('Find by username', style: bold),
+          subtitle: const Text('Chat without sharing numbers'),
+          onTap: _byUsername,
+        ),
       if (_q.isEmpty)
         ListTile(
           leading: CircleAvatar(backgroundColor: context.primary, child: Icon(Icons.group_add_rounded, color: context.onPrimary)),

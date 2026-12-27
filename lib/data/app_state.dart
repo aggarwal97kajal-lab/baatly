@@ -74,6 +74,8 @@ class AppState extends ChangeNotifier {
   // 2 my contacts except x, 3 nobody.
   PrivacyRule lastSeenRule = PrivacyRule(0);
   int onlineRule = 0; // 0 everyone, 1 same as last seen
+  /// People can find me by my username.
+  bool findable = true;
   PrivacyRule photoRule = PrivacyRule(0);
   PrivacyRule aboutRule = PrivacyRule(0);
   /// Disappearing messages for new chats, in seconds (0 = off).
@@ -185,6 +187,7 @@ class AppState extends ChangeNotifier {
         'online': onlineRule,
         'photo': photoRule.toJson(),
         'about': aboutRule.toJson(),
+        'find': findable ? 1 : 0,
       };
 
   void applyPrivacyJson(Map<String, dynamic> j) {
@@ -192,6 +195,7 @@ class AppState extends ChangeNotifier {
     onlineRule = j['online'] == 1 ? 1 : 0;
     photoRule = PrivacyRule.fromJson(j['photo']);
     aboutRule = PrivacyRule.fromJson(j['about']);
+    findable = j['find'] != 0;
     _save();
     notifyListeners();
   }
@@ -284,6 +288,7 @@ class AppState extends ChangeNotifier {
           onlineRule = j['online'] == 1 ? 1 : 0;
           photoRule = PrivacyRule.fromJson(j['photo']);
           aboutRule = PrivacyRule.fromJson(j['about']);
+          findable = j['find'] != 0;
         }
       } catch (_) {}
       defaultTimer = p.getInt('defaultTimer') ?? 0;

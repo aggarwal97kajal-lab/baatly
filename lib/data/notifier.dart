@@ -529,8 +529,10 @@ class Notifier {
     }
     if (!showPreview) text = 'New message';
     final test = (data['msgId'] as String? ?? '').startsWith('test-');
+    final req = data['req'] == '1'; // found me by my username, not accepted yet
+    if (req) text = 'Message request: $text';
     await _show(chat, title, text, {'chat': chat, 'from': from, if (group != null) 'group': group, 'msgId': data['msgId'] ?? ''},
-        bubble: test ? null : (line: line, who: who, preview: showPreview, look: look));
+        request: req, bubble: test || req ? null : (line: line, who: who, preview: showPreview, look: look));
   }
 
   /// A push for the account that isn't open on this phone: decrypt with that
@@ -600,10 +602,10 @@ class Notifier {
     await Accounts.bumpUnread(acct);
     await _show('acct_${acct}_$chat', title, text,
         {'chat': 'acct:$acct:$chat', 'acct': acct, 'from': data['from'] ?? data['fromId'] ?? '', if (data['group'] != null) 'group': data['group'], 'msgId': data['msgId'] ?? ''},
-        actions: false, sub: label, bubble: look == null ? null : (line: line, who: who, preview: true, look: look));
+        actions: false, sub: label, request: data['req'] == '1', bubble: look == null || data['req'] == '1' ? null : (line: line, who: who, preview: true, look: look));
   }
 
-  Future<void> _show(String chat, String title, String line, Map<String, dynamic> payload, {bool actions = true, String? sub, ({String line, String who, bool preview, Map<String, Object?> look})? bubble}) async {
+  Future<void> _show(String chat, String title, String line, Map<String, dynamic> payload, {bool actions = true, bool request = false, String? sub, ({String line, String who, bool preview, Map<String, Object?> look})? bubble}) async {
     await init();
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
@@ -633,7 +635,9 @@ class Notifier {
       category: AndroidNotificationCategory.message,
       styleInformation: InboxStyleInformation(lines, contentTitle: title, summaryText: lines.length > 1 ? '${lines.length} new messages' : null),
       subText: sub,
-      actions: !actions
+      actions: request
+          ? const [] // nothing goes back to them before I accept
+          : !actions
           ? const [
               AndroidNotificationAction('reply', 'Reply', inputs: [AndroidNotificationActionInput(label: 'Message')], showsUserInterface: false, cancelNotification: false),
               AndroidNotificationAction('switch', 'Switch account', showsUserInterface: true),

@@ -8,7 +8,7 @@ type Ctx = { req: Request; env: Env; later?: (p: Promise<unknown>) => void };
 /** Where "Contact us" goes. Never sent to the app. */
 const SUPPORT_TO = 'aggarwal97kajal@gmail.com';
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 /** E-mail to the team. False when e-mail isn't set up or failed. */
 export async function mail(env: Env, subject: string, html: string, attachments: { filename: string; content: string }[] = []): Promise<boolean> {

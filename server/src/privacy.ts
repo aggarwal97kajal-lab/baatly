@@ -2,9 +2,10 @@ import type { Env } from './util';
 
 /** m: 0 everyone, 1 my contacts, 2 my contacts except x, 3 nobody */
 export type Rule = { m: number; x?: string[] };
-export type Privacy = { lastSeen: Rule; online: number; photo: Rule; about: Rule };
+/** find: 1 = people can find me by my username. */
+export type Privacy = { lastSeen: Rule; online: number; photo: Rule; about: Rule; find: number };
 
-const def: Privacy = { lastSeen: { m: 0 }, online: 0, photo: { m: 0 }, about: { m: 0 } };
+const def: Privacy = { lastSeen: { m: 0 }, online: 0, photo: { m: 0 }, about: { m: 0 }, find: 1 };
 
 function rule(v: unknown): Rule {
   const r = (v ?? {}) as Rule;
@@ -20,6 +21,7 @@ export function cleanPrivacy(v: unknown): Privacy {
     online: Number(p.online) === 1 ? 1 : 0,
     photo: rule(p.photo),
     about: rule(p.about),
+    find: p.find === 0 ? 0 : 1,
   };
 }
 
@@ -49,8 +51,33 @@ export async function allowed(env: Env, owner: string, viewer: string, r: Rule):
   return r.m === 1 || !(r.x ?? []).includes(viewer);
 }
 
+/** Did `from` find `owner` by username, and hasn't been accepted (or saved) yet? */
+export async function waiting(env: Env, owner: string, from: string): Promise<boolean> {
+  return !!(await env.DB.prepare('SELECT 1 FROM dm_requests WHERE user_id = ?1 AND from_id = ?2 AND ok = 0 AND NOT EXISTS (SELECT 1 FROM user_contacts WHERE user_id = ?1 AND contact_id = ?2)').bind(owner, from).first());
+}
+
+/**
+ * Whose number `viewer` may see: people who saved the viewer's number. And people whose
+ * number the viewer has saved: they know it already (that list is made from numbers only).
+ */
+export async function numbersFor(env: Env, owners: string[], viewer: string): Promise<(owner: string) => boolean> {
+  const rows = await inChunks(owners, async (ids) =>
+    (
+      await env.DB.prepare(
+        `SELECT user_id AS id FROM user_contacts WHERE contact_id = ?1 AND user_id IN (SELECT value FROM json_each(?2))
+         UNION SELECT contact_id FROM user_contacts WHERE user_id = ?1 AND contact_id IN (SELECT value FROM json_each(?2))`,
+      )
+        .bind(viewer, JSON.stringify(ids))
+        .all<{ id: string }>()
+    ).results,
+  );
+  const ok = new Set([viewer, ...rows.map((x) => x.id)]);
+  return (owner) => ok.has(owner);
+}
+
 /** What `viewer` may see of `owner`'s presence. */
 export async function presenceFor(env: Env, owner: string, viewer: string, online: boolean, lastSeen: number | null) {
+  if (await waiting(env, owner, viewer)) return { online: false, lastSeen: null };
   const p = await privacyOf(env, owner);
   const seeLast = await allowed(env, owner, viewer, p.lastSeen);
   const seeOnline = p.online === 1 ? seeLast : true;
@@ -139,8 +166,8 @@ export async function faceFor(env: Env, owner: string, viewer: string): Promise<
 }
 
 /** The names to show these people in a notification from `me`; in a group, the one chosen there. */
-export async function shownNames(env: Env, me: { id: string; name: string; phone: string }, group?: string): Promise<(viewer: string) => string> {
-  const main = me.name || me.phone;
+export async function shownNames(env: Env, me: { id: string; name: string; username?: string | null }, group?: string): Promise<(viewer: string) => string> {
+  const main = me.name || (me.username ? `@${me.username}` : 'BAATLY user'); // never the number
   const [ids, people, saved, g] = await env.DB.batch([
     env.DB.prepare('SELECT kind, name FROM identities WHERE user_id = ?').bind(me.id),
     env.DB.prepare('SELECT person_id, kind FROM identity_people WHERE user_id = ?').bind(me.id),
@@ -157,17 +184,18 @@ export async function shownNames(env: Env, me: { id: string; name: string; phone
   return (v) => name.get(circle.get(v) ?? (known.has(v) ? '' : 'unknown')) ?? main;
 }
 
-export const shownName = async (env: Env, me: { id: string; name: string; phone: string }, viewer: string, group?: string) => (await shownNames(env, me, group))(viewer);
+export const shownName = async (env: Env, me: { id: string; name: string; username?: string | null }, viewer: string, group?: string) => (await shownNames(env, me, group))(viewer);
 
-type Row = { id: string; name?: string; username?: string | null; about?: string | null; photo_ver?: number | null; cover_ver?: number | null };
+type Row = { id: string; phone?: string; name?: string; username?: string | null; about?: string | null; photo_ver?: number | null; cover_ver?: number | null };
 
 /** What `viewer` may see of these people: the identity meant for them, minus the about/photo Privacy hides. */
 export async function publicViews<T extends Row>(env: Env, rows: T[], viewer: string): Promise<T[]> {
   if (!rows.length) return [];
   const ids = rows.map((x) => x.id);
-  const [ok, faces] = await Promise.all([rulesOf(env, ids, viewer), facesFor(env, ids, viewer)]);
+  const [ok, faces, number] = await Promise.all([rulesOf(env, ids, viewer), facesFor(env, ids, viewer), numbersFor(env, ids, viewer)]);
   return rows.map((row) => {
     const out = { ...row };
+    if ('phone' in row && !number(row.id)) out.phone = '';
     const face = faces.get(row.id);
     if (face) {
       if ('name' in row) out.name = face.name;

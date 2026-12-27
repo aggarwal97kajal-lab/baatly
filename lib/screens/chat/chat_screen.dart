@@ -44,6 +44,7 @@ import 'links.dart';
 import 'message_menu.dart';
 import 'photo_screen.dart';
 import 'camera_screen.dart';
+import 'request_card.dart';
 import 'safety_screens.dart';
 import 'message_tools.dart';
 import 'broadcast.dart';
@@ -1126,7 +1127,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                 : chat.isBroadcast
                                 ? chat.about
                                 : chat.isReal
-                                ? (chat.presence ?? '')
+                                ? ((chat.presence ?? '').isEmpty && chat.username.isNotEmpty ? '@${chat.username}' : chat.presence ?? '')
                                 : (chat.isGroup ? chat.about : (chat.online ? 'online' : 'last seen today'));
                     return AnimatedSize(
                       duration: Mitti.medium,
@@ -1285,6 +1286,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     }
                     if (i == msgs.length + 1) {
                       return Column(children: [
+                        if (UsernameIntro.fits(chat)) UsernameIntro(chat: chat),
                         Container(
                           margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 30),
                           padding: const EdgeInsets.all(10),
@@ -1358,6 +1360,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 child: Text('You blocked this contact. Tap to unblock.', textAlign: TextAlign.center, style: TextStyle(color: bc.muted)),
               ),
             )
+          else if (chat.request)
+            RequestCard(chat: chat, onAccepted: () => mounted ? setState(() {}) : null)
           else if (chat.isRealGroup && !chat.left && !Messenger.instance.canSendInGroup(chat))
             Container(
               width: double.infinity,

@@ -76,6 +76,26 @@ class PrivacyScreen extends StatelessWidget {
               if (context.mounted) await _save(context);
             }),
             row('Stories', statusLabel, () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const StatusPrivacyScreen()))),
+            row('Phone number', "People you've saved. Everyone else sees your username", () => showDialog<void>(
+                  context: context,
+                  builder: (d) => AlertDialog(
+                    title: const Text('Who sees your number'),
+                    content: const Text('Only people whose number is in your phone book. In groups and in chats started by username, others see your name and username.\n\nSomeone who already has your number in their own phone book still has it.'),
+                    actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
+                  ),
+                )),
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
+              title: Text('Find me by username', style: TextStyle(fontSize: 16, color: bc.text)),
+              subtitle: Text(s.username.isEmpty ? 'Add a username to your profile first' : 'Anyone who types @${s.username} exactly can send you a message request', style: TextStyle(color: bc.muted)),
+              value: s.findable && s.username.isNotEmpty,
+              onChanged: s.username.isEmpty
+                  ? null
+                  : (v) async {
+                      s.toggle(() => s.findable = v);
+                      await _save(context);
+                    },
+            ),
             SwitchListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
               title: Text('Read receipts', style: TextStyle(fontSize: 16, color: bc.text)),

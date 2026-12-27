@@ -536,6 +536,8 @@ class _ChatRow extends StatelessWidget {
               const SizedBox(height: 3),
               if (chat.typing)
                 Text(chat.typingName != null ? '${chat.typingName} is typing…' : 'typing…', maxLines: 1, overflow: TextOverflow.ellipsis, style: loud.copyWith(color: bc.accent))
+              else if (chat.request)
+                Text('Message request', maxLines: 1, overflow: TextOverflow.ellipsis, style: loud.copyWith(color: bc.accent))
               else if (chat.draft != null)
                 Text.rich(
                   TextSpan(children: [TextSpan(text: 'Draft: ', style: TextStyle(color: bc.accent)), TextSpan(text: chat.draft!.replaceAll('\n', ' '))]),

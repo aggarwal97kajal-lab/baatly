@@ -1,11 +1,11 @@
 import { log } from './log';
-import { shownName } from './privacy';
+import { shownName, waiting } from './privacy';
 import { push } from './chat';
 import { notify, pushConfigured } from './fcm';
 import { blocked, limit } from './safety';
 import { Env, HttpError, json, now, readJson, fetchT } from './util';
 
-type Me = { id: string; name: string; phone: string };
+type Me = { id: string; name: string; username: string | null };
 type Ctx = { req: Request; env: Env; url: URL };
 
 const RING_MS = 50_000;
@@ -47,6 +47,7 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
     if (to === me.id || !(await env.DB.prepare('SELECT 1 FROM users WHERE id = ?').bind(to).first())) throw new HttpError(404, 'USER_NOT_FOUND');
     await limit(env, 'call', me.id, 20, 600);
     if (await blocked(env, me.id, to)) throw new HttpError(403, 'CANT_CALL', "Couldn't place this call.");
+    if (await waiting(env, to, me.id)) throw new HttpError(403, 'NOT_ACCEPTED', "You can call once they accept your message request.");
     await env.DB.prepare('INSERT INTO calls (id, caller, callee, video, offer, created_at) VALUES (?,?,?,?,?,?)').bind(id, me.id, to, b.video ? 1 : 0, offer, t).run();
     const live = await push(env, to, { type: 'call', action: 'offer', callId: id, from: me.id, video: !!b.video, offer });
     if (pushConfigured(env)) {
@@ -56,7 +57,6 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
           callId: id,
           from: me.id,
           video: b.video ? '1' : '0',
-          phone: me.phone,
           live: String(live),
           ...(b.share ? { share: '1' } : {}),
         });
@@ -111,7 +111,6 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
             callId: call.id,
             from: me.id,
             video: call.video === 1 ? '1' : '0',
-            phone: me.phone,
             at: String(call.created_at),
           });
         } catch {}

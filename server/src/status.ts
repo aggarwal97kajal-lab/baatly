@@ -1,4 +1,4 @@
-import { facesFor } from './privacy';
+import { facesFor, numbersFor } from './privacy';
 import { push } from './chat';
 import { blocked } from './safety';
 import { Env, HttpError, json, now, randomId, readJson } from './util';
@@ -50,7 +50,7 @@ export async function statusRoute(c: Ctx, me: Me, m: string, p: string): Promise
   // Statuses other people shared with me (newest last).
   if (m === 'GET' && p === '/v1/status/feed') {
     const r = await env.DB.prepare(
-      `SELECT s.id, s.owner_id, s.allow_share, s.created_at, k.sealed, u.name, u.phone, uk.x25519,
+      `SELECT s.id, s.owner_id, s.allow_share, s.created_at, k.sealed, u.name, u.phone, u.username, uk.x25519,
               EXISTS(SELECT 1 FROM status_views v WHERE v.status_id = s.id AND v.viewer_id = ?) AS viewed
          FROM status_keys k
          JOIN statuses s ON s.id = k.status_id
@@ -61,10 +61,16 @@ export async function statusRoute(c: Ctx, me: Me, m: string, p: string): Promise
         LIMIT 1000`,
     )
       .bind(me.id, me.id, me.id, t)
-      .all<{ owner_id: string }>();
+      .all<{ owner_id: string; phone: string; username: string | null }>();
     // The name each owner shows me (Split Identity).
-    const faces = await facesFor(env, r.results.map((x) => x.owner_id), me.id);
-    return json({ statuses: r.results.map((x) => (faces.has(x.owner_id) ? { ...x, name: faces.get(x.owner_id)!.name } : x)) });
+    const owners = r.results.map((x) => x.owner_id);
+    const [faces, number] = await Promise.all([facesFor(env, owners, me.id), numbersFor(env, owners, me.id)]);
+    return json({
+      statuses: r.results.map((x) => {
+        const face = faces.get(x.owner_id);
+        return { ...x, phone: number(x.owner_id) ? x.phone : '', ...(face ? { name: face.name, username: null } : {}) };
+      }),
+    });
   }
 
   if (m === 'GET' && p === '/v1/status/mine') {

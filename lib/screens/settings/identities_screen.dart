@@ -131,7 +131,7 @@ class _SplitIdentityScreenState extends State<SplitIdentityScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
               child: Text(
-                'Good to know: anyone who saved your number sees the name they saved, not the one you set here. Your phone number is the same for everyone, and your Privacy settings for photo and about still apply.',
+                'Good to know: anyone who saved your number sees the name they saved, not the one you set here. Only people you saved can see your phone number, and your Privacy settings for photo and about still apply.',
                 style: TextStyle(fontSize: 13, height: 1.45, color: bc.muted),
               ),
             ),

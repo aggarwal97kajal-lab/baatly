@@ -106,7 +106,7 @@ class ChatInfoScreen extends StatelessWidget {
           leadingWidth: 64,
           leading: Center(child: Tooltip(message: 'Back', child: GestureDetector(onTap: () => Navigator.of(context).maybePop(), child: FadingChrome(icon: Icons.arrow_back_rounded, d: d)))),
           actions: [
-            if (chat.peerId != null && chat.phone != null)
+            if (chat.peerId != null && (chat.phone ?? '').isNotEmpty)
               PopupMenuButton<String>(
                 padding: EdgeInsets.zero,
                 child: FadingChrome(icon: Icons.more_horiz_rounded, d: d),
@@ -171,10 +171,10 @@ class ChatInfoScreen extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 40, height: 1.08, letterSpacing: -1.7, fontWeight: FontWeight.w600, color: Colors.white)),
-                      if (!chat.isGroup && chat.phone != null)
+                      if (!chat.isGroup && ((chat.phone ?? '').isNotEmpty || chat.username.isNotEmpty))
                         Padding(
                           padding: const EdgeInsets.only(top: 6),
-                          child: Text(ContactBook.pretty(chat.phone!), style: const TextStyle(fontSize: 16, color: Color(0xE6FFFFFF))),
+                          child: Text((chat.phone ?? '').isNotEmpty ? ContactBook.pretty(chat.phone!) : '@${chat.username}', style: const TextStyle(fontSize: 16, color: Color(0xE6FFFFFF))),
                         ),
                       if (chat.isGroup || chat.about.isNotEmpty)
                         Padding(
@@ -443,7 +443,8 @@ class CoverHero extends StatelessWidget {
         child: Column(children: [
           Text(chat.name,
               textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 35, height: 1.1, letterSpacing: -1.5, fontWeight: FontWeight.w600, color: bc.text)),
-          if (chat.phone != null) Padding(padding: const EdgeInsets.only(top: 5), child: Text(ContactBook.pretty(chat.phone!), style: TextStyle(fontSize: 15.5, color: bc.muted))),
+          if ((chat.phone ?? '').isNotEmpty || chat.username.isNotEmpty)
+            Padding(padding: const EdgeInsets.only(top: 5), child: Text((chat.phone ?? '').isNotEmpty ? ContactBook.pretty(chat.phone!) : '@${chat.username}', style: TextStyle(fontSize: 15.5, color: bc.muted))),
           if (chat.about.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),

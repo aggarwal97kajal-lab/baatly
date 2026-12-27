@@ -1,11 +1,11 @@
 import { ACK_MS, deliverMany, push } from './chat';
 import { enqueue } from './jobs';
 import { pushConfigured } from './fcm';
-import { allowed, facesFor, photoAllowed, privacyOf, shownNames } from './privacy';
+import { allowed, facesFor, photoAllowed, privacyOf, shownNames, numbersFor } from './privacy';
 import { blocked, limit } from './safety';
 import { Env, HttpError, json, now, randomId, readJson } from './util';
 
-type Me = { id: string; name: string; phone: string };
+type Me = { id: string; name: string; username: string | null };
 type Ctx = { req: Request; env: Env; url: URL; later?: (p: Promise<unknown>) => void };
 
 const MAX_MEMBERS = 256;
@@ -19,7 +19,7 @@ async function memberIds(env: Env, gid: string) {
   return r.results.map((x) => x.user_id);
 }
 
-type Member = { group_id: string; id: string; role: string; name: string; phone: string; photo_ver: number; x25519: string | null; identity: string | null; as_name: string | null; as_ver: number | null };
+type Member = { group_id: string; id: string; role: string; name: string; phone: string; username: string | null; photo_ver: number; x25519: string | null; identity: string | null; as_name: string | null; as_ver: number | null };
 
 /** Several groups with their members, in a few queries however many groups there are. */
 async function infos(env: Env, gids: string[], viewer: string) {
@@ -30,7 +30,7 @@ async function infos(env: Env, gids: string[], viewer: string) {
     const [g, m] = await env.DB.batch([
       env.DB.prepare(`SELECT id, name, about, photo_ver, created_by, created_at, edit_info, send_messages, community_id FROM groups WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids),
       env.DB.prepare(
-        `SELECT gm.group_id, gm.user_id AS id, gm.role, gm.identity, u.name, u.phone, u.photo_ver, k.x25519, i.name AS as_name, i.photo_ver AS as_ver
+        `SELECT gm.group_id, gm.user_id AS id, gm.role, gm.identity, u.name, u.phone, u.username, u.photo_ver, k.x25519, i.name AS as_name, i.photo_ver AS as_ver
            FROM group_members gm JOIN users u ON u.id = gm.user_id
            LEFT JOIN user_keys k ON k.user_id = gm.user_id
            LEFT JOIN identities i ON i.user_id = gm.user_id AND i.kind = gm.identity
@@ -41,7 +41,7 @@ async function infos(env: Env, gids: string[], viewer: string) {
     rows.push(...(m.results as Member[]));
   }
   const chose = (x: Member) => x.id !== viewer && (x.identity === 'main' || !!x.as_name);
-  const [faces, photoOk] = await Promise.all([facesFor(env, rows.map((x) => x.id), viewer), photoAllowed(env, rows.filter(chose).map((x) => x.id), viewer)]);
+  const [faces, number, photoOk] = await Promise.all([facesFor(env, rows.map((x) => x.id), viewer), numbersFor(env, rows.map((x) => x.id), viewer), photoAllowed(env, rows.filter(chose).map((x) => x.id), viewer)]);
   const byGroup = new Map<string, unknown[]>();
   for (const x of rows) {
     const { group_id, identity, as_name, as_ver, ...rest } = x;
@@ -49,6 +49,9 @@ async function infos(env: Env, gids: string[], viewer: string) {
     // `name` is what the viewer sees of them anyway; `as` is how they chose to appear in this group.
     const seen = {
       ...rest,
+      phone: number(x.id) ? x.phone : '',
+      // The username is the same everywhere and may give the real name away.
+      username: face || (chose(x) && identity !== 'main') ? null : x.username,
       ...(face ? { name: face.name, photo_ver: face.photo_ver } : {}),
       ...(chose(x) ? { as: { name: identity === 'main' ? x.name : as_name, photo_ver: photoOk(x.id) ? (identity === 'main' ? x.photo_ver : as_ver) : 0 } } : {}),
     };
@@ -65,11 +68,12 @@ export async function groupEvent(env: Env, gid: string, ev: Record<string, unkno
   await deliverMany(env, [...ids].map((to) => ({ to, event: { type: 'group', group: gid, ...ev } })));
 }
 
-async function validUsers(env: Env, ids: string[]) {
+/** Real people who may be added by `me`: not those who haven't accepted their message request. */
+async function validUsers(env: Env, ids: string[], me: string) {
   const out: string[] = [];
   for (let i = 0; i < ids.length; i += 90) {
     const chunk = ids.slice(i, i + 90);
-    const r = await env.DB.prepare(`SELECT id FROM users WHERE id IN (${chunk.map(() => '?').join(',')})`).bind(...chunk).all<{ id: string }>();
+    const r = await env.DB.prepare(`SELECT id FROM users WHERE id IN (${chunk.map(() => '?').join(',')}) AND NOT EXISTS (SELECT 1 FROM dm_requests r WHERE r.user_id = users.id AND r.from_id = ? AND r.ok = 0)`).bind(...chunk, me).all<{ id: string }>();
     out.push(...r.results.map((x) => x.id));
   }
   return out;
@@ -89,7 +93,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     const wanted = [...new Set((Array.isArray(b.members) ? b.members : []).map(String))].filter((x) => x !== me.id);
     if (!wanted.length) throw new HttpError(400, 'NO_MEMBERS', 'Add at least one member.');
     if (wanted.length + 1 > MAX_MEMBERS) throw new HttpError(400, 'TOO_MANY_MEMBERS', `Groups can have up to ${MAX_MEMBERS} members.`);
-    const members = await validUsers(env, wanted);
+    const members = await validUsers(env, wanted, me.id);
     const id = randomId();
     const stmts = [
       env.DB.prepare('INSERT INTO groups (id, name, created_by, created_at) VALUES (?,?,?,?)').bind(id, name, me.id, t),
@@ -176,7 +180,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     if (!admin) throw new HttpError(403, 'ADMIN_ONLY', 'Only group admins can add members.');
     const b = await readJson<{ add: string[] }>(c.req);
     const current = new Set(await memberIds(env, gid));
-    const add = (await validUsers(env, [...new Set((b.add ?? []).map(String))])).filter((u) => !current.has(u));
+    const add = (await validUsers(env, [...new Set((b.add ?? []).map(String))], me.id)).filter((u) => !current.has(u));
     if (current.size + add.length > MAX_MEMBERS) throw new HttpError(400, 'TOO_MANY_MEMBERS', `Groups can have up to ${MAX_MEMBERS} members.`);
     if (add.length) {
       await env.DB.batch(add.map((u) => env.DB.prepare('INSERT OR IGNORE INTO group_members (group_id, user_id, role, added_at) VALUES (?,?,?,?)').bind(gid, u, 'member', t)));
@@ -241,7 +245,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
               const body = bodies.get(x.to)!;
               return { user: x.to, title: name, ev: x.id, body: `${sender}: New message`, data: { sender, body: body.length < 3000 ? body : '' } };
             });
-          const job = { t: 'notify' as const, body: 'New message', data: { type: 'msg', chat: gid, group: gid, from: me.id, msgId, phone: me.phone } };
+          const job = { t: 'notify' as const, body: 'New message', data: { type: 'msg', chat: gid, group: gid, from: me.id, msgId } };
           await enqueue(env, [{ ...job, to: to(sent.filter((x) => !x.live)) }]);
           await enqueue(env, [{ ...job, to: to(sent.filter((x) => x.live)) }], ACK_MS);
         })(),

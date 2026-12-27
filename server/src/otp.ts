@@ -1,3 +1,4 @@
+import { log } from './log';
 import { Env, HttpError, fetchT } from './util';
 
 /**
@@ -32,6 +33,22 @@ async function token(env: Env): Promise<string> {
   return body.token;
 }
 
+/** From this moment TEST_LOGIN does nothing, even if nobody removes it. */
+export const TEST_LOGIN_ENDS = Date.UTC(2027, 0, 1);
+/** So a fixed code can't be guessed: 5 tries each. */
+export const TEST_LOGINS_A_DAY = 10;
+
+/** The fixed code of a phone listed in the TEST_LOGIN secret, or null. Everyone else gets an SMS. */
+export function testCode(env: Env, phone: string, at = Date.now()): string | null {
+  if (at >= TEST_LOGIN_ENDS) return null;
+  for (const x of (env.TEST_LOGIN ?? '').split(',')) {
+    const m = x.trim().match(/^(\+\d{8,15})\s*=\s*(\d{6})$/);
+    // 123456 and 000000 are the first things anyone tries.
+    if (m && m[1] === phone && !/^(\d)\1+$/.test(m[2]) && !'0123456789876543210'.includes(m[2])) return m[2];
+  }
+  return null;
+}
+
 /** Returns the provider's verification id. */
 export async function sendOtp(env: Env, e164: string): Promise<string> {
   if (demoMode(env)) return 'demo';
@@ -40,14 +57,25 @@ export async function sendOtp(env: Env, e164: string): Promise<string> {
   if (!m) throw new HttpError(400, 'INVALID_PHONE');
   const [, cc, num] = m;
   const url = `${BASE}/verification/v3/send?countryCode=${cc}&customerId=${encodeURIComponent(env.MC_CUSTOMER_ID!)}&flowType=SMS&mobileNumber=${num}&otpLength=6`;
-  const r = await fetchT(url, { method: 'POST', headers: { authToken: await token(env) } }, 10000);
-  const body = (await r.json().catch(() => ({}))) as { responseCode?: number; data?: { verificationId?: string | number } };
+  type Reply = { responseCode?: number; message?: string; errorMessage?: string; data?: { verificationId?: string | number; errorMessage?: string | null } };
+  let r!: Response;
+  let body: Reply = {};
+  for (let again = false; ; again = true) {
+    r = await fetchT(url, { method: 'POST', headers: { authToken: await token(env) } }, 10000);
+    body = (await r.json().catch(() => ({}))) as Reply;
+    // A login of ours that ran out early: once more with a new one. Nothing was sent.
+    if (again || (r.status !== 401 && r.status !== 403)) break;
+    cachedToken = null;
+  }
   const vid = body.data?.verificationId;
   if (body.responseCode === 506) throw new HttpError(429, 'OTP_ALREADY_SENT');
   if (body.responseCode === 800) throw new HttpError(429, 'OTP_LIMIT_REACHED');
   if (!r.ok || body.responseCode !== 200 || vid == null) {
     if (r.status === 401) cachedToken = null;
-    throw new HttpError(502, 'OTP_SEND_FAILED');
+    // The SMS company's own reason, without the number: this is all there is to find the cause with.
+    const why = String(body.data?.errorMessage ?? body.errorMessage ?? body.message ?? '').replace(/\d{6,}/g, '***').slice(0, 120);
+    log.error('sms not sent', { http: r.status, provider: body.responseCode ?? null, why });
+    throw new HttpError(502, 'OTP_SEND_FAILED', `We couldn't send the SMS right now. Please try again in a few minutes. (SMS ${r.status}/${body.responseCode ?? '-'}${why ? `, ${why}` : ''})`);
   }
   return String(vid);
 }

@@ -1,3 +1,4 @@
+import '../../data/api.dart';
 import '../../widgets/states.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -15,15 +16,17 @@ import '../chat/links.dart';
 
 /// WhatsApp-style search: filters + recent searches, then chats and messages as you type.
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
+  /// '@' opens it ready for a username.
+  final String start;
+  const SearchScreen({super.key, this.start = ''});
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
 }
 
 class _SearchScreenState extends State<SearchScreen> {
-  final _ctrl = TextEditingController();
-  String _q = '';
+  late final _ctrl = TextEditingController(text: widget.start);
+  late String _q = widget.start;
   final _wait = Debouncer();
   String? _chip;
   List<String> _recent = [];
@@ -95,7 +98,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     }),
                     style: TextStyle(color: bc.text, fontSize: 16),
                     decoration: InputDecoration(
-                      hintText: _chip == null ? 'Search' : 'Search ${_chip!.toLowerCase()}',
+                      hintText: _chip == null ? 'Name, message or @username' : 'Search ${_chip!.toLowerCase()}',
                       hintStyle: TextStyle(color: bc.muted),
                       border: InputBorder.none,
                     ),
@@ -149,7 +152,20 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget _body(BaatlyColors bc) {
     if (_chip != null) return _chipResults(bc);
     if (_q.isEmpty) return _recentView(bc);
+    if (_q.startsWith('@')) return _UsernameResult(key: ValueKey(_q.toLowerCase()), username: _q.substring(1).toLowerCase(), onOpen: _open);
     final q = _q.toLowerCase();
+    final byName = RegExp(r'^[a-z0-9._]{3,20}$').hasMatch(q);
+    final find = ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+      leading: CircleAvatar(radius: 25, backgroundColor: bc.raised, child: Icon(Icons.alternate_email_rounded, color: bc.text)),
+      title: Text('Find @$q on BAATLY', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: bc.text)),
+      subtitle: Text('Someone with this username', style: TextStyle(color: bc.muted)),
+      onTap: () => setState(() {
+        _ctrl.text = '@$q';
+        _ctrl.selection = TextSelection.collapsed(offset: _ctrl.text.length);
+        _q = '@$q';
+      }),
+    );
     final chats = _chats.where((c) => c.name.toLowerCase().contains(q)).toList();
     final msgs = <(Chat, Message)>[
       for (final c in _chats)
@@ -157,6 +173,7 @@ class _SearchScreenState extends State<SearchScreen> {
           if (!m.deleted && m.kind != MsgKind.system && m.kind != MsgKind.call && m.text.toLowerCase().contains(q)) (c, m),
     ]..sort((a, b) => b.$2.time.compareTo(a.$2.time));
     if (chats.isEmpty && msgs.isEmpty) {
+      if (byName) return ListView(children: [find]);
       return EmptyState(icon: Icons.search_off_rounded, title: 'No results for "$_q"', hint: 'Check the spelling, or try fewer letters.');
     }
     // Built as they scroll into view.
@@ -165,6 +182,7 @@ class _SearchScreenState extends State<SearchScreen> {
       for (final c in chats) () => _chatTile(c, bc),
       if (msgs.isNotEmpty) () => _section('Messages', bc),
       for (final (c, m) in msgs.take(200)) () => _messageTile(c, m, q, bc),
+      if (byName && chats.isEmpty) () => find,
     ];
     return ListView.builder(itemCount: rows.length, itemBuilder: (_, i) => rows[i]());
   }
@@ -369,5 +387,68 @@ class _SearchScreenState extends State<SearchScreen> {
       } catch (_) {}
     }
     return ColoredBox(color: bc.raised, child: Icon(m.kind == MsgKind.video ? Icons.videocam_outlined : Icons.photo_outlined, color: bc.muted));
+  }
+}
+
+/// The one person with exactly this username.
+class _UsernameResult extends StatefulWidget {
+  final String username;
+  final Future<void> Function(Chat chat) onOpen;
+  const _UsernameResult({super.key, required this.username, required this.onOpen});
+  @override
+  State<_UsernameResult> createState() => _UsernameResultState();
+}
+
+class _UsernameResultState extends State<_UsernameResult> {
+  Future<Peer?>? _found;
+
+  @override
+  void initState() {
+    super.initState();
+    if (RegExp(r'^[a-z0-9._]{3,20}$').hasMatch(widget.username)) _found = Messenger.instance.findByUsername(widget.username);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bc = context.bc;
+    if (_found == null) {
+      return const EmptyState(icon: Icons.alternate_email_rounded, title: 'Find someone by username', hint: "Type it exactly, like @riya.designs. You won't see each other's number.");
+    }
+    return FutureBuilder<Peer?>(
+      future: _found,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) return const Padding(padding: EdgeInsets.all(40), child: Align(alignment: Alignment.topCenter, child: CircularProgressIndicator()));
+        if (snap.hasError) {
+          final e = snap.error;
+          return EmptyState(icon: Icons.wifi_off_rounded, title: "Couldn't search", hint: e is ApiException ? e.message : 'Check your internet and try again.');
+        }
+        final p = snap.data;
+        if (p == null) {
+          return EmptyState(icon: Icons.search_off_rounded, title: 'Nobody has @${widget.username}', hint: 'Check the spelling. Some people have turned off being found.');
+        }
+        void open() => widget.onOpen(Messenger.instance.chatWithUser(p.id, p.name, p.phone, p.key));
+        return ListView(padding: const EdgeInsets.only(top: 8), children: [
+          Padding(padding: const EdgeInsets.fromLTRB(20, 6, 20, 6), child: Text('On BAATLY', style: TextStyle(fontSize: 14, color: bc.muted))),
+          InkWell(
+            onTap: open,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 16, 8),
+              child: Row(children: [
+                Avatar(initials: Messenger.initialsOf(p.name), colorIndex: p.id.codeUnits.fold<int>(0, (a, b) => a + b) % 7, photo: p.photo, size: 58),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, letterSpacing: -0.4, fontWeight: FontWeight.w600, color: bc.text)),
+                    Text('@${widget.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: bc.muted)),
+                  ]),
+                ),
+                const SizedBox(width: 10),
+                FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 18)), onPressed: open, child: const Text('Message')),
+              ]),
+            ),
+          ),
+        ]);
+      },
+    );
   }
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:baatly/data/app_state.dart';
 import 'package:baatly/data/calls.dart';
 import 'package:baatly/data/models.dart';
+import 'package:baatly/data/messenger.dart';
 import 'package:baatly/screens/call/call_screen.dart';
 import 'package:baatly/screens/chat/chat_info_screen.dart';
 import 'package:baatly/screens/chat/chat_screen.dart';
@@ -94,34 +95,16 @@ void main() {
   void one(String n, Widget Function() w, {bool dark = false, int palette = 0, Size size = const Size(390, 844), Future<void> Function(WidgetTester t)? then}) =>
       testWidgets(n, (t) => shot(t, n, w(), dark: dark, palette: palette, size: size, then: then == null ? null : () => then(t)));
 
-  final sc = ScrollController();
-  Future<void> up(WidgetTester t, double by) async {
-    final g = await t.startGesture(const Offset(195, 600));
-    await g.moveBy(const Offset(0, -20));
-    await g.moveBy(Offset(0, -by));
-    await g.up();
-  }
-  one('30wel', () => const WelcomeScreen());
-  one('31welsmall', () => const WelcomeScreen(), size: const Size(320, 568));
-  one('32welmid', () => const WelcomeScreen(), size: const Size(360, 640));
-  one('33weltall', () => const WelcomeScreen(), size: const Size(412, 960));
-  one('01stories', () => const HomeShell(), then: (t) => t.tap(find.byIcon(Icons.amp_stories_outlined)));
-  one('02storiesend', () { AppState.instance.hiddenStatus = {'u2', 'u3'}; return const StatusTab(); }, then: (t) => t.drag(find.text('Add\nstory'), const Offset(-900, 0)));
-  one('03hidden', () => const HiddenUpdatesScreen());
-  one('04you', () => const YouTab());
-  one('05you80', () => const YouTab(), then: (t) => up(t, 80));
-  one('06you140', () => const YouTab(), then: (t) => up(t, 140));
-  one('07you330', () => const YouTab(asPage: true), then: (t) => up(t, 330));
-  one('08youdark', () => const YouTab(), dark: true, then: (t) => up(t, 130));
-  one('10info', () => ChatInfoScreen(chat: c[0]));
-  one('11info130', () => ChatInfoScreen(chat: c[0]), then: (t) => up(t, 130));
-  one('12info210', () => ChatInfoScreen(chat: c[0]), then: (t) => up(t, 210));
-  one('13info380', () => ChatInfoScreen(chat: c[0]), then: (t) => up(t, 380));
-  one('14cover', () => Scaffold(body: ListView(controller: sc, padding: EdgeInsets.zero, children: [CoverHero(chat: c[0], cover: 'assets/wallpapers/mausam.jpg', scroll: sc), const SizedBox(height: 1200)])), then: (t) => up(t, 110));
-  one('15group', () => GroupInfoScreen(chat: c[1]), then: (t) => up(t, 60));
-  one('16wall', () { c[0].themeWallpaper = Wallpaper.custom.index; c[0].themePhoto = 'assets/brand/welcome.webp'; return WallpaperScreen(chat: c[0]); });
-  one('17privacy', () => const PrivacyScreen(), then: (t) => up(t, 330));
-  one('18shield', () => PrivacyShield(child: ChatScreen(chat: c[2])), then: (t) async => t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive));
-  one('19back', () => PrivacyShield(child: ChatScreen(chat: c[2])), then: (t) async { t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive); await t.pump(); t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed); });
-  one('20small', () => const HomeShell(), size: const Size(320, 568), then: (t) => t.tap(find.byIcon(Icons.amp_stories_outlined)));
+  Chat who(String n, {bool req = false}) => Chat(id: n, name: n, initials: Messenger.initialsOf(n), colorIndex: 3, about: 'Logos and brands', peerId: 'p_$n', phone: '')
+    ..username = 'riya.designs'
+    ..request = req
+    ..messages.add(Message(id: 'r1', text: 'Hi! I need a logo for my shop', fromMe: !req, time: DateTime.now()));
+  one('01req', () => ChatScreen(chat: who('Suraj Thakur', req: true)));
+  one('02intro', () => ChatScreen(chat: who('Riya Kapoor')));
+  one('03reqdark', () => ChatScreen(chat: who('Suraj Thakur', req: true)), dark: true, size: const Size(360, 640));
+  one('04info', () => ChatInfoScreen(chat: who('Riya Kapoor')));
+  one('05search', () => const SearchScreen(start: '@'));
+  one('06searchq', () => const SearchScreen(), then: (t) => t.enterText(find.byType(TextField).first, 'riya.designs'));
+  one('07list', () { c.insert(0, who('Suraj Thakur', req: true)); return const HomeShell(); });
+  one('08privacy', () { AppState.instance.username = 'sk.thakur'; return const PrivacyScreen(); }, then: (t) async { final g = await t.startGesture(const Offset(195, 600)); await g.moveBy(const Offset(0, -20)); await g.moveBy(const Offset(0, -260)); await g.up(); });
 }
