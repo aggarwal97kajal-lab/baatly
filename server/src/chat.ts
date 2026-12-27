@@ -35,6 +35,19 @@ export async function profileChanged(env: Env, userId: string, also: string[] = 
   await enqueue(env, [{ t: 'live', users: ids, event: { type: 'profile', user: userId } }]);
 }
 
+/** The sender's hub keeps the message and sends it: the phone has its tick at once, as with the open connection. */
+export async function queueSend(env: Env, me: Me, path: string, b: unknown) {
+  const text = JSON.stringify(b);
+  if (text.length > 1_900_000) throw new HttpError(413, 'MESSAGE_TOO_LARGE');
+  const r = await hub(env, me.id).fetch('https://hub/queue', {
+    method: 'POST',
+    body: JSON.stringify({ path, body: b }),
+    headers: { 'x-user': me.id, 'x-me': encodeURIComponent(JSON.stringify({ id: me.id, phone: me.phone, name: me.name, username: me.username, about: me.about })) },
+  });
+  if (!r.ok) throw new HttpError(503, 'TRY_AGAIN');
+  return json({ ok: true, at: now() });
+}
+
 /** Store an event for `to` and push it live if they are connected. */
 export async function deliver(env: Env, to: string, event: Record<string, unknown>) {
   const id = randomId();
@@ -341,6 +354,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     const msgId = String(b.msgId ?? '').slice(0, 64);
     if (!msgId || !body) throw new HttpError(400, 'BAD_MESSAGE');
     if (body.length > MAX_BODY) throw new HttpError(413, 'MESSAGE_TOO_LARGE');
+    if (!c.gate && c.url.searchParams.get('q') === '1') return queueSend(env, me, p, { to, msgId, body });
     // These checks run together to keep sending fast.
     let exists = false;
     let isBlocked = false;

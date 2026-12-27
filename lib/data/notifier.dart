@@ -543,7 +543,7 @@ class Notifier {
         if (key != null && body.isNotEmpty) {
           final plain = await E2E.instance.open(body, key);
           // Delete / view-once / poll votes: nothing to show.
-          if (const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz'].any(plain.containsKey)) return;
+          if (_quiet(plain)) return;
           text = _reacted(local, chat, plain) ?? _inTopic(plain, _preview(plain));
           tag = plain['tp'];
           whole = pushedMessage(plain, data['msgId'] as String? ?? '', from, DateTime.now().millisecondsSinceEpoch);
@@ -569,6 +569,10 @@ class Notifier {
     await _show(chat, title, text, {'chat': chat, 'from': from, if (group != null) 'group': group, 'msgId': data['msgId'] ?? '', if (tag != null) 'tp': tag},
         request: req, bubble: test || req ? null : (line: line, who: who, preview: showPreview, look: look, raw: whole));
   }
+
+  /// Instructions between the phones: nothing to show.
+  static bool _quiet(Map<String, dynamic> plain) =>
+      const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'ss', 'tpc'].any(plain.containsKey) || (plain['vm'] != 1 && emptyMessage(plain));
 
   /// 'Reacted 🙏 to "See you at 5"'
   static String? _reacted(Map<String, dynamic> local, String chat, Map<String, dynamic> plain) {
@@ -644,7 +648,7 @@ class Notifier {
             final e = E2E.detached();
             await e.load(acct);
             final plain = await e.open(body, key);
-            if (const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz'].any(plain.containsKey)) return;
+            if (_quiet(plain)) return;
             text = _reacted(local, chat, plain) ?? _inTopic(plain, _preview(plain));
             tag = plain['tp'];
             whole = pushedMessage(plain, data['msgId'] as String? ?? '', from, DateTime.now().millisecondsSinceEpoch);
@@ -800,6 +804,9 @@ class Notifier {
     try {
       await Api.instance.load();
       final uid = p['acct'] as String? ?? Api.instance.userId;
+      // Ready for an answer: it goes out without waiting for any of this.
+      if (uid != null && uid == Api.instance.userId) unawaited(E2E.instance.load(uid).then((_) {}, onError: (_) {}));
+      if (uid != null) unawaited(_savedChat(uid, chat).then((_) {}, onError: (_) {}));
       final local = await _localData(uid ?? '');
       final peers = (local['peers'] as Map?) ?? {};
       final prefs = await SharedPreferences.getInstance();
@@ -823,7 +830,7 @@ class Notifier {
         topics = {for (final t in [for (final x in (m['tps'] as List? ?? [])) Topic.fromJson(x)].whereType<Topic>()) t.id: t};
         group = m['gid'] != null;
       }
-      return [
+      return bubbleDays([
         for (final j in bubbleMessages(saved, pushed))
           bubbleLine(j,
               who: !group || j['me'] == true ? '' : '${(peers[j['f']] as Map?)?['name'] ?? j['who'] ?? ''}',
@@ -832,15 +839,30 @@ class Notifier {
               dark: dark,
               prefix: _acctPrefix(raw),
               storyPath: files),
-      ];
+      ], DateTime.now());
     } catch (_) {
       return const [];
     }
   }
 
   // The chats file is big: read again only when it changed.
-  (String, DateTime, int)? _ticksOf;
-  Map<String, dynamic> _ticksChat = const {};
+  (String, DateTime, int)? _savedOf;
+  (Map<String, dynamic>, Map<String, dynamic>) _saved = (const {}, const {});
+
+  /// One chat, and everyone's names and keys, as saved on this phone.
+  Future<(Map<String, dynamic>, Map<String, dynamic>)> _savedChat(String uid, String chat) async {
+    final st = await File('${(await getApplicationDocumentsDirectory()).path}/chats_$uid.json').stat();
+    final now = ('$uid $chat', st.modified, st.size);
+    if (_savedOf == now) return _saved;
+    final d = await _localData(uid);
+    var found = const <String, dynamic>{};
+    for (final c in (d['chats'] as List? ?? [])) {
+      final m = (c as Map).cast<String, dynamic>();
+      if (m['peer'] == chat || m['gid'] == chat) found = m;
+    }
+    _savedOf = now;
+    return _saved = (found, ((d['peers'] as Map?) ?? const {}).cast<String, dynamic>());
+  }
 
   /// The ticks of my messages in the chat a bubble has open. Asked every few seconds while it is.
   Future<Map<String, int>> _bubbleTicks(String payload) async {
@@ -848,25 +870,16 @@ class Notifier {
       final p = (jsonDecode(payload) as Map).cast<String, dynamic>();
       final raw = p['chat'] as String;
       final chat = raw.startsWith('acct:') ? raw.split(':').skip(2).join(':') : raw;
-      await Api.instance.load();
+      await Api.instance.load(fresh: _aMoment);
       final uid = p['acct'] as String? ?? Api.instance.userId ?? '';
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
-      final st = await File('${(await getApplicationDocumentsDirectory()).path}/chats_$uid.json').stat();
-      final now = ('$uid $chat', st.modified, st.size);
-      if (_ticksOf != now) {
-        _ticksChat = const {};
-        for (final c in ((await _localData(uid))['chats'] as List? ?? [])) {
-          final m = (c as Map).cast<String, dynamic>();
-          if (m['peer'] == chat || m['gid'] == chat) _ticksChat = m;
-        }
-        _ticksOf = now;
-      }
+      final (saved, _) = await _savedChat(uid, chat);
       final pushed = [for (final e in prefs.getStringList('notif_bub_$raw') ?? const <String>[]) (jsonDecode(e) as Map).cast<String, dynamic>()];
-      final msgs = bubbleMessages((_ticksChat['msgs'] as List?) ?? const [], pushed);
+      final msgs = bubbleMessages((saved['msgs'] as List?) ?? const [], pushed);
       final seen = prefs.getBool('readReceipts') ?? true;
       final group = p['group'] as String?;
-      final others = group == null ? null : {for (final x in (_ticksChat['mem'] as List? ?? const [])) if (x != uid) '$x'};
+      final others = group == null ? null : {for (final x in (saved['mem'] as List? ?? const [])) if (x != uid) '$x'};
       final known = bubbleTicks(msgs, const [], others: others, seen: seen);
       if (known.values.every((t) => t == 0 || t >= (seen ? 3 : 2))) return known;
       final d = await _as(p['acct'] as String?, 'GET', group == null ? '/v1/receipts?from=${p['from'] ?? chat}' : '/v1/receipts?group=$group').timeout(const Duration(seconds: 8));
@@ -969,9 +982,12 @@ class Notifier {
     onOpenChat?.call(chat);
   }
 
+  /// Reading the login from Android's safe storage takes a while: not again for every call.
+  static const _aMoment = Duration(seconds: 20);
+
   /// Calls the server as the account the notification belongs to (two numbers on one phone).
   Future<Map<String, dynamic>> _as(String? acct, String method, String path, [Object? body]) async {
-    await Api.instance.load();
+    await Api.instance.load(fresh: _aMoment);
     if (acct != null && acct != Api.instance.userId) {
       final token = await Accounts.tokenFor(acct);
       if (token == null) throw StateError('account not on this phone');
@@ -995,7 +1011,7 @@ class Notifier {
     final rawChat = p['chat'] as String? ?? '';
     final chat = rawChat.startsWith('acct:') ? rawChat.split(':').skip(2).join(':') : rawChat;
     try {
-      await Api.instance.load();
+      await Api.instance.load(fresh: _aMoment);
       final uid = acct ?? Api.instance.userId;
       if (uid == null) return null;
       final e2e = acct != null && acct != Api.instance.userId ? E2E.detached() : E2E.instance;
@@ -1005,28 +1021,54 @@ class Notifier {
       final msgId = base64Url.encode(List<int>.generate(12, (_) => rnd.nextInt(256))).replaceAll('=', '');
       final payload = {'t': text, 'ts': now, if (p['tp'] != null) 'tp': p['tp']}; // answers in the same topic
       final group = p['group'] as String?;
-      if (group != null) {
-        final g = await _as(acct, 'GET', '/v1/groups/$group');
-        final bodies = <String, String>{};
-        for (final m in ((g['group'] as Map)['members'] as List)) {
-          final mm = (m as Map).cast<String, dynamic>();
-          if (mm['id'] == uid || mm['x25519'] == null) continue;
-          bodies[mm['id'] as String] = await e2e.seal(payload, mm['x25519'] as String);
+      final from = '${p['from']}';
+      // The keys this phone knows: nothing to ask before sending. Checked right after.
+      final (saved, peers) = await _savedChat(uid, chat);
+      final to = group == null ? {from} : {for (final x in (saved['mem'] as List? ?? const [])) if (x != uid) '$x'};
+      var keys = <String, String>{for (final u in to) if ((peers[u] as Map?)?['key'] is String) u: (peers[u] as Map)['key'] as String};
+      Future<Map<String, String>> ask() async {
+        if (group == null) {
+          final k = ((await _as(acct, 'GET', '/v1/users/$from'))['user'] as Map)['x25519'];
+          return {if (k is String) from: k};
         }
-        await _as(acct, 'POST', '/v1/groups/$group/messages', {'msgId': msgId, 'bodies': bodies});
-      } else {
-        final d = await _as(acct, 'GET', '/v1/users/${p['from']}');
-        final key = (d['user'] as Map)['x25519'] as String?;
-        if (key == null) return null;
-        await _as(acct, 'POST', '/v1/messages', {'to': p['from'], 'msgId': msgId, 'body': await e2e.seal(payload, key)});
+        return {
+          for (final m in (((await _as(acct, 'GET', '/v1/groups/$group'))['group'] as Map)['members'] as List))
+            if ((m as Map)['id'] != uid && m['x25519'] is String) m['id'] as String: m['x25519'] as String,
+        };
       }
-      await _markRead(p);
+
+      Future<void> send(Map<String, String> k) async {
+        if (group != null) {
+          final bodies = Map.fromEntries(await Future.wait([for (final e in k.entries) e2e.seal(payload, e.value).then((b) => MapEntry(e.key, b))]));
+          await _as(acct, 'POST', '/v1/groups/$group/messages', {'msgId': msgId, 'bodies': bodies});
+        } else {
+          await _as(acct, 'POST', '/v1/messages?q=1', {'to': from, 'msgId': msgId, 'body': await e2e.seal(payload, k[from]!)});
+        }
+      }
+
+      final known = to.isNotEmpty && keys.length == to.length;
+      if (!known) keys = await ask();
+      if (keys.isEmpty) return null;
+      await send(keys);
       // Remember it so the chat shows it next time that account opens.
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       final out = <String>[...(prefs.getStringList('notif_outbox') ?? const <String>[]), jsonEncode({'chat': chat, 'id': msgId, 't': text, 'ts': now, 'acct': uid, if (p['tp'] != null) 'tp': p['tp']})];
       await prefs.setStringList('notif_outbox', out);
-      await clear(rawChat.startsWith('acct:') ? 'acct_${acct}_$chat' : chat, bubble: bubble);
+      Future<void> after() async {
+        await clear(rawChat.startsWith('acct:') ? 'acct_${acct}_$chat' : chat, bubble: bubble);
+        await _markRead(p);
+        if (!known) return;
+        try {
+          // Someone has a new phone, or joined the group: once more, for them.
+          final now = await ask();
+          now.removeWhere((u, k) => keys[u] == k);
+          if (now.isNotEmpty) await send(now);
+        } catch (_) {}
+      }
+
+      // From a notification Android may stop us as soon as we are done; a bubble stays.
+      bubble ? await after() : unawaited(after());
       return msgId;
     } catch (_) {
       return null;

@@ -23,8 +23,10 @@ Map<String, Object?> bubbleLine(
 }) {
   final me = j['me'] == true;
   final at = DateTime.fromMillisecondsSinceEpoch(((j['at'] ?? j['ts']) as num?)?.toInt() ?? 0);
-  final kind = MsgKind.values[((j['k'] as int?) ?? 0).clamp(0, MsgKind.values.length - 1)];
   final md = (j['md'] as Map?)?.cast<String, dynamic>() ?? const {};
+  var kind = MsgKind.values[((j['k'] as int?) ?? 0).clamp(0, MsgKind.values.length - 1)];
+  // Contacts shared before 26 Dec 2026 came without their type.
+  if (kind == MsgKind.text && '${j['t'] ?? ''}'.isEmpty && md['phone'] is String && md['name'] is String) kind = MsgKind.contact;
   final reactions = [if (j['r'] is String) '${j['r']}', for (final e in ((j['rx'] as Map?) ?? const {}).values) '$e'];
   final o = <String, Object?>{
     'id': j['id'],
@@ -115,6 +117,7 @@ Map<String, Object?> bubbleLine(
       card(video ? Icons.videocam_rounded : Icons.call_rounded, !me && missed ? 'Missed $word' : '${word[0].toUpperCase()}${word.substring(1)}',
           !me && missed ? '' : (missed || secs == 0 ? 'No answer' : (secs >= 60 ? '${secs ~/ 60} min' : '$secs sec')));
       if (!me && missed) (o['card'] as Map)['warn'] = true;
+      text = ''; // the card says it
     case MsgKind.text || MsgKind.system:
       final lines = text.split('\n');
       if (lines.first.startsWith('↪ ')) {
@@ -142,7 +145,35 @@ Map<String, Object?> bubbleLine(
       if (o['quote'] == null && o['mention'] == null && isBigEmoji(text)) o['big'] = true;
   }
   if (text.isNotEmpty) o['text'] = text;
+  // From a newer BAATLY, perhaps. Never an empty shape with only a time in it.
+  if (!const ['text', 'quote', 'mention', 'link', 'card', 'voice', 'photo'].any(o.containsKey)) o.addAll({'text': 'Open BAATLY to see this message', 'faint': true});
   return o;
+}
+
+/// Nothing in it that could be shown: an instruction this version doesn't know.
+bool emptyMessage(Map<String, dynamic> j) =>
+    ((j['k'] as int?) ?? 0) == 0 && '${j['t'] ?? j['text'] ?? ''}'.trim().isEmpty && ((j['md'] as Map?) ?? const {}).isEmpty && j['dl'] != true && j['rx'] is! Map;
+
+/// Says which day it was, above the first message of each day. Not for today alone.
+List<Map<String, Object?>> bubbleDays(List<Map<String, Object?>> lines, DateTime now) {
+  final out = <Map<String, Object?>>[];
+  DateTime? last;
+  final today = DateTime(now.year, now.month, now.day);
+  for (final l in lines) {
+    final at = DateTime.fromMillisecondsSinceEpoch(l['ts'] as int);
+    final d = DateTime(at.year, at.month, at.day);
+    if (d != last && (last != null || d != today)) {
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      out.add({
+        'id': 'day-${d.year}-${d.month}-${d.day}',
+        'ts': (l['ts'] as int) - 1,
+        'pill': d == today ? 'Today' : (d == DateTime(now.year, now.month, now.day - 1) ? 'Yesterday' : '${d.day} ${months[d.month - 1]}${d.year == now.year ? '' : ' ${d.year}'}'),
+      });
+    }
+    last = d;
+    out.add(l);
+  }
+  return out;
 }
 
 /// A decrypted push in the shape of a saved message, so it looks the same before BAATLY has saved it.
@@ -175,7 +206,9 @@ Map<String, int> bubbleTicks(List<Map<String, dynamic>> msgs, List<dynamic> rece
     }
   }
   final out = <String, int>{};
-  for (final m in msgs) {
+  // One to one: who saw a message saw those before it. Newest first.
+  final sawLater = <String?>{};
+  for (final m in msgs.reversed) {
     if (m['me'] != true) continue;
     final id = '${m['id']}';
     var tick = ((m['s'] as int?) ?? 1).clamp(0, 3);
@@ -186,6 +219,11 @@ Map<String, int> bubbleTicks(List<Map<String, dynamic>> msgs, List<dynamic> rece
 
     if (tick < 2 && all(got, 'db')) tick = 2;
     if (seen && tick < 3 && all(read, 'rb')) tick = 3;
+    if (others == null && seen && tick > 0) {
+      final tp = '${m['tpc'] ?? (m['tp'] as Map?)?['i'] ?? ''}';
+      if (tick < 3 && sawLater.contains(tp)) tick = 3;
+      if (tick == 3) sawLater.add(tp);
+    }
     out[id] = tick;
   }
   return out;
@@ -212,6 +250,6 @@ List<Map<String, dynamic>> bubbleMessages(List<dynamic> saved, List<Map<String, 
     m['rx'] = all;
   }
   int at(Map<String, dynamic> j) => ((j['at'] ?? j['ts']) as num?)?.toInt() ?? 0;
-  final all = out.values.toList()..sort((a, b) => at(a).compareTo(at(b)));
+  final all = [for (final j in out.values) if (!emptyMessage(j)) j]..sort((a, b) => at(a).compareTo(at(b)));
   return all.length > most ? all.sublist(all.length - most) : all;
 }

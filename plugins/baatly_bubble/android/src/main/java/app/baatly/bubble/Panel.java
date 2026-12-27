@@ -182,7 +182,14 @@ class Panel extends LinearLayout {
                     lines.add(l);
                     have.add(l.id);
                 }
-                for (Chat.Line l : chat.lines) if (!have.contains(l.id)) lines.add(l);
+                // Older than all of these: it has scrolled out. Newer: it came meanwhile, and goes to its own place.
+                long first = lines.get(0).at();
+                for (Chat.Line l : chat.lines) {
+                    if (have.contains(l.id) || l.at() < first) continue;
+                    int i = lines.size();
+                    while (i > 0 && lines.get(i - 1).at() > l.at()) i--;
+                    lines.add(i, l);
+                }
                 chat.lines.clear();
                 chat.lines.addAll(lines);
                 if (sending > 0) return; // a message is on its way: leave it on screen
@@ -204,7 +211,7 @@ class Panel extends LinearLayout {
     /** Often just after opening or sending, then less and less. */
     private long pause() {
         long open = android.os.SystemClock.uptimeMillis() - since;
-        return open < 60000 ? 2000 : open < 600000 ? 5000 : 20000;
+        return open < 10000 ? 1000 : open < 60000 ? 2000 : open < 600000 ? 5000 : 20000;
     }
 
     private void ticks() {

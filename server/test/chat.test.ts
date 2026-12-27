@@ -48,6 +48,24 @@ describe('messages', () => {
   });
 });
 
+describe('an answer from a chat bubble', () => {
+  it('is accepted at once and arrives, once, with everything else the same', async () => {
+    const say = (body: object, by = a) => call('POST', '/v1/messages?q=1', body, by);
+    const t = Date.now();
+    for (let i = 0; i < 5; i++) expect((await say({ to: b.id, msgId: `fast-${i}`, body: `sealed${i}` })).status).toBe(200);
+    console.log('fast sends, ms each:', (Date.now() - t) / 5);
+    await wait(700);
+    const got = (await inbox(b)).filter((e) => e.msgId?.startsWith('fast-'));
+    expect(got.map((e) => [e.msgId, e.from, e.body])).toEqual([0, 1, 2, 3, 4].map((i) => [`fast-${i}`, a.id, `sealed${i}`]));
+    expect((await say({ to: b.id, msgId: 'fast-x', body: '' })).status).toBe(400);
+    expect((await call('POST', '/v1/messages?q=1', { to: b.id, msgId: 'fast-y', body: 'x' })).status).toBe(401);
+    // Blocked: one tick, never delivered.
+    expect((await say({ to: b.id, msgId: 'fast-z', body: 'x' }, c)).status).toBe(200);
+    await wait(500);
+    expect((await inbox(b)).some((e) => e.msgId === 'fast-z')).toBe(false);
+  });
+});
+
 describe('ticks for a chat bubble', () => {
   it('can be asked for without taking them from the app, and only about one chat', async () => {
     const say = (by: User, ids: string[], status: string, group?: string) => call('POST', '/v1/receipts', { to: a.id, msgIds: ids, status, group }, by);

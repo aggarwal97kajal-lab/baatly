@@ -1244,6 +1244,7 @@ class Messenger {
       _onControl(from, control, DateTime.fromMillisecondsSinceEpoch(ev['at'] as int? ?? DateTime.now().millisecondsSinceEpoch));
       return true;
     }
+    if (!failed && text.trim().isEmpty && (md == null || md.isEmpty)) return true; // an instruction from a newer BAATLY
     final gid = ev['group'] as String?;
     final Chat chat;
     if (gid != null) {
@@ -1337,6 +1338,19 @@ class Messenger {
     }
   }
 
+  /// One to one: who saw a message has seen the ones above it in that topic. Mends ticks whose receipt got lost.
+  static void sawEarlier(List<Message> all, Set<String> seen) {
+    final topics = <String?>{};
+    for (final m in all.reversed) {
+      if (!m.fromMe || m.kind == MsgKind.system || m.media?['sched'] != null) continue;
+      if (seen.contains(m.id)) {
+        topics.add(m.topic);
+      } else if (topics.contains(m.topic) && (m.status == MsgStatus.sent || m.status == MsgStatus.delivered)) {
+        m.status = MsgStatus.read;
+      }
+    }
+  }
+
   final _early = <String, DateTime>{};
   Timer? _earlyTimer;
 
@@ -1393,6 +1407,7 @@ class Messenger {
         if (status == MsgStatus.read) m.receiptAt.putIfAbsent('r', () => at);
         if (m.status.index < status.index) m.status = status;
       }
+      if (status == MsgStatus.read) sawEarlier(c.messages, ids);
     }
     _s.changed();
   }

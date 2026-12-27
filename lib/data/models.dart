@@ -91,6 +91,9 @@ class Message {
         if (topic != null) 'tpc': topic,
       };
 
+  /// Nothing in it at all: an instruction that an older BAATLY took for a message.
+  bool get isEmpty => kind == MsgKind.text && text.trim().isEmpty && (media ?? const {}).isEmpty && !deleted;
+
   factory Message.fromJson(Map<String, dynamic> j) => _heal(_fromJson(j))
     ..topic = j['tpc'] as String?
     ..from = j['f'] as String?
@@ -369,7 +372,7 @@ class Chat {
       pinned: j['pinned'] == true,
       archived: j['archived'] == true,
       unread: j['unread'] as int? ?? 0,
-      messages: [for (final m in (j['msgs'] as List? ?? [])) Message.fromJson(m as Map<String, dynamic>)],
+      messages: [for (final m in (j['msgs'] as List? ?? [])) Message.fromJson(m as Map<String, dynamic>)].where((m) => !m.isEmpty).toList(),
     );
     c.photo = j['photo'] as String?;
     c.members = [for (final x in (j['mem'] as List? ?? [])) x.toString()];

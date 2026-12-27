@@ -34,6 +34,7 @@ class Chat {
             m.put("id", id);
             m.put("text", text);
             m.put("me", true);
+            m.put("ts", System.currentTimeMillis());
             m.put("tick", waiting ? 0 : 1);
             m.put("time", (h == 0 ? 12 : h) + (min < 10 ? ":0" : ":") + min);
             return new Line(m);
@@ -44,6 +45,7 @@ class Chat {
             m.put("tick", now);
             return true;
         }
+        long at() { return m.get("ts") instanceof Number ? ((Number) m.get("ts")).longValue() : Long.MAX_VALUE; }
         String str(String k) { return Chat.str(m.get(k)); }
         boolean is(String k) { return Boolean.TRUE.equals(m.get(k)); }
         int num(String k, int or) { return m.get(k) instanceof Number ? ((Number) m.get(k)).intValue() : or; }

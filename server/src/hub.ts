@@ -84,6 +84,13 @@ export class UserHub extends DurableObject<Env> {
       }
       return Response.json({ live: n });
     }
+    if (url.pathname === '/queue') {
+      const b = (await req.json()) as { path: string; body: unknown };
+      const key = `q:${Date.now()}:${crypto.randomUUID()}`;
+      await this.ctx.storage.put(key, { rid: key, path: b.path, body: b.body, tries: 0 });
+      this.ctx.waitUntil(this.run(key));
+      return Response.json({ ok: true });
+    }
     if (url.pathname === '/jobs') {
       const b = (await req.json()) as { jobs: Job[]; delayMs: number };
       await this.jobs.add(b.jobs, b.delayMs);
