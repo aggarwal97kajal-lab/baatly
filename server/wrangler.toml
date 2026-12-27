@@ -53,7 +53,7 @@ simple = { limit = 1500, period = 60 }
 
 [[d1_databases]]
 binding = "DB"
-database_name = "baatly-db"
+database_name = "baatly-db-asia"
 database_id = "00000000-0000-0000-0000-000000000000" # replaced by CI with the real id
 migrations_dir = "migrations"
 

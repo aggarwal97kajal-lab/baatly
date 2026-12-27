@@ -63,7 +63,7 @@ export default async function setup() {
     .replace(/(name = "RL_AUTH"[\s\S]*?limit = )\d+/, (_, head) => head + '5000'));
   process.env.BAATLY_TEST_DIR = dir;
   const args = ['--local', '--config', cfg, '--persist-to', dir];
-  execFileSync('npx', ['wrangler', 'd1', 'migrations', 'apply', 'baatly-db', ...args], { stdio: 'pipe', env: { ...process.env, CI: 'true' } });
+  execFileSync('npx', ['wrangler', 'd1', 'migrations', 'apply', 'baatly-db-asia', ...args], { stdio: 'pipe', env: { ...process.env, CI: 'true' } });
   const p = spawn('npx', ['wrangler', 'dev', '--port', '8799', ...args], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   for (const s of [p.stdout, p.stderr]) s.on('data', (d) => (out += d));

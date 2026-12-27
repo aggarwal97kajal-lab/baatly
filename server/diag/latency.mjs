@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
 
 const API = 'https://baatly-api.pitaragames.workers.dev';
-const sql = (q) => execSync(`npx wrangler d1 execute baatly-db --remote --json --command ${JSON.stringify(q)}`, { stdio: ['ignore', 'pipe', 'inherit'] }).toString();
+const sql = (q) => execSync(`npx wrangler d1 execute baatly-db-asia --remote --json --command ${JSON.stringify(q)}`, { stdio: ['ignore', 'pipe', 'inherit'] }).toString();
 const t0 = Date.now();
 const users = ['diag_lat_a', 'diag_lat_b'].map((id, i) => ({ id, phone: `+1999000000${i}`, token: randomBytes(24).toString('hex') }));
 const sha = (s) => createHash('sha256').update(s).digest('hex');
