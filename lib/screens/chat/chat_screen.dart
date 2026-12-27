@@ -1,3 +1,5 @@
+import '../../data/assistant.dart';
+import 'assistant_ui.dart';
 import 'ghost_send.dart';
 import 'once_voice.dart';
 import '../../widgets/mini_bubble.dart';
@@ -82,6 +84,8 @@ class _ChatScreenState extends State<ChatScreen> {
   // WhatsApp-style selection: long-press a message.
   final Set<String> _sel = {};
   Message? _editing;
+  /// Saved Messages: All, Reminders, Documents, Important or Tasks.
+  String _tab = 'all';
 
   List<Message> get _selMsgs => chat.messages.where((m) => _sel.contains(m.id)).toList();
 
@@ -143,6 +147,11 @@ class _ChatScreenState extends State<ChatScreen> {
               ? MessageAction(Icons.notifications_off_outlined, 'Remove reminder', () => Messenger.instance.clearReminder(m))
               : MessageAction(Icons.notifications_none_rounded, 'Remind me', () => remindMe(context, chat, m)),
         if (chat.liveTopics.isNotEmpty && !sched && Messenger.instance.canUseTopics(chat)) MessageAction(Icons.label_outline_rounded, 'Move to topic', () => moveMessages(context, chat, [m])),
+        if (chat.isNotes && m.kind == MsgKind.text)
+          Assistant.isTask(m)
+              ? MessageAction(Icons.remove_done_rounded, 'Remove from tasks', () => Assistant.setTask(m, false))
+              : MessageAction(Icons.task_alt_rounded, 'Add to tasks', () => Assistant.setTask(m, true)),
+        if (chat.isNotes && (m.kind == MsgKind.image || m.kind == MsgKind.doc)) MessageAction(Icons.drive_file_move_outline, 'Put in a folder', () => pickFolder(context, m)),
         MessageAction(Icons.check_circle_outline_rounded, 'Select, pin, more', () => setState(() => _sel.add(m.id))),
         MessageAction(Icons.delete_outline_rounded, 'Delete', () => picked(_deleteSelected), danger: true),
       ],
@@ -230,6 +239,26 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// All of the chat, or just the topic on screen.
   Iterable<Message> get _shownMessages => chat.topicById(chat.openTopic) == null ? chat.messages : chat.messages.where((m) => m.topic == chat.openTopic);
+
+  Widget _msgRow(Message m) {
+    return _SwipeToReply(
+      key: ValueKey('sw_${m.id}'),
+      onReply: () {
+        setState(() => _replyTo = m);
+        _focus.requestFocus();
+      },
+      child: _Bubble(
+        key: ValueKey(m.id),
+        m: m,
+        chat: chat,
+        selected: _sel.contains(m.id),
+        selecting: _sel.isNotEmpty,
+        onLongPress: (ctx) => _onLongPress(m, ctx),
+        onTap: () => m.media?['sched'] != null ? scheduledOptions(context, chat, m) : _onTapMsg(m),
+        onReply: (x) => setState(() => _replyTo = x),
+      ),
+    );
+  }
 
   PreferredSizeWidget _selectionBar() {
     final ms = _selMsgs;
@@ -945,6 +974,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    if (chat.isNotes) Assistant.tab = 'all';
     _holdShots(false);
     if (_secure) SecureScreen.release();
     _saveDraft();
@@ -1030,6 +1060,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void _send({Map<String, dynamic>? flags, int? vanishIn}) {
     final text = _ctrl.text.trim();
     if (text.isEmpty) return;
+    if (chat.isNotes && _tab == 'documents') setState(() => Assistant.tab = _tab = 'all'); // so it is seen
     Messenger.instance.stopTyping();
     final ed = _editing;
     if (ed != null) {
@@ -1238,7 +1269,7 @@ class _ChatScreenState extends State<ChatScreen> {
             const SizedBox(width: 11),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(chat.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17.5, letterSpacing: -0.45, fontWeight: FontWeight.w600, color: bc.text)),
+                Text(chat.isNotes ? 'Saved Messages' : chat.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17.5, letterSpacing: -0.45, fontWeight: FontWeight.w600, color: bc.text)),
                 ListenableBuilder(
                   listenable: AppState.instance,
                   builder: (context, _) {
@@ -1247,7 +1278,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         : chat.isRealGroup
                             ? (chat.left ? "You're no longer a member" : chat.slow > 0 ? 'Slow mode: ${slowLabel(chat.slow)}' : Messenger.instance.memberLine(chat))
                             : chat.isNotes
-                                ? 'Message yourself'
+                                ? 'with Baatu and Lyra'
                                 : chat.isBroadcast
                                 ? chat.about
                                 : chat.isReal
@@ -1363,6 +1394,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ]),
             ),
           TopicBar(chat: chat),
+          if (chat.isNotes) AssistantTabs(tab: _tab, onTab: (t) => setState(() => Assistant.tab = _tab = t)),
           IdentityStrip(chat: chat),
           if (chat.pinnedId != null)
             Builder(builder: (context) {
@@ -1388,6 +1420,7 @@ class _ChatScreenState extends State<ChatScreen> {
             child: ListenableBuilder(
               listenable: AppState.instance,
               builder: (context, _) {
+                if (chat.isNotes && _tab != 'all') return AssistantView(chat: chat, tab: _tab, bubble: _msgRow);
                 final msgs = _shownMessages.toList().reversed.toList();
                 final topic = chat.topicById(chat.openTopic);
                 return ListView.builder(
@@ -1426,7 +1459,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     if (i == msgs.length + 1) {
                       return Column(children: [
                         if (UsernameIntro.fits(chat)) UsernameIntro(chat: chat),
-                        Container(
+                        if (chat.isNotes) const AssistantIntro() else Container(
                           margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 30),
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(color: bc.surface.withOpacity(0.92), borderRadius: BorderRadius.circular(18)),
@@ -1458,23 +1491,9 @@ class _ChatScreenState extends State<ChatScreen> {
                         child: _SystemPill(text: m.text),
                       );
                     }
-                    return _SwipeToReply(
-                      key: ValueKey('sw_${m.id}'),
-                      onReply: () {
-                        setState(() => _replyTo = m);
-                        _focus.requestFocus();
-                      },
-                      child: _Bubble(
-                        key: ValueKey(m.id),
-                        m: m,
-                        chat: chat,
-                        selected: _sel.contains(m.id),
-                        selecting: _sel.isNotEmpty,
-                        onLongPress: (ctx) => _onLongPress(m, ctx),
-                        onTap: () => m.media?['sched'] != null ? scheduledOptions(context, chat, m) : _onTapMsg(m),
-                        onReply: (x) => setState(() => _replyTo = x),
-                      ),
-                    );
+                    final said = chat.isNotes ? assistantCard(context, chat, m) : null;
+                    final row = _msgRow(m);
+                    return said == null ? row : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [row, said]);
                   },
                 );
               },

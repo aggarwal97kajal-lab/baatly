@@ -1,3 +1,4 @@
+import 'assistant.dart';
 import '../screens/chat/ghost_send.dart' show slowLabel;
 import '../widgets/dust.dart';
 import 'package:crypto/crypto.dart' show sha256;
@@ -252,6 +253,7 @@ class Messenger {
     unawaited(Capsules.keepAll());
     _ensureNotes();
     unawaited(_syncScheduled());
+    unawaited(Assistant.catchUp());
     // Keeps "My contacts" privacy and contact names up to date.
     unawaited(ContactBook.instance.load().then((_) {}, onError: (_) {}));
     unawaited(_refreshPeers());
@@ -1826,6 +1828,7 @@ class Messenger {
     }
     if (chat.isNotes) {
       m.status = MsgStatus.read;
+      Assistant.onNote(chat, m);
       _s.changed();
       if (m.kind == MsgKind.capsule) unawaited(_sealCapsule(chat, m).then((_) {}, onError: (_) {}));
       return;
@@ -1841,7 +1844,7 @@ class Messenger {
         'ts': m.time.millisecondsSinceEpoch,
         if (ttl > 0) 'ttl': ttl,
         if (chat.topicById(m.topic) != null) 'tp': chat.topicById(m.topic)!.tag,
-        if (m.media != null) 'md': ({...m.media!}..removeWhere((k, _) => const {'orig', 'tr', 'tx', 'sched', 'paused', 'shown', 'started'}.contains(k) || Capsules.localKeys.contains(k))),
+        if (m.media != null) 'md': ({...m.media!}..removeWhere((k, _) => const {'as', 'tk', 'tt', 'dn', 'fd', 'orig', 'tr', 'tx', 'sched', 'paused', 'shown', 'started'}.contains(k) || Capsules.localKeys.contains(k))),
       });
       if (!ok) {
         // They have no key yet: their phone may still be setting BAATLY up. Not for ever, though.
@@ -2125,11 +2128,12 @@ class Messenger {
   }
 
   Future<void> clearReminder(Message m) async {
+    m.media?.remove('as');
+    reminders.remove(m.id);
+    _s.changed();
     try {
       await Api.instance.request('DELETE', '/v1/reminders/rem-${m.id}');
     } catch (_) {}
-    reminders.remove(m.id);
-    _s.changed();
     await _saveReminders();
   }
 
@@ -2141,12 +2145,19 @@ class Messenger {
       _s.changed();
       return;
     }
+    if (msgId == 'baatu-tasks') {
+      final open = Assistant.openTasks;
+      if (open.isNotEmpty) unawaited(Notifier.instance.showReminder('notes', 'Baatu', open.map(Assistant.titleOf).join(', '), msgId, title: Assistant.nudgeTitle(open.length)));
+      unawaited(Assistant.planNudge());
+      return;
+    }
     final chat = chatById(ev['chat'] as String? ?? '');
     final m = _find(msgId);
+    if (m == null && (chat?.isNotes ?? false)) return; // deleted since
     reminders.remove(msgId);
     unawaited(_saveReminders());
     _s.changed();
-    unawaited(Notifier.instance.showReminder(ev['chat'] as String? ?? '', chat?.name ?? 'BAATLY', m == null ? 'Tap to see the message' : _plainPreview(m), msgId));
+    unawaited(Notifier.instance.showReminder(ev['chat'] as String? ?? '', chat?.name ?? 'BAATLY', m == null ? 'Tap to see the message' : chat?.isNotes == true && m.kind == MsgKind.text ? Assistant.titleOf(m) : _plainPreview(m), msgId, title: chat?.isNotes == true ? 'Reminder from Baatu' : null));
   }
 
   static String _plainPreview(Message m) => switch (m.kind) {
@@ -2328,6 +2339,10 @@ class Messenger {
   Future<void> editMessage(Chat chat, Message m, String text) async {
     m.text = text;
     (m.media ??= <String, dynamic>{})['ed'] = true;
+    if (chat.isNotes) {
+      if (m.media!['tk'] == 1) m.media!['tt'] = text.trim();
+      Assistant.onNote(chat, m);
+    }
     _s.changed();
     await _tell(chat, {'edit': {'id': m.id, 't': text}});
   }

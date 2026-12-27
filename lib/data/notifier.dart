@@ -267,11 +267,11 @@ class Notifier {
   }
 
   /// "Remind me" on a message: rings at the chosen time.
-  Future<void> showReminder(String chatId, String chatName, String line, String msgId) async {
+  Future<void> showReminder(String chatId, String chatName, String line, String msgId, {String? title}) async {
     await init();
     await _plugin.show(
       _idFor('rem_$msgId'),
-      '⏰ Reminder · $chatName',
+      title ?? '⏰ Reminder · $chatName',
       line,
       NotificationDetails(
         android: AndroidNotificationDetails(
@@ -450,6 +450,8 @@ class Notifier {
     if (data['type'] == 'reminder') {
       var chatName = 'BAATLY';
       var line = 'Tap to see the message';
+      String? title;
+      final tasks = <String>[];
       final chatId = data['rchat'] as String? ?? '';
       final msgId = data['msgId'] as String? ?? '';
       try {
@@ -461,18 +463,27 @@ class Notifier {
             if (m['id'] != chatId) continue;
             chatName = m['name'] as String? ?? chatName;
             if (m['lk'] == true) break; // locked chat: don't show the text
+            if (chatId == 'notes') title = 'Reminder from Baatu';
             for (final x in (m['msgs'] as List? ?? [])) {
               final mm = (x as Map).cast<String, dynamic>();
+              final md = mm['md'] as Map?;
+              if (md?['tk'] == 1 && md?['dn'] != 1) tasks.add('${md?['tt'] ?? mm['t'] ?? ''}');
               if (mm['id'] == msgId) {
                 final t = (mm['t'] as String? ?? '').trim();
                 line = t.isEmpty ? 'Media message' : t;
+                if (md?['as'] is Map) line = '${(md!['as'] as Map)['t'] ?? line}';
                 if (mm['k'] == MsgKind.capsule.index) line = 'Your capsule "${(mm['md'] as Map?)?['title'] ?? ''}" can be opened now';
               }
             }
           }
         }
       } catch (_) {}
-      await showReminder(chatId, chatName, line, msgId);
+      if (msgId == 'baatu-tasks') {
+        if (tasks.isEmpty) return;
+        title = tasks.length == 1 ? '1 task pending' : '${tasks.length} tasks pending';
+        line = tasks.join(', ');
+      }
+      await showReminder(chatId, chatName, line, msgId, title: title);
       return;
     }
     if (data['type'] == 'missed_call') {

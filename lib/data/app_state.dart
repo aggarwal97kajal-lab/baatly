@@ -1,3 +1,4 @@
+import 'assistant.dart';
 import '../widgets/dust.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -560,6 +561,13 @@ class AppState extends ChangeNotifier {
   void dissolve(Chat c, List<Message> ms) {
     final seen = <Message>{for (final m in ms) if (!m.leaving && Dust.burst(m.id)) m};
     final now = {for (final m in ms) if (!seen.contains(m) && !m.leaving) m};
+    // What is gone shouldn't ring.
+    if (c.isNotes) {
+      for (final m in ms) {
+        if (Messenger.instance.reminders.containsKey(m.id)) unawaited(Messenger.instance.clearReminder(m));
+      }
+      if (ms.any((m) => m.media?['tk'] == 1)) Timer(Dust.gone, () => unawaited(Assistant.planNudge()));
+    }
     c.messages.removeWhere(now.contains);
     for (final m in seen) {
       m.leaving = true;
