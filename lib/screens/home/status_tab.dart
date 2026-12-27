@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../data/app_state.dart';
@@ -21,6 +22,7 @@ import '../../data/messenger.dart';
 import '../../data/channels.dart';
 import '../../config.dart';
 import 'channels_ui.dart';
+import 'reshare_screen.dart';
 
 class StatusTab extends StatelessWidget {
   const StatusTab({super.key});
@@ -377,6 +379,10 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 5));
   int _i = 0;
   final _reply = TextEditingController();
+  late final FocusNode _focus = FocusNode()..addListener(() => _focus.hasFocus ? _pause() : (mounted ? _resume() : null));
+  /// Another screen is on top.
+  bool _hold = false;
+  int _hearts = 0;
 
   final _audio = StatusAudioPlayer();
 
@@ -417,6 +423,7 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
   }
 
   void _resume() {
+    if (_hold || _focus.hasFocus) return;
     _c.forward();
     _audio.resume();
   }
@@ -447,7 +454,11 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('Viewed by ${slide.viewCount}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                    Text('Viewed by ${slide.viewCount}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    if (slide.likes > 0)
+                      Padding(padding: const EdgeInsets.only(left: 12), child: Text('${slide.likes} ${slide.likes == 1 ? 'like' : 'likes'}', style: TextStyle(fontSize: 14.5, color: sheet.bc.muted))),
+                  ]),
                 ),
               ),
               if (list.isEmpty)
@@ -457,9 +468,10 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
                   child: ListView(shrinkWrap: true, children: [
                     for (final v in list)
                       ListTile(
-                        leading: Avatar(initials: v.$1.isEmpty ? '#' : v.$1[0].toUpperCase(), colorIndex: v.$1.length % 7, size: 40, photo: v.$2),
-                        title: Text(v.$1, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: Text(statusAgo(v.$3)),
+                        leading: Avatar(initials: v.name.isEmpty ? '#' : v.name[0].toUpperCase(), colorIndex: v.name.length % 7, size: 44, photo: v.photo),
+                        title: Text(v.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: Text(v.reshared ? 'Reshared to their story' : statusAgo(v.at)),
+                        trailing: v.liked ? const Icon(Icons.favorite_rounded, color: _heart, semanticLabel: 'Liked') : null,
                       ),
                   ]),
                 ),
@@ -528,6 +540,7 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
     _audio.dispose();
     _c.dispose();
     _reply.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -541,7 +554,7 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
       backgroundColor: Colors.black,
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapUp: (d) => d.globalPosition.dx < MediaQuery.of(context).size.width * 0.35 ? _prev() : _next(),
+        onTapUp: (d) => _focus.hasFocus ? _focus.unfocus() : d.globalPosition.dx < MediaQuery.of(context).size.width * 0.35 ? _prev() : _next(),
         onLongPressStart: (_) => _pause(),
         onLongPressEnd: (_) => _resume(),
         child: SafeArea(
@@ -588,6 +601,7 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
                       bottom: 26,
                       child: Text(slide.caption!, textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 19, height: 1.3, letterSpacing: -0.4, fontWeight: FontWeight.w600, shadows: shade)),
                     ),
+                  if (_hearts > 0) _HeartBurst(key: ValueKey(_hearts)),
                   Positioned(
                     left: 0,
                     right: 0,
@@ -624,8 +638,19 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(it.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: 16.5, letterSpacing: -0.35, fontWeight: FontWeight.w600, shadows: shade)),
-                              Text(
-                                '${widget.mine ? statusAgo(slide.at) : it.when}${slide.audio != null ? '   ♪ ${slide.audio!['name'] ?? 'Song'}' : ''}',
+                              Text.rich(
+                                TextSpan(children: [
+                                  TextSpan(text: widget.mine ? statusAgo(slide.at) : it.when),
+                                  for (final (icon, text) in [
+                                    if (slide.reshared) (Icons.repeat_rounded, 'Reshared from mention'),
+                                    if (slide.mentionsMe) (Icons.alternate_email_rounded, 'Mentioned you'),
+                                  ]) ...[
+                                    const TextSpan(text: '  •  '),
+                                    WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(icon, size: 16, color: Colors.white, shadows: shade)),
+                                    TextSpan(text: ' $text'),
+                                  ],
+                                  if (slide.audio != null) TextSpan(text: '   ♪ ${slide.audio!['name'] ?? 'Song'}'),
+                                ]),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 13.5, shadows: shade),
@@ -651,69 +676,167 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
                         ? const Text("Couldn't send this update", style: TextStyle(color: Colors.white70))
                         : ListenableBuilder(
                             listenable: AppState.instance,
-                            builder: (_, __) => TextButton.icon(
+                            builder: (_, __) => TextButton(
                               onPressed: slide.remoteId == null ? null : _showViews,
-                              icon: const Icon(Icons.visibility_outlined, color: Colors.white),
-                              label: Text('${slide.viewCount} ${slide.viewCount == 1 ? 'view' : 'views'}', style: const TextStyle(color: Colors.white)),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                const Icon(Icons.visibility_outlined, size: 21, color: Colors.white),
+                                const SizedBox(width: 8),
+                                Text('${slide.viewCount} ${slide.viewCount == 1 ? 'view' : 'views'}', style: const TextStyle(color: Colors.white)),
+                                if (slide.likes > 0) ...[
+                                  const SizedBox(width: 22),
+                                  const Icon(Icons.favorite_rounded, size: 20, color: _heart),
+                                  const SizedBox(width: 8),
+                                  Text('${slide.likes} ${slide.likes == 1 ? 'like' : 'likes'}', style: const TextStyle(color: Colors.white)),
+                                ],
+                              ]),
                             ),
                           ),
               ),
-            if (!widget.mine && widget.item.ownerId != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                  for (final e in const ['😂', '😮', '😍', '😢', '👏', '🔥'])
-                    GestureDetector(
-                      onTap: () {
-                        StatusService.instance.reply(widget.item, slide, e);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e sent'), duration: const Duration(seconds: 1)));
-                      },
-                      child: Text(e, style: const TextStyle(fontSize: 30)),
-                    ),
-                ]),
-              ),
-            if (!widget.mine)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: _reply,
-                    onTap: () => _pause(),
-                    style: const TextStyle(color: Colors.white),
-                    decoration: InputDecoration(
-                      hintText: 'Reply to ${it.name.split(' ').first}',
-                      hintStyle: const TextStyle(color: Colors.white70),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: const BorderSide(color: Colors.white38)),
-                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: const BorderSide(color: Colors.white)),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  onPressed: () {
-                    final text = _reply.text.trim();
-                    if (text.isEmpty) return;
-                    _reply.clear();
-                    FocusScope.of(context).unfocus();
-                    if (widget.item.ownerId != null) {
-                      StatusService.instance.reply(widget.item, slide, text);
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reply sent')));
-                    } else {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reply sent (demo)')));
-                    }
-                    _resume();
-                  },
-                  icon: const Icon(Icons.send_rounded, color: Colors.white),
-                ),
-              ]),
-            ),
+            if (!widget.mine) _answerBar(slide),
           ]),
         ),
       ),
     );
   }
+
+  void _emoji(StatusSlide slide, String e) {
+    _focus.unfocus();
+    if (widget.item.ownerId != null) StatusService.instance.reply(widget.item, slide, e);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e sent'), duration: const Duration(seconds: 1)));
+  }
+
+  void _send(StatusSlide slide) {
+    final text = _reply.text.trim();
+    if (text.isEmpty) return;
+    _reply.clear();
+    _focus.unfocus();
+    if (widget.item.ownerId != null) StatusService.instance.reply(widget.item, slide, text);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reply sent')));
+  }
+
+  void _like(StatusSlide slide) {
+    final on = !slide.liked;
+    unawaited(HapticFeedback.mediumImpact());
+    if (slide.remoteId == null) {
+      setState(() => slide.liked = on); // demo
+    } else {
+      unawaited(StatusService.instance.like(slide, on));
+    }
+    if (on && !MediaQuery.of(context).disableAnimations) setState(() => _hearts++);
+  }
+
+  Future<void> _reshare(StatusSlide slide) async {
+    _hold = true;
+    _pause();
+    final done = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => ReshareScreen(slide: slide)));
+    if (!mounted) return;
+    _hold = false;
+    _resume();
+    if (done == true) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Added to your story')));
+  }
+
+  /// Reply with quick emojis inside, like, and reshare when I'm mentioned and may.
+  Widget _answerBar(StatusSlide slide) {
+    Widget round(IconData icon, String label, Color color, Color bg, VoidCallback onTap) => Padding(
+          padding: const EdgeInsets.only(left: 9),
+          child: Semantics(
+            button: true,
+            label: label,
+            excludeSemantics: true,
+            child: Material(
+              color: bg,
+              shape: const CircleBorder(),
+              child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 54, height: 54, child: Icon(icon, size: 26, color: color))),
+            ),
+          ),
+        );
+    Widget quick(String e) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _emoji(slide, e),
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 8), child: Text(e, style: const TextStyle(fontSize: 26))),
+        );
+    return ListenableBuilder(
+      listenable: Listenable.merge([_focus, _reply, AppState.instance]),
+      builder: (context, _) {
+        final typing = _focus.hasFocus || _reply.text.isNotEmpty;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (typing && _reply.text.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [for (final e in const ['😂', '😮', '😍', '😢', '👏', '🔥']) quick(e)]),
+              ),
+            Row(children: [
+              Expanded(
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 54),
+                  decoration: BoxDecoration(color: const Color(0x1FFFFFFF), borderRadius: BorderRadius.circular(27)),
+                  child: Row(children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _reply,
+                        focusNode: _focus,
+                        minLines: 1,
+                        maxLines: 4,
+                        textCapitalization: TextCapitalization.sentences,
+                        style: const TextStyle(color: Colors.white, fontSize: 16.5),
+                        decoration: const InputDecoration(
+                          hintText: 'Reply',
+                          hintStyle: TextStyle(color: Color(0xD0FFFFFF)),
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          contentPadding: EdgeInsets.fromLTRB(20, 15, 6, 15),
+                        ),
+                      ),
+                    ),
+                    if (typing)
+                      IconButton(tooltip: 'Send', onPressed: _reply.text.trim().isEmpty ? null : () => _send(slide), icon: Icon(Icons.send_rounded, color: _reply.text.trim().isEmpty ? Colors.white38 : Colors.white))
+                    else ...[quick('😂'), quick('😍')],
+                    const SizedBox(width: 9),
+                  ]),
+                ),
+              ),
+              if (!typing)
+                round(slide.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, slide.liked ? 'Unlike' : 'Like', slide.liked ? _heart : Colors.white, slide.liked ? _heart.withOpacity(0.2) : const Color(0x1FFFFFFF),
+                    () => _like(slide)),
+              if (!typing && slide.canReshare) round(Icons.repeat_rounded, 'Add to my story', Colors.white, brandColor, () => _reshare(slide)),
+            ]),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+const _heart = Color(0xFFFF4D5E);
+
+/// A big heart with a few small ones, once per like.
+class _HeartBurst extends StatelessWidget {
+  const _HeartBurst({super.key});
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 1000),
+          builder: (_, t, __) {
+            if (t >= 1) return const SizedBox.shrink();
+            final grow = Curves.elasticOut.transform((t / 0.6).clamp(0.0, 1.0));
+            final gone = ((t - 0.65) / 0.35).clamp(0.0, 1.0);
+            final fly = Curves.easeOut.transform(t);
+            return Opacity(
+              opacity: 1 - gone,
+              child: Stack(alignment: Alignment.center, children: [
+                for (final (x, y, size, turn) in const [(-78.0, -52.0, 26.0, -0.3), (62.0, -66.0, 32.0, 0.28), (78.0, 26.0, 22.0, 0.4), (-88.0, 34.0, 20.0, -0.45)])
+                  Transform.translate(offset: Offset(x, y - 30 * fly) * (0.4 + 0.6 * fly), child: Transform.rotate(angle: turn, child: Icon(Icons.favorite_rounded, size: size, color: _heart.withOpacity(0.85)))),
+                Transform.scale(scale: grow, child: const Icon(Icons.favorite_rounded, size: 124, color: _heart, shadows: [Shadow(blurRadius: 24, offset: Offset(0, 8), color: Color(0x66000000))])),
+              ]),
+            );
+          },
+        ),
+      );
 }
 
 /// Create a text status: type, pick a colour, post.
@@ -1005,7 +1128,7 @@ Future<Set<String>?> pickMentions(BuildContext context, Set<String> current) asy
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-              child: Text("They'll be told in their chat with you, and can see this story", style: TextStyle(fontSize: 12.5, color: ctx.bc.muted)),
+              child: Text(AppState.instance.statusAllowSharing ? "They'll be told in their chat with you, and can add this story to theirs" : "They'll be told in their chat with you, and can see this story", style: TextStyle(fontSize: 12.5, color: ctx.bc.muted)),
             ),
             Flexible(
               child: ListView(shrinkWrap: true, children: [

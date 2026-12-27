@@ -800,7 +800,7 @@ class Messenger {
         _onReminder(ev);
         ok = false;
       case 'status_view':
-        StatusService.instance.onView(ev['statusId'] as String, ev['viewer'] as String, ev['at'] as int);
+        StatusService.instance.onView(ev['statusId'] as String, ev['viewer'] as String, ev['at'] as int, more: ev.containsKey('liked'));
         ok = false;
       default:
         ok = true;

@@ -96,7 +96,7 @@ class StatusPrivacyScreen extends StatelessWidget {
             SwitchListTile(
               secondary: const Icon(Icons.repeat_rounded),
               title: const Text('Allow sharing'),
-              subtitle: const Text('Let people who can see your story reshare and forward it.'),
+              subtitle: const Text('People you mention can add your story to theirs. When this is off, nobody can.'),
               value: s.statusAllowSharing,
               onChanged: (v) => s.toggle(() => s.statusAllowSharing = v),
             ),

@@ -350,3 +350,40 @@ describe('usernames instead of numbers', () => {
     w.close();
   });
 });
+
+describe('story likes and resharing', () => {
+  let k: User, l: User, n: User;
+  const story = (by: User, more = {}) => call('POST', '/v1/status', { body: 'sealed', keys: { [k.id]: 'x', [l.id]: 'x', [n.id]: 'x' }, ...more }, by);
+  const seen = async (id: string, by: User) => (await call('GET', '/v1/status/feed', undefined, by)).statuses.find((s: { id: string }) => s.id === id);
+  beforeAll(async () => {
+    sql('DELETE FROM otp_requests');
+    k = await login('9700000031', 'Kiran');
+    l = await login('9700000032', 'Lata');
+    n = await login('9700000033', 'Naresh');
+  });
+
+  it('a like shows who liked it, and can be taken back', async () => {
+    const { id } = await story(k);
+    expect(await seen(id, l)).toMatchObject({ liked: 0, viewed: 0, mentioned: 0 });
+    expect((await call('POST', `/v1/status/${id}/like`, { on: true }, l)).status).toBe(200);
+    expect(await seen(id, l)).toMatchObject({ liked: 1, viewed: 1 });
+    expect((await call('GET', `/v1/status/${id}/views`, undefined, k)).views).toMatchObject([{ viewer_id: l.id, liked: 1, reshared: 0 }]);
+    expect((await call('GET', '/v1/status/mine', undefined, k)).statuses.at(-1)).toMatchObject({ views: 1, likes: 1 });
+    await call('POST', `/v1/status/${id}/like`, { on: false }, l);
+    expect(await seen(id, l)).toMatchObject({ liked: 0, viewed: 1 });
+    // Not my own, and not one I can't see.
+    expect((await call('POST', `/v1/status/${id}/like`, { on: true }, k)).status).toBe(400);
+    expect((await call('POST', `/v1/status/${id}/like`, { on: true }, b)).status).toBe(404);
+  });
+
+  it('only someone mentioned may reshare, and only when sharing is allowed', async () => {
+    const open = (await story(k, { mentions: [l.id], allowShare: true })).id;
+    const closed = (await story(k, { mentions: [l.id], allowShare: false })).id;
+    expect(await seen(open, l)).toMatchObject({ mentioned: 1, allow_share: 1 });
+    expect(await seen(closed, l)).toMatchObject({ mentioned: 1, allow_share: 0 });
+    expect((await story(l, { reshareOf: closed })).status).toBe(403);
+    expect((await story(n, { reshareOf: open })).status).toBe(403);
+    expect((await story(l, { reshareOf: open })).status).toBe(200);
+    expect((await call('GET', `/v1/status/${open}/views`, undefined, k)).views).toMatchObject([{ viewer_id: l.id, reshared: 1 }]);
+  });
+});
