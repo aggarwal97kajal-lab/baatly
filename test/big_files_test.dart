@@ -24,7 +24,7 @@ void main() {
     for (var i = 0; i * cs < plain.length; i++) {
       final nonce = Uint8List(12);
       ByteData.view(nonce.buffer).setUint32(8, i);
-      final b = await DartAesGcm.with256bits().encrypt(plain.sublist(i * cs, min(plain.length, (i + 1) * cs)), secretKey: SecretKey(key), nonce: nonce);
+      final b = await AesGcm.with256bits().encrypt(plain.sublist(i * cs, min(plain.length, (i + 1) * cs)), secretKey: SecretKey(key), nonce: nonce);
       out
         ..add(b.cipherText)
         ..add(b.mac.bytes);
