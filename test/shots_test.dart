@@ -137,6 +137,7 @@ void main() {
   }
   one('new1', () => ChatScreen(chat: one1(), quote: const {'g': 'Goa Gang', 'n': 'Rakesh', 't': 'Who pays the hotel advance?'}));
   one('new1_dark', () => ChatScreen(chat: one1()), dark: true);
+  one('spoil', () { final c = one1(); c.messages.removeRange(2, 6); return ChatScreen(chat: c); });
   one('sendphoto', () => const SendPhotoScreen(path: 'assets/wallpapers/mausam.jpg', to: 'Shivani'));
   one('menu', () => ChatScreen(chat: top(group: true)), then: (t) async { await t.longPress(find.text('Did you eat?')); await t.pump(const Duration(milliseconds: 600)); });
   for (final (n, ms) in [('dust1', 250), ('dust2', 550), ('dust3', 900)]) {
@@ -148,6 +149,7 @@ void main() {
         AppState.instance.dissolve(c, [c.messages[1], c.messages[5]]);
         await t.pump();
         for (var i = 0; i < ms; i += 50) { await t.pump(const Duration(milliseconds: 50)); }
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/${n}x.png'));
       });
     });
   }

@@ -25,6 +25,9 @@ import '../theme/app_theme.dart';
     final missed = m.media?['missed'] == true;
     pIcon = v ? Icons.videocam_rounded : Icons.call_rounded;
     preview = !m.fromMe && missed ? (v ? 'Missed video call' : 'Missed voice call') : (v ? 'Video call' : 'Voice call');
+  } else if (m != null && m.hidden) {
+    pIcon = Icons.blur_on_rounded;
+    preview = 'Spoiler';
   } else if (m != null && m.kind == MsgKind.screen) {
     pIcon = Icons.screen_share_rounded;
     preview = 'Screen share';
@@ -62,9 +65,6 @@ import '../theme/app_theme.dart';
     } else if (m.kind == MsgKind.image && m.media?['gif'] == true) {
       pIcon = Icons.gif_box_outlined;
       preview = 'GIF';
-    } else if (m.hidden) {
-      pIcon = Icons.blur_on_rounded;
-      preview = 'Spoiler';
     } else if (m.kind == MsgKind.image) {
       pIcon = Icons.photo_camera_rounded;
       preview = m.text.trim().isEmpty ? 'Photo' : m.text.replaceAll('\n', ' ');
