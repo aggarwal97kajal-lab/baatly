@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../config.dart';
+import '../../data/accounts.dart';
 import '../../theme/tokens.dart';
 import 'phone_screen.dart';
 
@@ -39,6 +40,15 @@ class WelcomeScreen extends StatelessWidget {
                         const SizedBox(height: 14),
                         const Text('Chats and calls that only you and your people can open.', style: TextStyle(fontSize: 17, height: 1.5, color: Color(0xFFCBBDB0))),
                         SizedBox(height: narrow ? 22 : 34),
+                        if (Accounts.signedOutNotice) ...[
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(color: const Color(0x1FFFFFFF), borderRadius: BorderRadius.circular(14)),
+                            child: const Text('You were logged out. Your number is in use on another phone. Log in here to move BAATLY back to this one. Your chats are still on this phone.',
+                                style: TextStyle(fontSize: 14.5, height: 1.45, color: Colors.white)),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
                         FilledButton(
                           style: FilledButton.styleFrom(backgroundColor: Mitti.terracottaLight, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(60)),
                           onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PhoneScreen())),

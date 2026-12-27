@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'screens/chat/screen_share_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'data/accounts.dart';
 import 'data/api.dart';
 import 'data/app_state.dart';
 import 'data/notifier.dart';
@@ -22,6 +25,8 @@ Future<void> main() async {
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(statusBarColor: Colors.transparent));
   await AppState.instance.load();
   await Api.instance.load();
+  await Accounts.instance.recover();
+  Api.instance.onSignedOut = () => unawaited(Accounts.instance.signedOut());
   SecureScreen.refresh();
   if (kPushEnabled) {
     FirebaseMessaging.onBackgroundMessage(firebaseBackgroundHandler);
@@ -30,7 +35,7 @@ Future<void> main() async {
       await Notifier.instance.resumed();
     } catch (_) {}
   }
-  runApp(BaatlyApp(skipOnboarding: AppState.instance.onboarded));
+  runApp(BaatlyApp(skipOnboarding: AppState.instance.onboarded && (!kHasBackend || Api.instance.loggedIn)));
 }
 
 class BaatlyApp extends StatelessWidget {

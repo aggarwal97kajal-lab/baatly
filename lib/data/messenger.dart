@@ -13,6 +13,7 @@ import 'package:web_socket_channel/io.dart';
 
 import '../config.dart';
 import 'api.dart';
+import 'bubble_lines.dart';
 import 'big_files.dart';
 import 'app_state.dart';
 import 'contacts.dart';
@@ -560,6 +561,23 @@ class Messenger {
   /// Chats this version couldn't read: kept as they are and saved again, never dropped.
   final _unread = <Map<String, dynamic>>[];
 
+  static (List<Chat>, List<Map<String, dynamic>>, Map<String, Peer>) _readChats(Map<String, dynamic> j) {
+    final chats = <Chat>[], unread = <Map<String, dynamic>>[], peers = <String, Peer>{};
+    for (final c in (j['chats'] as List? ?? [])) {
+      try {
+        chats.add(Chat.fromJson(c as Map<String, dynamic>));
+      } catch (_) {
+        if (c is Map<String, dynamic>) unread.add(c);
+      }
+    }
+    (j['peers'] as Map<String, dynamic>? ?? {}).forEach((id, v) {
+      try {
+        peers[id] = Peer.fromJson(id, v as Map<String, dynamic>);
+      } catch (_) {} // fetched again from the server
+    });
+    return (chats, unread, peers);
+  }
+
   Future<void> _loadLocal(String uid) async {
     final chats = <Chat>[];
     _peers.clear();
@@ -568,18 +586,10 @@ class Messenger {
       final f = await _file(uid);
       if (await f.exists()) {
         final j = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
-        for (final c in (j['chats'] as List? ?? [])) {
-          try {
-            chats.add(Chat.fromJson(c as Map<String, dynamic>));
-          } catch (_) {
-            if (c is Map<String, dynamic>) _unread.add(c);
-          }
-        }
-        (j['peers'] as Map<String, dynamic>? ?? {}).forEach((id, v) {
-          try {
-            _peers[id] = Peer.fromJson(id, v as Map<String, dynamic>);
-          } catch (_) {} // fetched again from the server
-        });
+        final r = _readChats(j);
+        chats.addAll(r.$1);
+        _unread.addAll(r.$2);
+        _peers.addAll(r.$3);
       }
     } catch (_) {
       // Not readable at all: the next save would replace it, so keep a copy.
@@ -594,10 +604,57 @@ class Messenger {
   /// Writes chats to disk right now (before a backup).
   Future<void> flushLocal() => _saveNow();
 
-  /// Reloads chats from disk (after restoring a backup).
-  Future<void> reloadLocal() async {
+  /// The chats of a backup, together with what is on this phone now: a message that came while the
+  /// backup was downloading must not be lost, nor may it replace the backup.
+  Future<void> adoptBackup(String json) async {
     final uid = _uid;
-    if (uid != null) await _loadLocal(uid);
+    if (uid == null) throw StateError('logged out');
+    final j = jsonDecode(json) as Map<String, dynamic>; // throws before anything has changed
+    await _saveNow();
+    _restoring = true;
+    try {
+      final old = _readChats(j);
+      final now = _s.chats.where((c) => c.isReal).toList();
+      final merged = mergeBackup(old.$1, now);
+      _unread.addAll(old.$2);
+      old.$3.forEach((id, p) => _peers.putIfAbsent(id, () => p));
+      _s.useRealChats(merged);
+    } finally {
+      _restoring = false;
+    }
+    await _saveNow();
+    _ensureNotes();
+    _dropMissingPhotos();
+    unawaited(_refreshPeers());
+    unawaited(loadGroups());
+  }
+
+  /// [now] wins where both have the same message or chat setting; the backup fills in the rest.
+  static List<Chat> mergeBackup(List<Chat> backup, List<Chat> now) {
+    String key(Chat c) => c.isNotes ? 'notes' : c.groupId ?? c.peerId ?? c.id;
+    final fresh = {for (final c in now) key(c): c};
+    final out = <Chat>[];
+    for (final c in backup) {
+      final n = fresh.remove(key(c));
+      if (n != null) {
+        // What was here before goes under what came since.
+        final have = {for (final m in n.messages) m.id};
+        c.messages.removeWhere((m) => have.contains(m.id));
+        c.messages.addAll(n.messages);
+        c.messages.sort((a, b) => a.time.compareTo(b.time));
+        c.unread = n.unread;
+        for (final t in n.topics) {
+          if (c.topicById(t.id) == null) c.topics.add(t);
+        }
+        if (n.members.isNotEmpty) {
+          c.members = n.members;
+          c.admins = n.admins;
+          c.left = n.left;
+        }
+      }
+      out.add(c);
+    }
+    return out..addAll(fresh.values);
   }
 
   void saveSoon() => _scheduleSave();
@@ -608,11 +665,32 @@ class Messenger {
     _saveTimer = Timer(const Duration(milliseconds: 700), _saveNow);
   }
 
-  Future<void> _saveNow() async {
+  Future<void>? _saving;
+  bool _saveMore = false;
+  bool _restoring = false;
+
+  /// One at a time: two at once would write into the same file and spoil it. Asked for while one runs,
+  /// it writes once more, and whoever asked waits for that.
+  Future<void> _saveNow() {
+    _saveTimer?.cancel();
+    if (_saving != null) {
+      _saveMore = true;
+      return _saving!;
+    }
+    return _saving = () async {
+      do {
+        _saveMore = false;
+        await _write();
+      } while (_saveMore);
+    }()
+        .whenComplete(() => _saving = null);
+  }
+
+  Future<void> _write() async {
+    if (_restoring) return;
     final uid = _uid;
     if (uid == null || !_s.realChats) return;
     if (_syncNotesProfile()) _s.changed();
-    _saveTimer?.cancel();
     try {
       final data = jsonEncode({
         'chats': [..._s.chats.where((c) => c.isReal).map((c) => c.toJson()), ..._unread],
@@ -640,6 +718,11 @@ class Messenger {
           final ev = jsonDecode(d) as Map<String, dynamic>;
           if (ev['type'] == 'ack') {
             _acks.remove(ev['rid'])?.complete(ev['ok'] == true);
+            return;
+          }
+          if (ev['type'] == 'signed_out') {
+            // The server says why on the next request, and that one takes us to the login screen.
+            unawaited(Api.instance.request('GET', '/v1/me').then((_) {}, onError: (_) {}));
             return;
           }
           if (ev['type'] == 'send_failed') {
@@ -1181,6 +1264,7 @@ class Messenger {
   Future<bool> _onMessage(Map<String, dynamic> ev) async {
     final from = ev['from'] as String;
     final msgId = ev['msgId'] as String;
+    if (!safeId(msgId)) return true;
     final body = ev['body'] as String;
     Peer peer;
     try {
@@ -2810,7 +2894,7 @@ class Messenger {
   Future<String?> downloadMedia(Message m) async {
     final md = m.media;
     if (m.mediaPath != null && File(m.mediaPath!).existsSync()) return m.mediaPath;
-    if (md == null || md['id'] == null || m.busy) return null;
+    if (md == null || md['id'] == null || m.busy || !safeId(m.id)) return null;
     _cancel.remove(m.id);
     m.busy = true;
     _s.changed();

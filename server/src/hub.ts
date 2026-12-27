@@ -68,7 +68,8 @@ export class UserHub extends DurableObject<Env> {
     if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') {
       const wasOnline = this.openSockets().length > 0;
       const pair = new WebSocketPair();
-      this.ctx.acceptWebSocket(pair[1]);
+      const session = req.headers.get('x-session');
+      this.ctx.acceptWebSocket(pair[1], session ? [session] : []);
       pair[1].serializeAttachment({ at: Date.now() });
       if (!wasOnline) this.ctx.waitUntil(this.tellWatchers(true));
       return new Response(null, { status: 101, webSocket: pair[0] });
@@ -83,6 +84,17 @@ export class UserHub extends DurableObject<Env> {
         } catch {}
       }
       return Response.json({ live: n });
+    }
+    if (url.pathname === '/signout') {
+      const { keep, only } = (await req.json()) as { keep?: string; only?: string };
+      for (const ws of this.ctx.getWebSockets(only)) {
+        if (keep && this.ctx.getTags(ws).includes(keep)) continue;
+        try {
+          ws.send(JSON.stringify({ type: 'signed_out' }));
+          ws.close(4001, 'signed out');
+        } catch {}
+      }
+      return Response.json({ ok: true });
     }
     if (url.pathname === '/queue') {
       const b = (await req.json()) as { path: string; body: unknown };
@@ -233,6 +245,7 @@ export class UserHub extends DurableObject<Env> {
     try {
       ws.serializeAttachment({ at: Date.now() });
     } catch {}
+    if (ws.readyState !== WebSocket.OPEN) return; // signed out a moment ago
     if (typeof data !== 'string' || data === 'ping') return;
     let m: { type?: string; rid?: string; path?: string; body?: unknown };
     try {

@@ -28,6 +28,20 @@ export async function push(env: Env, to: string, event: unknown): Promise<number
   }
 }
 
+/** Closes the open connections of a login that has ended. `keep`: all but this one. `only`: just this one. */
+export async function signOutSockets(env: Env, userId: string, which: { keep?: string; only?: string }) {
+  await hub(env, userId)
+    .fetch('https://hub/signout', { method: 'POST', body: JSON.stringify(which) })
+    .catch((err) => log.error('sockets not closed', { err }));
+}
+
+/** An id made by a phone. It becomes part of a file name on the other one, so nothing but these letters. */
+export function messageId(raw: unknown): string {
+  const id = String(raw ?? '');
+  if (!/^[\w-]{1,64}$/.test(id)) throw new HttpError(400, 'BAD_MESSAGE');
+  return id;
+}
+
 /** Tell people who have this user saved that their photo/name/about changed. */
 export async function profileChanged(env: Env, userId: string, also: string[] = []) {
   const r = await env.DB.prepare('SELECT user_id FROM user_contacts WHERE contact_id = ?1 UNION SELECT person_id FROM identity_people WHERE user_id = ?1 LIMIT 1000').bind(userId).all<{ user_id: string }>();
@@ -351,8 +365,8 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     const b = await readJson<{ to: string; msgId: string; body: string; silent?: boolean }>(c.req);
     const to = String(b.to ?? '');
     const body = String(b.body ?? '');
-    const msgId = String(b.msgId ?? '').slice(0, 64);
-    if (!msgId || !body) throw new HttpError(400, 'BAD_MESSAGE');
+    const msgId = messageId(b.msgId);
+    if (!body) throw new HttpError(400, 'BAD_MESSAGE');
     if (body.length > MAX_BODY) throw new HttpError(413, 'MESSAGE_TOO_LARGE');
     if (!c.gate && c.url.searchParams.get('q') === '1') return queueSend(env, me, p, { to, msgId, body });
     // These checks run together to keep sending fast.
@@ -515,6 +529,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     if (c.req.headers.get('upgrade')?.toLowerCase() !== 'websocket') throw new HttpError(426, 'UPGRADE_REQUIRED');
     const req = new Request(c.req);
     req.headers.set('x-user', me.id);
+    req.headers.set('x-session', sessionId);
     // The hub sends messages for this user straight from the socket.
     req.headers.set('x-me', encodeURIComponent(JSON.stringify({ id: me.id, phone: me.phone, name: me.name, username: me.username, about: me.about })));
     return hub(env, me.id).fetch(req);

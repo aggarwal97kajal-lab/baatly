@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../nav.dart';
 import '../screens/call/group_call_screen.dart';
 import 'api.dart';
+import 'call_keeper.dart';
 import 'app_state.dart';
 import 'calls.dart';
 import 'messenger.dart';
@@ -152,6 +153,7 @@ class GroupCallService {
       'video': s.video ? {'facingMode': 'user', 'width': 480, 'height': 360} : false,
     });
     s.localView.srcObject = s.local;
+    if (current == s) unawaited(CallKeeper.start(s.groupName, video: s.video));
     _setSpeaker(s, s.video);
     final d = await Api.instance.request('POST', '/v1/gcalls/${s.id}/join');
     if (current != s) return;
@@ -417,6 +419,7 @@ class GroupCallService {
     s.endReason = reason;
     s.changed();
     unawaited(Notifier.instance.stopRing());
+    unawaited(CallKeeper.stop());
     s._ringTimer?.cancel();
     s._tick?.cancel();
     if (!remote) {

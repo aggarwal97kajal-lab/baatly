@@ -351,7 +351,23 @@ class Api {
     }
   }
 
+  /// This login no longer counts: logged in on another phone, or logged out from there.
+  void Function()? onSignedOut;
+  bool _leaving = false; // logging out here, on purpose
+
+  Future<void> _ended(String used) async {
+    if (_token != used) return; // another account, or a new login, meanwhile
+    try {
+      // This may run beside the app (a notification) and know an old login only: leave a newer one alone.
+      if (await _storage.read(key: _tokenKey) == used) await _storage.delete(key: _tokenKey);
+    } catch (_) {}
+    if (_token != used) return;
+    _token = null;
+    if (!_leaving) onSignedOut?.call();
+  }
+
   Future<Map<String, dynamic>> _call(String method, String path, [Object? body]) async {
+    final used = _token;
     final uri = Uri.parse('$kApiBase$path');
     final headers = {
       'content-type': 'application/json',
@@ -370,7 +386,7 @@ class Api {
       data = jsonDecode(r.body) as Map<String, dynamic>;
     } catch (_) {}
     if (r.statusCode >= 400) {
-      if (r.statusCode == 401) await _setToken(null);
+      if (r.statusCode == 401 && used != null && data['error'] == 'UNAUTHENTICATED') await _ended(used);
       throw ApiException(r.statusCode, (data['error'] as String?) ?? 'ERROR', _friendly(data));
     }
     return data;
@@ -465,10 +481,12 @@ class Api {
   }
 
   Future<void> logout() async {
+    _leaving = true;
     try {
       if (_token != null) await _call('POST', '/v1/auth/logout');
     } catch (_) {}
     await _setToken(null);
+    _leaving = false;
   }
 
   /// Removes this account's passkeys from the server so a fresh one can be created.
@@ -477,8 +495,13 @@ class Api {
   }
 
   Future<void> deleteAccount() async {
-    await _call('DELETE', '/v1/me');
-    await _setToken(null);
+    _leaving = true;
+    try {
+      await _call('DELETE', '/v1/me');
+      await _setToken(null);
+    } finally {
+      _leaving = false;
+    }
     await _clearDeviceKey();
   }
 

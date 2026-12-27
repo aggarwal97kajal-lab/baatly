@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'bubble_lines.dart';
 import 'app_state.dart';
 import 'contacts.dart';
 import 'e2e.dart';
@@ -357,7 +358,7 @@ class StatusService {
   Future<String?> audioFile(StatusSlide st) async {
     if (st.audioPath != null && File(st.audioPath!).existsSync()) return st.audioPath;
     final a = st.audio;
-    if (a == null || a['id'] == null) return null;
+    if (a == null || !safeId(a['id'])) return null;
     try {
       final f = File('${(await getTemporaryDirectory()).path}/status_audio_${a['id']}');
       if (!await f.exists()) {

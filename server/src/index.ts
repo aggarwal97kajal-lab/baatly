@@ -30,7 +30,7 @@ import {
   readJson,
   sha256Hex,
 } from './util';
-import { chatRoute, profileChanged } from './chat';
+import { signOutSockets, chatRoute, profileChanged } from './chat';
 import { pushConfigured } from './fcm';
 import { deleteUserStatuses, expireStatuses, statusRoute } from './status';
 import { expireMedia, mediaConfigured, mediaRoute } from './media';
@@ -60,11 +60,22 @@ const publicUser = (u: User) => ({ id: u.id, phone: u.phone, name: u.name, usern
 // --------------------------------------------------------------- sessions
 async function createSession(env: Env, userId: string, method: 'otp' | 'passkey', device: string) {
   const token = randomId(32);
-  await env.DB.prepare(
-    'INSERT INTO sessions (id, user_id, token_hash, device, method, created_at, last_seen_at) VALUES (?,?,?,?,?,?,?)',
-  )
-    .bind(randomId(), userId, await sha256Hex(token), device.slice(0, 80), method, now(), now())
-    .run();
+  const id = randomId();
+  // One phone per number: two would keep replacing each other's encryption key, and each miss half the messages.
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
+    env.DB.prepare('DELETE FROM push_tokens WHERE user_id = ?').bind(userId),
+    env.DB.prepare('INSERT INTO sessions (id, user_id, token_hash, device, method, created_at, last_seen_at) VALUES (?,?,?,?,?,?,?)').bind(
+      id,
+      userId,
+      await sha256Hex(token),
+      device.slice(0, 80),
+      method,
+      now(),
+      now(),
+    ),
+  ]);
+  await signOutSockets(env, userId, { keep: id });
   return token;
 }
 
@@ -419,15 +430,20 @@ async function listSessions(c: Ctx) {
 }
 
 async function logout(c: Ctx) {
-  const { sessionId } = await requireUser(c);
+  const { user, sessionId } = await requireUser(c);
   await c.env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(sessionId).run();
   await c.env.DB.prepare('DELETE FROM push_tokens WHERE session_id = ?').bind(sessionId).run();
+  await signOutSockets(c.env, user.id, { only: sessionId });
   return json({ ok: true });
 }
 
 async function revokeSession(c: Ctx, id: string) {
   const { user } = await requireUser(c);
-  await c.env.DB.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').bind(id, user.id).run();
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM push_tokens WHERE session_id = ? AND user_id = ?').bind(id, user.id),
+    c.env.DB.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').bind(id, user.id),
+  ]);
+  await signOutSockets(c.env, user.id, { only: id });
   return json({ ok: true });
 }
 
@@ -460,6 +476,7 @@ async function deleteAccount(c: Ctx) {
     c.env.DB.prepare('DELETE FROM challenges WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
   ]);
+  await signOutSockets(c.env, user.id, {});
   return json({ ok: true });
 }
 

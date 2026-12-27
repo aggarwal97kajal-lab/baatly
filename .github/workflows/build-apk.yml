@@ -51,6 +51,10 @@ jobs:
           sed -i '0,/<application/s|<application|<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>\n    <application|' android/app/src/main/AndroidManifest.xml
           sed -i 's|</application>|    <service android:name=".ScreenShareService" android:enabled="true" android:exported="false" android:foregroundServiceType="mediaProjection"/>\n    </application>|' android/app/src/main/AndroidManifest.xml
           grep -n "mediaProjection" android/app/src/main/AndroidManifest.xml
+          # Calls go on when BAATLY is not on screen.
+          sed -i '0,/<application/s|<application|<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+          sed -i 's#</application>#    <service android:name=".CallService" android:enabled="true" android:exported="false" android:foregroundServiceType="microphone|camera"/>\n    </application>#' android/app/src/main/AndroidManifest.xml
+          grep -n "CallService" android/app/src/main/AndroidManifest.xml
           grep -n "showWhenLocked\|USE_FULL_SCREEN_INTENT" android/app/src/main/AndroidManifest.xml
           sed -i 's|</manifest>|    <queries>\n        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="sms"/></intent>\n        <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="smsto"/></intent>\n    </queries>\n</manifest>|' android/app/src/main/AndroidManifest.xml
           grep -n "READ_CONTACTS\|scheme=\"sms\"" android/app/src/main/AndroidManifest.xml

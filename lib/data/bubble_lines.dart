@@ -150,6 +150,9 @@ Map<String, Object?> bubbleLine(
   return o;
 }
 
+/// Made by the sender's phone, and used in file names on this one: letters, digits, - and _ only.
+bool safeId(Object? id) => id is String && RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(id);
+
 /// Nothing in it that could be shown: an instruction this version doesn't know.
 bool emptyMessage(Map<String, dynamic> j) =>
     ((j['k'] as int?) ?? 0) == 0 && '${j['t'] ?? j['text'] ?? ''}'.trim().isEmpty && ((j['md'] as Map?) ?? const {}).isEmpty && j['dl'] != true && j['rx'] is! Map;
