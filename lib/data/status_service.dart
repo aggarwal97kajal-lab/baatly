@@ -166,14 +166,18 @@ class StatusService {
       // Mine
       final mine = await Api.instance.request('GET', '/v1/status/mine');
       final myKey = E2E.instance.publicKey;
-      final keep = _s.myStatuses.where((x) => x.remoteId == null && (x.uploading || x.failed)).toList();
+      final before = {for (final x in _s.myStatuses) if (x.remoteId != null) x};
       final known = {for (final x in _s.myStatuses) if (x.remoteId != null) x.remoteId!: x};
       final myList = <StatusSlide>[];
-      for (final r in (mine['statuses'] as List? ?? [])) {
-        final m = r as Map<String, dynamic>;
-        final id = m['id'] as String;
-        final at = DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int);
-        final st = known[id] ?? await _open(id, m['sealed'] as String, myKey, at);
+      final rows = (mine['statuses'] as List? ?? []).cast<Map<String, dynamic>>();
+      final slides = await Future.wait([
+        for (final m in rows)
+          known[m['id']] != null
+              ? Future.value(known[m['id']])
+              : _open(m['id'] as String, m['sealed'] as String, myKey, DateTime.fromMillisecondsSinceEpoch(m['created_at'] as int)),
+      ]);
+      for (final (n, m) in rows.indexed) {
+        final st = slides[n];
         if (st == null) continue;
         final v = (m['views'] as int?) ?? 0;
         if (v > st.views) st.views = v;
@@ -222,7 +226,7 @@ class StatusService {
         ));
       });
       items.sort((a, b) => b.slides.last.at.compareTo(a.slides.last.at));
-      _s.useRealStatuses(items, [...myList, ...keep]);
+      _s.useRealStatuses(items, mergeMine(myList, before, _s.myStatuses));
       for (final owner in byOwner.keys) {
         unawaited(Messenger.instance.ensurePeer(owner));
       }
@@ -237,6 +241,19 @@ class StatusService {
         refreshSoon();
       }
     }
+  }
+
+  /// My stories after a refresh. [server]: what it had when asked. [before]: those of mine it had then, [now]: my list now.
+  /// What I posted or deleted while the answer was on its way counts, not the older answer.
+  static List<StatusSlide> mergeMine(List<StatusSlide> server, Set<StatusSlide> before, List<StatusSlide> now) {
+    final gone = {for (final x in before) if (!now.contains(x)) x.remoteId};
+    final posted = {for (final x in now) if (x.remoteId != null) x.remoteId};
+    return [
+      for (final x in server)
+        if (now.contains(x) || (!posted.contains(x.remoteId) && !gone.contains(x.remoteId))) x,
+      for (final x in now)
+        if (!server.contains(x) && !before.contains(x)) x,
+    ]..sort((a, b) => a.at.compareTo(b.at));
   }
 
   /// Downloads + decrypts a status song (cached).
