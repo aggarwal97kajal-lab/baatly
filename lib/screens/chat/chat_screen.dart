@@ -46,6 +46,8 @@ import 'message_menu.dart';
 import 'photo_screen.dart';
 import 'camera_screen.dart';
 import 'request_card.dart';
+import 'topics.dart';
+import '../../theme/topic_colors.dart';
 import 'safety_screens.dart';
 import 'message_tools.dart';
 import 'broadcast.dart';
@@ -130,6 +132,7 @@ class _ChatScreenState extends State<ChatScreen> {
           Messenger.instance.reminders.containsKey(m.id)
               ? MessageAction(Icons.notifications_off_outlined, 'Remove reminder', () => Messenger.instance.clearReminder(m))
               : MessageAction(Icons.notifications_none_rounded, 'Remind me', () => remindMe(context, chat, m)),
+        if (chat.liveTopics.isNotEmpty && !sched && Messenger.instance.canUseTopics(chat)) MessageAction(Icons.label_outline_rounded, 'Move to topic', () => moveMessages(context, chat, [m])),
         MessageAction(Icons.check_circle_outline_rounded, 'Select, pin, more', () => setState(() => _sel.add(m.id))),
         MessageAction(Icons.delete_outline_rounded, 'Delete', () => picked(_deleteSelected), danger: true),
       ],
@@ -192,6 +195,12 @@ class _ChatScreenState extends State<ChatScreen> {
       await forwardMany(context, ms);
     }
   }
+
+  /// What can be in a topic: sent messages, not calls or notices.
+  static bool _inTopics(Message m) => !m.deleted && m.kind != MsgKind.system && m.kind != MsgKind.call && m.media?['sched'] == null;
+
+  /// All of the chat, or just the topic on screen.
+  Iterable<Message> get _shownMessages => chat.topicById(chat.openTopic) == null ? chat.messages : chat.messages.where((m) => m.topic == chat.openTopic);
 
   PreferredSizeWidget _selectionBar() {
     final ms = _selMsgs;
@@ -256,8 +265,12 @@ class _ChatScreenState extends State<ChatScreen> {
               case 'untranslate':
                 one!.media?.remove('tr');
                 AppState.instance.changed();
+              case 'topic':
+                _clearSel();
+                await moveMessages(context, chat, ms.where(_inTopics).toList());
+                return;
               case 'select':
-                setState(() => _sel.addAll(chat.messages.where((m) => m.kind != MsgKind.system && m.kind != MsgKind.call).map((m) => m.id)));
+                setState(() => _sel.addAll(_shownMessages.where((m) => m.kind != MsgKind.system && m.kind != MsgKind.call).map((m) => m.id)));
                 return;
             }
             _clearSel();
@@ -278,6 +291,7 @@ class _ChatScreenState extends State<ChatScreen> {
               one.media?['tr'] != null
                   ? const PopupMenuItem(value: 'untranslate', child: Text('Hide translation'))
                   : const PopupMenuItem(value: 'translate', child: Text('Translate')),
+            if (ms.any(_inTopics) && Messenger.instance.canUseTopics(chat)) const PopupMenuItem(value: 'topic', child: Text('Move to topic')),
             const PopupMenuItem(value: 'select', child: Text('Select all')),
           ],
         ),
@@ -925,6 +939,8 @@ class _ChatScreenState extends State<ChatScreen> {
       if (full != ed.text) Messenger.instance.editMessage(chat, ed, full);
       return;
     }
+    // Answering something under All stays in its topic.
+    final topic = chat.openTopic ?? chat.topicById(_replyTo?.topic)?.id;
     final full = _replyTo == null ? text : '↪ ${_replyTo!.text.split('\n').first}\n$text';
     final lp = _lp != null && firstUrl(text) == _lp!['u'] ? _lp : null;
     _ctrl.clear();
@@ -938,14 +954,14 @@ class _ChatScreenState extends State<ChatScreen> {
       // "Translate what I send": they get it in their language, I see what I wrote under it.
       Translate.instance.run(text, to: to).then((r) {
         final out = _replyTo == null && !full.startsWith('↪ ') ? r.text : '${full.split('\n').first}\n${r.text}';
-        Messenger.instance.send(chat, out, extra: r.from == to ? null : {'orig': text});
+        Messenger.instance.send(chat, out, extra: r.from == to ? null : {'orig': text}, topic: topic ?? '');
       }).catchError((Object e) {
         _toast(e is TranslateError ? '${e.message} · sent as written' : "Couldn't translate · sent as written");
-        AppState.instance.send(chat, full, lp: lp);
+        AppState.instance.send(chat, full, lp: lp, topic: topic ?? '');
       });
       return;
     }
-    AppState.instance.send(chat, full, lp: lp);
+    AppState.instance.send(chat, full, lp: lp, topic: topic ?? '');
   }
 
   @override
@@ -1176,6 +1192,7 @@ class _ChatScreenState extends State<ChatScreen> {
               if (v == 'search') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatSearchScreen(chat: chat)));
               if (v == 'media') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatMediaScreen(chat: chat)));
               if (v == 'vanish') _setVanish(chat.vanishKeep == null);
+              if (v == 'topic') newTopic(context, chat);
               if (v == 'theme') _chatTheme();
               if (v == 'rewind') Navigator.of(context).push(MaterialPageRoute(builder: (_) => RewindScreen(chat: chat)));
               if (v == 'memory') Navigator.of(context).push(MaterialPageRoute(builder: (_) => MemoryLaneScreen(chat: chat, year: DateTime.now().month == 1 ? DateTime.now().year - 1 : DateTime.now().year)));
@@ -1198,6 +1215,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     IgnorePointer(child: Transform.scale(scale: 0.75, child: Switch(value: chat.vanishKeep != null, onChanged: (_) {}))),
                   ]),
                 ),
+              if (Messenger.instance.canUseTopics(chat)) const PopupMenuItem(value: 'topic', child: Text('New topic')),
               const PopupMenuItem(value: 'theme', child: Text('Chat theme')),
               if (!chat.isBroadcast) const PopupMenuItem(value: 'rewind', child: Text('Chat Rewind')),
               if (!chat.isGroup && !chat.isNotes && !chat.isBroadcast) const PopupMenuItem(value: 'memory', child: Text('Memory Lane')),
@@ -1237,6 +1255,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ]),
             ),
+          TopicBar(chat: chat),
           IdentityStrip(chat: chat),
           if (chat.pinnedId != null)
             Builder(builder: (context) {
@@ -1262,8 +1281,10 @@ class _ChatScreenState extends State<ChatScreen> {
             child: ListenableBuilder(
               listenable: AppState.instance,
               builder: (context, _) {
-                final msgs = chat.messages.reversed.toList();
+                final msgs = _shownMessages.toList().reversed.toList();
+                final topic = chat.topicById(chat.openTopic);
                 return ListView.builder(
+                  key: ValueKey('list_${topic?.id}'),
                   controller: _scroll,
                   reverse: true,
                   padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
@@ -1283,6 +1304,16 @@ class _ChatScreenState extends State<ChatScreen> {
                                 ),
                               )
                             : const SizedBox.shrink(),
+                      );
+                    }
+                    if (i == msgs.length + 1 && topic != null) {
+                      return Padding(
+                        padding: const EdgeInsets.fromLTRB(30, 18, 30, 12),
+                        child: Text(
+                          msgs.isEmpty ? 'Nothing in ${topic.name} yet. What you send now goes here.' : 'Only messages about ${topic.name}',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 13.5, height: 1.4, color: bc.muted),
+                        ),
                       );
                     }
                     if (i == msgs.length + 1) {
@@ -1780,6 +1811,19 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
           Text(m.media?['sched'] != null ? dayTime(m.time) : hhmm(m.time), style: TextStyle(fontSize: 10.5, color: c.withOpacity(0.85))),
           if (me && !m.deleted) ...[const SizedBox(width: 4), Ticks(status: m.status, color: c == Colors.white ? Colors.white : (bare ? bc.muted : fg), readColor: bare || c == Colors.white ? const Color(0xFF6FC3FF) : bc.readTick)],
         ]);
+    final topic = m.deleted || widget.chat.openTopic != null ? null : widget.chat.topicById(m.topic);
+    final sender = !me && widget.chat.isGroup ? m.from : null;
+    if (topic != null || sender != null) {
+      Widget label(String t, Color c) => Padding(
+            padding: overlayMeta ? const EdgeInsets.fromLTRB(9, 3, 9, 4) : const EdgeInsets.only(bottom: 3),
+            child: Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c)),
+          );
+      content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        if (sender != null) label(Messenger.instance.nameIn(widget.chat, sender), Mitti.avatarColors[sender.length % Mitti.avatarColors.length]),
+        if (topic != null) label(topic.name, me ? fg.withOpacity(0.88) : topicInk(topic.color, context.isDark)),
+        content,
+      ]);
+    }
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: chatWidth(context, 0.76)),
       margin: EdgeInsets.only(top: 2, bottom: m.reacted ? 16 : 2),
@@ -1794,15 +1838,6 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
         borderRadius: radius,
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-        if (!me && widget.chat.isGroup && m.from != null)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 3),
-              child: Text(Messenger.instance.nameIn(widget.chat, m.from!),
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Mitti.avatarColors[m.from!.length % Mitti.avatarColors.length])),
-            ),
-          ),
         if (m.media?['fw'] == true && !m.deleted)
           Align(
             alignment: Alignment.centerLeft,

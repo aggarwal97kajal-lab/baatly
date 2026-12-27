@@ -491,9 +491,9 @@ class AppState extends ChangeNotifier {
 
   /// Sends a message locally and simulates delivery/read and a reply,
   /// so the UI flow can be felt before the real backend exists.
-  void send(Chat chat, String text, {Map<String, dynamic>? lp}) {
+  void send(Chat chat, String text, {Map<String, dynamic>? lp, String? topic}) {
     if (chat.isReal) {
-      Messenger.instance.send(chat, text, lp: lp);
+      Messenger.instance.send(chat, text, lp: lp, topic: topic);
       return;
     }
     final m = Message(

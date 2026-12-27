@@ -19,6 +19,7 @@ import 'contacts.dart';
 import 'e2e.dart';
 import 'media.dart';
 import 'models.dart';
+import '../theme/topic_colors.dart';
 import 'push.dart';
 import 'notifier.dart';
 import 'side_link.dart';
@@ -463,7 +464,7 @@ class Messenger {
           fromMe: true,
           time: DateTime.fromMillisecondsSinceEpoch(j['ts'] as int),
           status: MsgStatus.sent,
-        ));
+        )..topic = chat.takeTopic(j['tp']));
         chat.messages.sort((a, b) => a.time.compareTo(b.time));
       }
       if (keep.isEmpty) {
@@ -1188,6 +1189,7 @@ class Messenger {
     int ttl = 0;
     Map<String, dynamic>? md;
     Map<String, dynamic>? control;
+    Object? tag;
     DateTime at = DateTime.fromMillisecondsSinceEpoch(ev['at'] as int? ?? DateTime.now().millisecondsSinceEpoch);
     var failed = false;
     var replaced = false;
@@ -1201,6 +1203,8 @@ class Messenger {
       for (final k in const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'rx', 'ss']) {
         if (plain.containsKey(k)) control = {k: plain[k]};
       }
+      if (plain['tpc'] is Map) control = {'tpc': plain['tpc']};
+      tag = plain['tp'];
     } catch (_) {
       failed = true;
       text = _undecrypted;
@@ -1221,6 +1225,16 @@ class Messenger {
     if (control != null) {
       if (control.containsKey('vz')) {
         if (ev['group'] == null) _applyVanish(_chatFor(peer), control['vz'] == true);
+        return true;
+      }
+      if (control['tpc'] is Map) {
+        final g = ev['group'] as String?;
+        final c = g == null ? _chatFor(peer) : await _groupChat(g);
+        if (c == null) return false;
+        if (g != null && c.sendMessages == 'admins' && !c.admins.contains(from)) return true;
+        c.applyTopic((control['tpc'] as Map).cast<String, dynamic>());
+        _s.changed();
+        await _saveNow();
         return true;
       }
       // When the server got it: a phone that was off still honours it later.
@@ -1261,15 +1275,21 @@ class Messenger {
         voiceSeconds: (md?['dur'] as int?) ?? 0,
         media: md,
         expiresAt: ttl > 0 ? DateTime.now().add(Duration(seconds: ttl)) : null,
-      )..from = from;
+      )
+        ..from = from
+        ..topic = chat.takeTopic(tag);
       // Auto-download as set in Storage and data (stickers always: they're tiny).
       if (md != null && md['once'] != true && !chat.request) unawaited(_autoDownload(m));
       chat.messages.add(m);
       chat.messages.sort((a, b) => a.time.compareTo(b.time));
       if (kind == MsgKind.capsule) unawaited(Capsules.keep(chat, m));
       if (chat.archived && !_s.keepArchived) chat.archived = false;
-      final open = _s.activeChatId == chat.id;
-      if (!open && !replaced) chat.unread++;
+      // Another topic of this chat is on screen: not seen yet.
+      final open = _s.activeChatId == chat.id && (chat.openTopic == null || chat.openTopic == m.topic);
+      if (!open && !replaced) {
+        chat.unread++;
+        chat.topicById(m.topic)?.unread++;
+      }
       _s.changed();
       await _saveNow();
       if (failed) {
@@ -1300,7 +1320,7 @@ class Messenger {
     if (text.isEmpty) return;
     _s.busySent[key] = DateTime.now().millisecondsSinceEpoch;
     _s.toggle(() {});
-    send(chat, text, extra: {'auto': true});
+    send(chat, text, extra: {'auto': true}, topic: m.topic ?? '');
   }
 
   Future<Map<String, dynamic>> _open(String body, Peer peer) async {
@@ -1437,7 +1457,70 @@ class Messenger {
   // ------------------------------------------------------------------ outgoing
   String _newId() => base64Url.encode(List<int>.generate(12, (_) => _rnd.nextInt(256))).replaceAll('=', '');
 
-  void send(Chat chat, String text, {Map<String, dynamic>? lp, Map<String, dynamic>? extra}) {
+  // ------------------------------------------------------------------ topics
+  /// Topics can be used here: a real chat I can write in.
+  bool canUseTopics(Chat chat) => chat.isReal && !chat.isBroadcast && !chat.request && !chat.left && !isBlocked(chat.peerId) && (!chat.isRealGroup || canSendInGroup(chat));
+
+  /// 'pin' of nothing: phones with an older BAATLY then skip this instead of showing an empty message.
+  Future<bool> _tellTopic(Chat chat, Map<String, dynamic> c) => _sendPayload(chat, _newId(), {'pin': '', 'tpc': c}, silent: true);
+
+  void _afterTopic() {
+    _s.changed();
+    unawaited(_saveNow());
+  }
+
+  Topic createTopic(Chat chat, String name) {
+    final used = {for (final t in chat.liveTopics) t.color};
+    final color = List.generate(topicColors.length, (i) => i).firstWhere((i) => !used.contains(i), orElse: () => chat.topics.length % topicColors.length);
+    final t = Topic(_newId(), name, color, at: DateTime.now().millisecondsSinceEpoch);
+    chat.topics.add(t);
+    _afterTopic();
+    // If this doesn't get through, the first message in it brings it along.
+    unawaited(_tellTopic(chat, {'op': 'set', ...t.toJson()}).then((_) {}, onError: (_) {}));
+    return t;
+  }
+
+  /// False: couldn't tell the other phone, nothing changed.
+  Future<bool> _changeTopic(Chat chat, Map<String, dynamic> c) async {
+    try {
+      if (!await _tellTopic(chat, c)) return false;
+    } catch (_) {
+      return false;
+    }
+    chat.applyTopic(c);
+    _afterTopic();
+    return true;
+  }
+
+  Future<bool> renameTopic(Chat chat, Topic t, String name) => _changeTopic(chat, {'op': 'set', 'i': t.id, 'n': name, 'c': t.color, 'a': DateTime.now().millisecondsSinceEpoch});
+
+  Future<bool> deleteTopic(Chat chat, Topic t) => _changeTopic(chat, {'op': 'del', 'i': t.id});
+
+  /// Null: out of any topic.
+  Future<bool> moveToTopic(Chat chat, List<Message> messages, Topic? t) => _changeTopic(chat, {'op': 'mv', ...?t?.tag, 'm': [for (final m in messages) m.id]});
+
+  /// Shows one topic of the open chat, or all of it.
+  void showTopic(Chat chat, String? id) {
+    chat.openTopic = id;
+    final t = chat.topicById(id);
+    if (t == null) {
+      chat.openTopic = null;
+      chat.unread = 0;
+      for (final x in chat.topics) {
+        x.unread = 0;
+      }
+    } else {
+      chat.unread = max(0, chat.unread - t.unread);
+      t.unread = 0;
+    }
+    _s.changed();
+    markRead(chat);
+  }
+
+  /// Which topic a new message goes to: '' = none, null = the one on screen.
+  static String? _topicFor(Chat chat, String? topic) => chat.topicById(topic ?? chat.openTopic)?.id;
+
+  void send(Chat chat, String text, {Map<String, dynamic>? lp, Map<String, dynamic>? extra, String? topic}) {
     final md = <String, dynamic>{if (lp != null) 'lp': lp, ...?extra};
     final m = Message(
       id: _newId(),
@@ -1447,7 +1530,7 @@ class Messenger {
       time: DateTime.now(),
       status: MsgStatus.sending,
       expiresAt: chat.disappear > 0 ? DateTime.now().add(Duration(seconds: chat.disappear)) : null,
-    );
+    )..topic = _topicFor(chat, topic);
     chat.messages.add(m);
     if (chat.archived) chat.archived = false;
     _s.changed();
@@ -1498,6 +1581,7 @@ class Messenger {
         't': m.text,
         'ts': m.time.millisecondsSinceEpoch,
         if (ttl > 0) 'ttl': ttl,
+        if (chat.topicById(m.topic) != null) 'tp': chat.topicById(m.topic)!.tag,
         if (m.media != null) 'md': ({...m.media!}..removeWhere((k, _) => const {'orig', 'tr', 'tx', 'sched', 'paused'}.contains(k) || Capsules.localKeys.contains(k))),
       });
       if (!ok) return;
@@ -1568,11 +1652,11 @@ class Messenger {
 
   // ------------------------------------------------------------------ scheduled messages
   /// "Send at": encrypted now, kept by the server and sent at [at] (even if this phone is off).
-  Future<void> scheduleText(Chat chat, String text, DateTime at) async {
-    final m = Message(id: _newId(), text: text, fromMe: true, time: at, status: MsgStatus.sent, media: {'sched': at.millisecondsSinceEpoch});
+  Future<void> scheduleText(Chat chat, String text, DateTime at, {String? topic}) async {
+    final m = Message(id: _newId(), text: text, fromMe: true, time: at, status: MsgStatus.sent, media: {'sched': at.millisecondsSinceEpoch})..topic = _topicFor(chat, topic);
     final ttl = chat.disappear;
     if (chat.peerId != null) await _freshKey(chat.peerId!); // sent later, so it can't be fixed afterwards
-    final r = await _seal(chat, m.id, {'t': text, 'ts': at.millisecondsSinceEpoch, if (ttl > 0) 'ttl': ttl});
+    final r = await _seal(chat, m.id, {'t': text, 'ts': at.millisecondsSinceEpoch, if (ttl > 0) 'ttl': ttl, if (m.topic != null) 'tp': chat.topicById(m.topic)!.tag});
     if (r == null) throw ApiException(0, 'NO_KEY', "Couldn't schedule this message");
     await Api.instance.request('POST', '/v1/scheduled', {'id': m.id, 'at': at.millisecondsSinceEpoch, 'path': r.$1, 'body': r.$2, 'chat': chat.id});
     chat.messages.add(m);
@@ -1594,13 +1678,13 @@ class Messenger {
     await Api.instance.request('DELETE', '/v1/scheduled/${m.id}');
     chat.messages.remove(m);
     _s.changed();
-    send(chat, m.text);
+    send(chat, m.text, topic: m.topic ?? '');
   }
 
   Future<void> reschedule(Chat chat, Message m, DateTime at) async {
     await Api.instance.request('DELETE', '/v1/scheduled/${m.id}');
     chat.messages.remove(m);
-    await scheduleText(chat, m.text, at);
+    await scheduleText(chat, m.text, at, topic: m.topic ?? '');
   }
 
   void _schedSent(String msgId) {
@@ -2133,7 +2217,7 @@ class Messenger {
       kind: kind,
       media: md,
       expiresAt: chat.disappear > 0 ? DateTime.now().add(Duration(seconds: chat.disappear)) : null,
-    );
+    )..topic = _topicFor(chat, null);
     chat.messages.add(m);
     if (chat.archived) chat.archived = false;
     _s.changed();
@@ -2567,7 +2651,7 @@ class Messenger {
         ...?extra,
       },
       expiresAt: chat.disappear > 0 ? DateTime.now().add(Duration(seconds: chat.disappear)) : null,
-    );
+    )..topic = _topicFor(chat, null);
     chat.messages.add(m);
     if (chat.archived) chat.archived = false;
     _s.changed();
@@ -2732,7 +2816,7 @@ class Messenger {
       status: MsgStatus.sending,
       media: {'type': 'text', 'fw': true},
       expiresAt: chat.disappear > 0 ? DateTime.now().add(Duration(seconds: chat.disappear)) : null,
-    );
+    )..topic = _topicFor(chat, null);
     chat.messages.add(m);
     _s.changed();
     unawaited(_deliver(chat, m));
@@ -2755,7 +2839,7 @@ class Messenger {
   void openChat(Chat chat) {
     if (!chat.isReal || chat.isNotes || chat.isBroadcast) return;
     unawaited(Notifier.instance.clear(chat.groupId ?? chat.peerId!));
-    chat.unread = 0;
+    if (chat.openTopic == null) chat.unread = 0;
     markRead(chat);
     if (chat.groupId != null) {
       unawaited(_groupChat(chat.groupId!, refresh: true).then((_) => _s.changed()));
@@ -2768,15 +2852,21 @@ class Messenger {
   }
 
   void closeChat(Chat chat) {
+    if (chat.openTopic == null) {
+      for (final t in chat.topics) {
+        t.unread = 0;
+      }
+    }
+    chat.openTopic = null;
     _presenceTimer?.cancel();
   }
 
   void markRead(Chat chat) {
     if (!_s.readReceipts || chat.isBroadcast || chat.isNotes || chat.request) return;
-    final unread = [for (final m in chat.messages) if (!m.fromMe && !m.readSent && m.kind != MsgKind.system && m.kind != MsgKind.call) m];
+    final unread = [for (final m in chat.messages) if (!m.fromMe && !m.readSent && (chat.openTopic == null || m.topic == chat.openTopic) && m.kind != MsgKind.system && m.kind != MsgKind.call) m];
     if (unread.isEmpty) return;
-    for (final m in chat.messages) {
-      if (!m.fromMe) m.readSent = true;
+    for (final m in unread) {
+      m.readSent = true;
     }
     _s.changed();
     if (chat.groupId != null) {
