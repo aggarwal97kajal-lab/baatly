@@ -2,7 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../config.dart';
 import '../../theme/tokens.dart';
 import 'phone_screen.dart';
 
@@ -43,9 +45,7 @@ class WelcomeScreen extends StatelessWidget {
                           child: const FittedBox(fit: BoxFit.scaleDown, child: Text('Continue with phone number')),
                         ),
                         const SizedBox(height: 18),
-                        const Center(
-                          child: Text('By continuing, you agree to our Terms and Privacy Policy', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Color(0xFFA39385))),
-                        ),
+                        const _Legal(),
                       ]),
                     ),
                   ),
@@ -102,4 +102,30 @@ class _FriendsLayout extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_FriendsLayout old) => old.top != top;
+}
+
+class _Legal extends StatelessWidget {
+  const _Legal();
+  static const _style = TextStyle(fontSize: 12, color: Color(0xFFA39385));
+
+  Widget _link(String label, String path) => InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: () => launchUrl(Uri.parse('$kApiBase$path'), mode: LaunchMode.externalApplication).ignore(),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Text(label, style: _style.copyWith(color: const Color(0xFFE3D5C7), decoration: TextDecoration.underline, decorationColor: const Color(0xFFA39385))),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const Text('By continuing, you agree to our ', style: _style),
+          _link('Terms', '/terms'),
+          const Text(' and ', style: _style),
+          _link('Privacy Policy', '/privacy'),
+        ],
+      );
 }

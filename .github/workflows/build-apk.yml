@@ -64,6 +64,12 @@ jobs:
           # Notification buttons (Reply, Mark as read) need this receiver.
           sed -i 's|</application>|    <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"/>\n    </application>|' android/app/src/main/AndroidManifest.xml
           grep -n "ActionBroadcastReceiver" android/app/src/main/AndroidManifest.xml
+          # "Continue with Truecaller": same client id as the server.
+          TC=$(sed -n 's/^TRUECALLER_CLIENT_ID = "\(.*\)"$/\1/p' server/wrangler.toml)
+          test -n "$TC"
+          sed -i "s|</application>|    <meta-data android:name=\"com.truecaller.android.sdk.ClientId\" android:value=\"$TC\"/>\n    </application>|" android/app/src/main/AndroidManifest.xml
+          grep -n "truecaller" android/app/src/main/AndroidManifest.xml
+          cp android_overrides/proguard-rules.pro android/app/proguard-rules.pro
           cp -r android_overrides/res/. android/app/src/main/res/
           # Passkeys (Credential Manager) need Android 9+.
           GRADLE=android/app/build.gradle.kts
@@ -107,6 +113,13 @@ jobs:
 
       - name: Build release APK
         run: flutter build apk --release --split-per-abi --build-number=${{ github.run_number }} $DART_DEFINES
+
+      # Google Play refuses apps that read calls to confirm a number. We don't, and no plugin may add it unnoticed.
+      - name: Check permissions
+        run: |
+          BT=$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
+          $BT/aapt2 dump permissions build/app/outputs/flutter-apk/app-arm64-v8a-release.apk | tee /tmp/perms
+          ! grep -E "READ_CALL_LOG|ANSWER_PHONE_CALLS|CALL_PHONE|READ_SMS|RECEIVE_SMS" /tmp/perms
 
       - name: Sign with BAATLY release key
         env:

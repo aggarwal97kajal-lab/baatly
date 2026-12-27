@@ -5,9 +5,12 @@ import 'package:flutter/services.dart';
 import '../../config.dart';
 import '../../data/api.dart';
 import '../../data/app_state.dart';
+import '../../data/truecaller.dart';
 import '../../theme/app_theme.dart';
 import '../home/home_shell.dart';
+import 'after_login.dart';
 import 'otp_screen.dart';
+import 'pin_login_screen.dart';
 import 'profile_setup_screen.dart';
 
 class PhoneScreen extends StatefulWidget {
@@ -21,8 +24,13 @@ class _PhoneScreenState extends State<PhoneScreen> {
   String _code = '+91';
   bool _busy = false;
   bool _passkeyBusy = false;
+  bool _truecaller = false; // on this phone and signed in
+  bool _truecallerBusy = false;
+  final _focus = FocusNode();
 
   bool get _valid => _ctrl.text.replaceAll(' ', '').length == 10;
+
+  static const _truecallerBlue = Color(0xFF0A6CFF);
 
   static const _countries = [
     ('🇮🇳', 'India', '+91'),
@@ -38,11 +46,53 @@ class _PhoneScreenState extends State<PhoneScreen> {
     super.initState();
     final last = AppState.instance.lastPhone;
     if (last.startsWith('+91') && last.length == 13) _ctrl.text = last.substring(3);
+    if (kHasBackend) {
+      _look();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _type());
+    }
+  }
+
+  /// The keyboard opens by itself only when typing the number is the way in.
+  void _type() {
+    if (mounted && !_truecaller) _focus.requestFocus();
+  }
+
+  Future<void> _look() async {
+    final ok = await Truecaller.usable();
+    if (!mounted) return;
+    setState(() => _truecaller = ok);
+    _type();
+  }
+
+  Future<void> _withTruecaller() async {
+    FocusScope.of(context).unfocus();
+    setState(() => _truecallerBusy = true);
+    try {
+      final t = await Truecaller.ask(dark: Theme.of(context).brightness == Brightness.dark);
+      if (!mounted) return;
+      if (t == null) return; // closed, or "use another number"
+      AuthResult? r;
+      try {
+        r = await Api.instance.loginWithTruecaller(t.code, t.verifier);
+      } on PinRequired catch (p) {
+        if (!mounted) return;
+        r = await Navigator.of(context).push<AuthResult>(MaterialPageRoute(builder: (_) => PinLoginScreen(ticket: p.ticket, resetAt: p.resetAt)));
+      }
+      if (r != null && mounted) afterLogin(context, r);
+    } on TruecallerException catch (e) {
+      if (mounted) _toast("Truecaller couldn't log you in. Use a code by SMS instead. (${e.code})");
+    } on ApiException catch (e) {
+      if (mounted) _toast(e.message);
+    } finally {
+      if (mounted) setState(() => _truecallerBusy = false);
+    }
   }
 
   @override
   void dispose() {
     _ctrl.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -131,10 +181,34 @@ class _PhoneScreenState extends State<PhoneScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 24),
           children: [
             const SizedBox(height: 8),
-            Text('Enter your\nphone number', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: bc.text, height: 1.25)),
+            Text(_truecaller ? 'Log in to\nBAATLY' : 'Enter your\nphone number', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: bc.text, height: 1.25)),
             const SizedBox(height: 10),
-            Text('We\'ll text you a 6-digit code to verify it.', style: TextStyle(fontSize: 13, color: bc.muted)),
+            Text(_truecaller ? 'One tap with Truecaller. No code to type.' : 'We\'ll text you a 6-digit code to verify it.', style: TextStyle(fontSize: 13, color: bc.muted)),
             const SizedBox(height: 28),
+            if (_truecaller) ...[
+              FilledButton.icon(
+                key: const ValueKey('truecaller'),
+                onPressed: _truecallerBusy || _busy ? null : _withTruecaller,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(58),
+                  backgroundColor: _truecallerBlue,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: _truecallerBlue.withOpacity(0.6),
+                  disabledForegroundColor: Colors.white,
+                ),
+                icon: _truecallerBusy
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                    : const Icon(Icons.phone_rounded, size: 22),
+                label: const Text('Continue with Truecaller'),
+              ),
+              const SizedBox(height: 26),
+              Row(children: [
+                Expanded(child: Divider(color: bc.line)),
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('or get a code by SMS', style: TextStyle(fontSize: 12, color: bc.muted))),
+                Expanded(child: Divider(color: bc.line)),
+              ]),
+              const SizedBox(height: 22),
+            ],
             Row(children: [
               InkWell(
                 borderRadius: BorderRadius.circular(16),
@@ -159,7 +233,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
               Expanded(
                 child: TextField(
                   controller: _ctrl,
-                  autofocus: true,
+                  focusNode: _focus,
                   keyboardType: TextInputType.phone,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(10)],
                   onChanged: (_) => setState(() {}),
@@ -181,7 +255,7 @@ class _PhoneScreenState extends State<PhoneScreen> {
               const SizedBox(width: 6),
               Expanded(child: Text('Carrier SMS rates may apply.', style: TextStyle(fontSize: 12, color: bc.muted))),
             ]),
-            const SizedBox(height: 40),
+            SizedBox(height: _truecaller ? 24 : 40),
             AnimatedOpacity(
               opacity: _valid ? 1 : 0.45,
               duration: const Duration(milliseconds: 200),

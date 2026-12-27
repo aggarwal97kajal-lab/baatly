@@ -48,7 +48,9 @@ class AuthResult {
   final ApiUser user;
   final bool isNew;
   final bool hasPasskey;
-  AuthResult(this.user, this.isNew, this.hasPasskey);
+  /// The name Truecaller knows, for a new account.
+  final String suggestedName;
+  AuthResult(this.user, this.isNew, this.hasPasskey, [this.suggestedName = '']);
 }
 
 class OtpRequest {
@@ -394,8 +396,14 @@ class Api {
     return OtpRequest(d['requestId'] as String, d['phone'] as String, d['demo'] == true);
   }
 
-  Future<AuthResult> verifyOtp(String requestId, String code) async {
-    final d = await _call('POST', '/v1/auth/otp/verify', {'requestId': requestId, 'code': code, 'device': _device});
+  Future<AuthResult> verifyOtp(String requestId, String code) async =>
+      _pinOrSession(await _call('POST', '/v1/auth/otp/verify', {'requestId': requestId, 'code': code, 'device': _device}));
+
+  /// The server asks Truecaller itself whose number this is.
+  Future<AuthResult> loginWithTruecaller(String code, String codeVerifier) async =>
+      _pinOrSession(await _call('POST', '/v1/auth/truecaller', {'code': code, 'codeVerifier': codeVerifier, 'device': _device}));
+
+  Future<AuthResult> _pinOrSession(Map<String, dynamic> d) async {
     if (d['needPin'] == true) {
       throw PinRequired(d['ticket'] as String, d['resetAt'] is int ? DateTime.fromMillisecondsSinceEpoch(d['resetAt'] as int) : null);
     }
@@ -421,7 +429,7 @@ class Api {
     try {
       await _storage.write(key: _userIdKey, value: user.id);
     } catch (_) {}
-    return AuthResult(user, d['isNew'] == true, d['hasPasskey'] == true);
+    return AuthResult(user, d['isNew'] == true, d['hasPasskey'] == true, d['suggestedName'] is String ? d['suggestedName'] as String : '');
   }
 
   // ------------------------------------------------------------ profile

@@ -15,6 +15,8 @@ ANDROID_PACKAGE = "app.baatly.baatly"
 ANDROID_CERT_SHA256 = "78:58:9C:EA:18:FE:F9:5B:CE:36:4B:7C:B2:A8:F5:D5:3F:9A:D6:54:2D:A0:88:78:91:86:EF:C7:E0:07:A3:AC"
 # Demo OTP (123456) works ONLY while Message Central secrets are missing.
 DEMO_OTP = "true"
+# "Continue with Truecaller": the public client id of the Android app. The APK build reads it from here too.
+TRUECALLER_CLIENT_ID = "2ui38rbwxfxpiq79a2i59a2ozvez2mgfvkfabmamyza"
 
 # Logs (one JSON object per line) and OpenTelemetry traces: every outside call, database
 # object and push of a request with its time. See them in Cloudflare › Workers › baatly-api › Observability.

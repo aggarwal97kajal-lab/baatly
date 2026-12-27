@@ -14,6 +14,8 @@ export interface Env {
   MC_CUSTOMER_ID?: string;
   MC_PASSWORD?: string;
   DEMO_OTP?: string;
+  TRUECALLER_CLIENT_ID?: string; // public, wrangler.toml
+  TRUECALLER_BASE?: string; // tests only
   /** The owner's own phones while no SMS can be sent: "+919999999999=123456, ...". See otp.ts. */
   TEST_LOGIN?: string;
   FCM_SERVICE_ACCOUNT?: string;

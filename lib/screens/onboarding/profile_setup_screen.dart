@@ -13,13 +13,14 @@ import 'permissions_screen.dart';
 
 class ProfileSetupScreen extends StatefulWidget {
   final bool offerPasskey;
-  const ProfileSetupScreen({super.key, this.offerPasskey = false});
+  final String name;
+  const ProfileSetupScreen({super.key, this.offerPasskey = false, this.name = ''});
   @override
   State<ProfileSetupScreen> createState() => _ProfileSetupScreenState();
 }
 
 class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
-  final _name = TextEditingController();
+  late final _name = TextEditingController(text: widget.name);
   final _user = TextEditingController();
   final _about = TextEditingController(text: 'Let\'s talk!');
   bool _saving = false;
