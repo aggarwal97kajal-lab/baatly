@@ -26,6 +26,11 @@ class GroupPeer {
   bool viewReady = false;
   bool hasVideo = false;
   bool connected = false;
+  bool held = false;
+  /// When we last began connecting to them.
+  DateTime tried = DateTime.now();
+  /// The server didn't name them last time we asked who is here.
+  bool missing = false;
   GroupPeer(this.id);
 }
 
@@ -47,8 +52,10 @@ class GroupCallSession extends ChangeNotifier {
   bool muted = false, speaker = false, cameraOff = false;
   DateTime? liveAt;
   bool everLive = false;
-  Timer? _ringTimer, _tick;
+  Timer? _ringTimer, _tick, _beat;
   bool screenOpen = false;
+  /// I left BAATLY during a video call: no picture and no sound either way until I'm back.
+  bool held = false;
 
   GroupCallSession({required this.id, required this.groupId, required this.groupName, required this.outgoing, required this.video, required this.state});
 
@@ -56,7 +63,7 @@ class GroupCallSession extends ChangeNotifier {
         GroupCallState.incoming => video ? 'Incoming group video call' : 'Incoming group voice call',
         GroupCallState.joining => 'Connecting…',
         GroupCallState.waiting => 'Ringing…',
-        GroupCallState.live => _dur(),
+        GroupCallState.live => held ? 'On hold' : _dur(),
         GroupCallState.ended => endReason.isEmpty ? 'Call ended' : endReason,
       };
 
@@ -155,8 +162,9 @@ class GroupCallService {
     s.localView.srcObject = s.local;
     if (current == s) unawaited(CallKeeper.start(s.groupName, video: s.video));
     _setSpeaker(s, s.video);
-    final d = await Api.instance.request('POST', '/v1/gcalls/${s.id}/join');
+    final d = await Api.instance.request('POST', '/v1/gcalls/${s.id}/join', {'alive': true});
     if (current != s) return;
+    s._beat = Timer.periodic(const Duration(seconds: 25), (_) => unawaited(_alive(s)));
     final people = [for (final p in (d['people'] as List? ?? [])) p as String];
     if (people.isEmpty) {
       s.state = GroupCallState.waiting;
@@ -174,6 +182,64 @@ class GroupCallService {
     }
   }
 
+  /// Tells the server this phone is still in the call, and hears who else is.
+  Future<void> _alive(GroupCallSession s) async {
+    if (current != s) return;
+    Map<String, dynamic>? d;
+    try {
+      d = await Api.instance.request('POST', '/v1/gcalls/${s.id}/alive');
+    } catch (_) {}
+    if (current != s) return;
+    if (d != null) {
+      if (d['ended'] == true) {
+        await leave(reason: 'Call ended', remote: true);
+        return;
+      }
+      final here = {for (final p in (d['people'] as List? ?? [])) '$p'};
+      for (final p in s.peers.values.toList()) {
+        final gone = !p.connected && !here.contains(p.id);
+        // Twice in a row: they may have joined while we were asking.
+        if (gone && p.missing) await _drop(s, p.id);
+        p.missing = gone;
+      }
+    }
+    if (current != s) return;
+    // Lost on the way (Wi-Fi to mobile data): connect again. One of the two does it, so offers never clash.
+    final me = Api.instance.userId ?? '';
+    for (final p in s.peers.values.toList()) {
+      if (!p.connected && me.compareTo(p.id) < 0 && DateTime.now().difference(p.tried) > const Duration(seconds: 12)) unawaited(_offerTo(s, p.id));
+    }
+  }
+
+  /// See [CallService.onScreen].
+  void onScreen(bool on) {
+    final s = current;
+    if (s == null || s.state != GroupCallState.live || s.held == !on) return;
+    if (!on && (!s.video || (s.cameraOff && !s.peers.values.any((p) => p.hasVideo && p.connected)))) return;
+    s.held = !on;
+    _applyTracks(s);
+    s.changed();
+    for (final u in s.peers.keys) {
+      unawaited(_signal(s, u, 'hold', on ? 'off' : 'on'));
+    }
+  }
+
+  void _applyTracks(GroupCallSession s) {
+    try {
+      for (final t in s.local?.getAudioTracks() ?? <MediaStreamTrack>[]) {
+        t.enabled = !s.muted && !s.held;
+      }
+      for (final t in s.local?.getVideoTracks() ?? <MediaStreamTrack>[]) {
+        t.enabled = !s.cameraOff && !s.held;
+      }
+      for (final p in s.peers.values) {
+        for (final t in p.view.srcObject?.getAudioTracks() ?? <MediaStreamTrack>[]) {
+          t.enabled = !s.held;
+        }
+      }
+    } catch (_) {}
+  }
+
   void _goLive(GroupCallSession s) {
     s._ringTimer?.cancel();
     if (s.liveAt == null) {
@@ -187,13 +253,15 @@ class GroupCallService {
 
   Future<GroupPeer> _peer(GroupCallSession s, String u) async {
     final existing = s.peers[u];
-    if (existing != null && existing.pc != null) {
-      try {
-        await existing.pc!.close();
-      } catch (_) {}
-    }
     final p = existing ?? GroupPeer(u);
     s.peers[u] = p;
+    p.tried = DateTime.now();
+    final old = p.pc;
+    p.pc = null; // what the old connection still says no longer counts
+    p.connected = false;
+    try {
+      await old?.close();
+    } catch (_) {}
     if (!p.viewReady) {
       await p.view.initialize();
       p.viewReady = true;
@@ -207,17 +275,23 @@ class GroupCallService {
       if (e.streams.isNotEmpty) {
         p.view.srcObject = e.streams.first;
         if (e.track.kind == 'video') p.hasVideo = true;
+        if (s.held) _applyTracks(s);
         s.changed();
       }
     };
     pc.onConnectionState = (st) {
+      if (p.pc != pc) return;
       if (st == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         p.connected = true;
+        p.missing = false;
         _goLive(s);
+        if (s.held) unawaited(_signal(s, u, 'hold', 'on'));
         s.changed();
       } else if (st == RTCPeerConnectionState.RTCPeerConnectionStateFailed || st == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
         p.connected = false;
         s.changed();
+        // Don't wait for the next round.
+        if (st == RTCPeerConnectionState.RTCPeerConnectionStateFailed) unawaited(_alive(s));
       }
     };
     s.changed();
@@ -286,6 +360,9 @@ class GroupCallService {
       case 'answer':
         final d = jsonDecode(ev['data'] as String) as Map<String, dynamic>;
         unawaited(s.peers[from]?.pc?.setRemoteDescription(RTCSessionDescription(d['sdp'] as String, d['type'] as String)));
+      case 'hold':
+        s.peers[from]?.held = ev['data'] == 'on';
+        s.changed();
       case 'left':
         unawaited(_drop(s, from));
       case 'ended':
@@ -371,9 +448,7 @@ class GroupCallService {
     final s = current;
     if (s == null) return;
     s.muted = !s.muted;
-    for (final t in s.local?.getAudioTracks() ?? <MediaStreamTrack>[]) {
-      t.enabled = !s.muted;
-    }
+    _applyTracks(s);
     s.changed();
   }
 
@@ -394,9 +469,7 @@ class GroupCallService {
     final s = current;
     if (s == null) return;
     s.cameraOff = !s.cameraOff;
-    for (final t in s.local?.getVideoTracks() ?? <MediaStreamTrack>[]) {
-      t.enabled = !s.cameraOff;
-    }
+    _applyTracks(s);
     s.changed();
   }
 
@@ -422,6 +495,7 @@ class GroupCallService {
     unawaited(CallKeeper.stop());
     s._ringTimer?.cancel();
     s._tick?.cancel();
+    s._beat?.cancel();
     if (!remote) {
       unawaited(Api.instance.request('POST', '/v1/gcalls/${s.id}/leave').then((_) {}, onError: (_) {}));
     }

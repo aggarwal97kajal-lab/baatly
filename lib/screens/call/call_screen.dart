@@ -280,20 +280,55 @@ class _CallScreenState extends State<CallScreen> {
     ]);
   }
 
+  /// They left BAATLY during a video call.
+  Widget _onHold() {
+    final photo = Messenger.instance.photoOf(s.peerId);
+    final color = s.peerId.length % 7;
+    final initials = Messenger.initialsOf(s.peerName);
+    return Stack(fit: StackFit.expand, children: [
+      PersonBackdrop(photo: photo, colorIndex: color, initials: initials, blurred: true),
+      Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Stack(alignment: Alignment.center, children: [
+            Avatar(initials: initials, colorIndex: color, photo: photo, size: 132),
+            SizedBox.square(
+              dimension: 132,
+              child: DecoratedBox(
+                // Over initials it would be a jumble: only a photo shows through.
+                decoration: BoxDecoration(shape: BoxShape.circle, color: photo == null ? const Color(0xFF241C18) : const Color(0x8C000000)),
+                child: const Icon(Icons.pause_rounded, color: Colors.white, size: 56),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 22),
+          const Text('Call on hold', style: TextStyle(color: Colors.white, fontSize: 24, letterSpacing: -0.6, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 40),
+            child: Text('${s.peerName} will be back in a moment', textAlign: TextAlign.center, style: const TextStyle(color: Color(0xCCFFFFFF), fontSize: 15)),
+          ),
+        ]),
+      ),
+    ]);
+  }
+
   // ------------------------------------------------------------ video layout
   Widget _video(bool hasLocalVideo) {
     final size = MediaQuery.of(context).size;
     final pad = MediaQuery.of(context).padding;
-    final showRemote = s.remoteVideo && s.state == CallState.connected;
-    final big = _swap && hasLocalVideo && showRemote
+    final away = s.peerHeld && s.state == CallState.connected;
+    final showRemote = s.remoteVideo && s.state == CallState.connected && !away;
+    final big = away
+        ? _onHold()
+        : _swap && hasLocalVideo && showRemote
         ? RTCVideoView(s.localView, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
         : showRemote
             ? RTCVideoView(s.remoteView, objectFit: s.remoteScreen ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
             : hasLocalVideo
                 ? RTCVideoView(s.localView, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
                 : Center(child: Avatar(initials: Messenger.initialsOf(s.peerName), colorIndex: s.peerId.length % 7, photo: Messenger.instance.photoOf(s.peerId), size: 120));
-    final small = showRemote && hasLocalVideo
-        ? (_swap
+    final small = (showRemote || away) && hasLocalVideo
+        ? (_swap && !away
             ? RTCVideoView(s.remoteView, objectFit: s.remoteScreen ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)
             : RTCVideoView(s.localView, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover))
         : null;

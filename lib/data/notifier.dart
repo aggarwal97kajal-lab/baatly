@@ -1019,11 +1019,13 @@ class Notifier {
       final now = DateTime.now().millisecondsSinceEpoch;
       final rnd = Random.secure();
       final msgId = base64Url.encode(List<int>.generate(12, (_) => rnd.nextInt(256))).replaceAll('=', '');
-      final payload = {'t': text, 'ts': now, if (p['tp'] != null) 'tp': p['tp']}; // answers in the same topic
       final group = p['group'] as String?;
       final from = '${p['from']}';
       // The keys this phone knows: nothing to ask before sending. Checked right after.
       final (saved, peers) = await _savedChat(uid, chat);
+      // Without the chat's timer the reply would stay, and would switch theirs off.
+      final ttl = (saved['dis'] as int?) ?? 0;
+      final payload = {'t': text, 'ts': now, if (ttl > 0) 'ttl': ttl, if (p['tp'] != null) 'tp': p['tp']}; // answers in the same topic
       final to = group == null ? {from} : {for (final x in (saved['mem'] as List? ?? const [])) if (x != uid) '$x'};
       var keys = <String, String>{for (final u in to) if ((peers[u] as Map?)?['key'] is String) u: (peers[u] as Map)['key'] as String};
       Future<Map<String, String>> ask() async {
@@ -1053,7 +1055,7 @@ class Notifier {
       // Remember it so the chat shows it next time that account opens.
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
-      final out = <String>[...(prefs.getStringList('notif_outbox') ?? const <String>[]), jsonEncode({'chat': chat, 'id': msgId, 't': text, 'ts': now, 'acct': uid, if (p['tp'] != null) 'tp': p['tp']})];
+      final out = <String>[...(prefs.getStringList('notif_outbox') ?? const <String>[]), jsonEncode({'chat': chat, 'id': msgId, 't': text, 'ts': now, 'acct': uid, if (ttl > 0) 'ttl': ttl, if (p['tp'] != null) 'tp': p['tp']})];
       await prefs.setStringList('notif_outbox', out);
       Future<void> after() async {
         await clear(rawChat.startsWith('acct:') ? 'acct_${acct}_$chat' : chat, bubble: bubble);

@@ -174,7 +174,7 @@ describe('lists', () => {
     const people = await call('POST', '/v1/users/batch', { ids: [a.id, c.id, 'nobody'] }, b);
     expect(people.users).toHaveLength(2);
     for (const x of people.users) expect(x).toEqual((await call('GET', `/v1/users/${x.id}`, undefined, b)).user);
-    await call('POST', '/v1/groups', { name: 'Two', members: [b.id] }, c);
+    await call('POST', '/v1/groups', { name: 'Two', members: [b.id] }, a); // not by c: b has blocked them
     const { groups } = await call('GET', '/v1/groups', undefined, b);
     expect(groups.map((g: { name: string }) => g.name).sort()).toEqual(['Team', 'Two']);
     for (const g of groups) expect(g).toEqual((await call('GET', `/v1/groups/${g.id}`, undefined, b)).group);

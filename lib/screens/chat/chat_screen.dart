@@ -1809,7 +1809,7 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
           if (Messenger.instance.reminders.containsKey(m.id)) ...[Icon(Icons.notifications_active_outlined, size: 12, color: c.withOpacity(0.85)), const SizedBox(width: 3)],
           if (m.media?['sched'] != null) ...[Icon(Icons.schedule_rounded, size: 12, color: c.withOpacity(0.85)), const SizedBox(width: 3)],
           Text(m.media?['sched'] != null ? dayTime(m.time) : hhmm(m.time), style: TextStyle(fontSize: 10.5, color: c.withOpacity(0.85))),
-          if (me && !m.deleted) ...[const SizedBox(width: 4), Ticks(status: m.status, color: c == Colors.white ? Colors.white : (bare ? bc.muted : fg), readColor: bare || c == Colors.white ? const Color(0xFF6FC3FF) : bc.readTick)],
+          if (me && !m.deleted) ...[const SizedBox(width: 4), Ticks(failed: m.error != null, status: m.status, color: c == Colors.white ? Colors.white : (bare ? bc.muted : fg), readColor: bare || c == Colors.white ? const Color(0xFF6FC3FF) : bc.readTick)],
         ]);
     final topic = m.deleted || widget.chat.openTopic != null ? null : widget.chat.topicById(m.topic);
     final sender = !me && widget.chat.isGroup ? m.from : null;
@@ -1889,6 +1889,19 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
       ]),
     );
 
+    Widget notSent(Message m) => InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () async {
+            final bar = ScaffoldMessenger.of(context);
+            await Messenger.instance.retry(widget.chat, m);
+            if (m.error != null) bar.showSnackBar(SnackBar(content: Text(m.error!)));
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 4, 8),
+            child: Text('Not sent. Tap to try again', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.error)),
+          ),
+        );
+
     final withReaction = !m.reacted
         ? bubble
         : Stack(clipBehavior: Clip.none, children: [
@@ -1929,7 +1942,12 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
                   onTap: widget.selecting ? widget.onTap : null,
                   onLongPress: () => widget.onLongPress(bctx),
                   // While selecting, taps select instead of opening photos/links.
-                  child: IgnorePointer(ignoring: widget.selecting, child: withReaction),
+                  child: IgnorePointer(
+                    ignoring: widget.selecting,
+                    child: m.error == null
+                        ? withReaction
+                        : Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [withReaction, notSent(m)]),
+                  ),
                 ),
               ),
             ),

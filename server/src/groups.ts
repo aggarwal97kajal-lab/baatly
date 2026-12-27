@@ -68,12 +68,12 @@ export async function groupEvent(env: Env, gid: string, ev: Record<string, unkno
   await deliverMany(env, [...ids].map((to) => ({ to, event: { type: 'group', group: gid, ...ev } })));
 }
 
-/** Real people who may be added by `me`: not those who haven't accepted their message request. */
-async function validUsers(env: Env, ids: string[], me: string) {
+/** Real people who may be added by `me`: nobody across a block, nor those who haven't accepted their message request. */
+export async function addable(env: Env, ids: string[], me: string) {
   const out: string[] = [];
   for (let i = 0; i < ids.length; i += 90) {
     const chunk = ids.slice(i, i + 90);
-    const r = await env.DB.prepare(`SELECT id FROM users WHERE id IN (${chunk.map(() => '?').join(',')}) AND NOT EXISTS (SELECT 1 FROM dm_requests r WHERE r.user_id = users.id AND r.from_id = ? AND r.ok = 0)`).bind(...chunk, me).all<{ id: string }>();
+    const r = await env.DB.prepare(`SELECT id FROM users WHERE id IN (${chunk.map(() => '?').join(',')}) AND NOT EXISTS (SELECT 1 FROM dm_requests r WHERE r.user_id = users.id AND r.from_id = ? AND r.ok = 0) AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.user_id = users.id AND b.blocked_id = ?) OR (b.user_id = ? AND b.blocked_id = users.id))`).bind(...chunk, me, me, me).all<{ id: string }>();
     out.push(...r.results.map((x) => x.id));
   }
   return out;
@@ -93,7 +93,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     const wanted = [...new Set((Array.isArray(b.members) ? b.members : []).map(String))].filter((x) => x !== me.id);
     if (!wanted.length) throw new HttpError(400, 'NO_MEMBERS', 'Add at least one member.');
     if (wanted.length + 1 > MAX_MEMBERS) throw new HttpError(400, 'TOO_MANY_MEMBERS', `Groups can have up to ${MAX_MEMBERS} members.`);
-    const members = await validUsers(env, wanted, me.id);
+    const members = await addable(env, wanted, me.id);
     const id = randomId();
     const stmts = [
       env.DB.prepare('INSERT INTO groups (id, name, created_by, created_at) VALUES (?,?,?,?)').bind(id, name, me.id, t),
@@ -180,7 +180,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     if (!admin) throw new HttpError(403, 'ADMIN_ONLY', 'Only group admins can add members.');
     const b = await readJson<{ add: string[] }>(c.req);
     const current = new Set(await memberIds(env, gid));
-    const add = (await validUsers(env, [...new Set((b.add ?? []).map(String))], me.id)).filter((u) => !current.has(u));
+    const add = (await addable(env, [...new Set((b.add ?? []).map(String))], me.id)).filter((u) => !current.has(u));
     if (current.size + add.length > MAX_MEMBERS) throw new HttpError(400, 'TOO_MANY_MEMBERS', `Groups can have up to ${MAX_MEMBERS} members.`);
     if (add.length) {
       await env.DB.batch(add.map((u) => env.DB.prepare('INSERT OR IGNORE INTO group_members (group_id, user_id, role, added_at) VALUES (?,?,?,?)').bind(gid, u, 'member', t)));

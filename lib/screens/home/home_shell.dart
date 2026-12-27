@@ -17,6 +17,7 @@ import '../../data/models.dart';
 import '../../data/status_service.dart';
 import '../../data/notifier.dart';
 import '../../data/calls.dart';
+import '../../data/group_calls.dart';
 import '../chat/chat_screen.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
@@ -167,8 +168,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!Messenger.instance.active) return;
-    if (state == AppLifecycleState.paused) Messenger.instance.pause();
+    if (state == AppLifecycleState.paused) {
+      CallService.instance.onScreen(false);
+      GroupCallService.instance.onScreen(false);
+      Messenger.instance.pause();
+    }
     if (state == AppLifecycleState.resumed) {
+      CallService.instance.onScreen(true);
+      GroupCallService.instance.onScreen(true);
       Messenger.instance.resume();
       unawaited(Notifier.instance.recheckAnswer());
       unawaited(Notifier.instance.resumed());
