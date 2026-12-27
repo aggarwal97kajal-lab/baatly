@@ -13,9 +13,13 @@ jobs:
       - uses: actions/checkout@v4
       - run: npm ci >/dev/null 2>&1
       - run: |
-          for n in 1 2 3 4 5; do
-            npx wrangler d1 create baatly-try-$n --location apac > /dev/null 2>&1 || { echo "RESULT $n not made"; continue; }
-            ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name===process.argv[1])?.uuid??""))' baatly-try-$n)
-            printf 'name="x"\ncompatibility_date="2026-01-01"\n[[d1_databases]]\nbinding="DB"\ndatabase_name="baatly-try-%s"\ndatabase_id="%s"\n' $n $ID > t.toml
-            echo "RESULT $n $(npx wrangler d1 execute baatly-try-$n --remote --config t.toml --json --command 'SELECT 1' | grep served_by_colo)"
+          for n in 1 2 3 4 5; do npx wrangler d1 delete baatly-try-$n --skip-confirmation > /dev/null 2>&1 || true; done
+          id() { npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).find(x=>x.name==="baatly-db-asia")?.uuid??""))'; }
+          colo() { printf 'name="x"\ncompatibility_date="2026-01-01"\n[[d1_databases]]\nbinding="DB"\ndatabase_name="baatly-db-asia"\ndatabase_id="%s"\n' "$(id)" > t.toml; npx wrangler d1 execute baatly-db-asia --remote --config t.toml --json --command 'SELECT 1' | sed -n 's/.*served_by_colo": "\(.*\)".*/\1/p'; }
+          for n in 1 2 3 4 5 6; do
+            C=$(colo); echo "RESULT $n $C $(colo)"
+            [ "$C" = SIN ] && break
+            npx wrangler d1 delete baatly-db-asia --skip-confirmation > /dev/null
+            npx wrangler d1 create baatly-db-asia --location apac > /dev/null
           done
+          npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log("RESULT",JSON.parse(s).map(x=>x.name).join(" ")))'
