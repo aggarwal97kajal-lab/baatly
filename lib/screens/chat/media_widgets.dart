@@ -98,14 +98,19 @@ class ImageContent extends StatelessWidget {
                   child: const Text('GIF', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
                 ),
               ),
-            if (m.busy && m.progress != null)
+            if (m.busy)
               Positioned(
                 right: 8,
                 bottom: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
-                  child: Text('${(m.progress! * 100).round()}%', style: const TextStyle(color: Colors.white, fontSize: 11)),
+                child: ValueListenableBuilder<double?>(
+                  valueListenable: m.transfer,
+                  builder: (_, p, __) => p == null
+                      ? const SizedBox.shrink()
+                      : Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8)),
+                          child: Text('${(p * 100).floor()}%', style: const TextStyle(color: Colors.white, fontSize: 11, fontFeatures: [FontFeature.tabularFigures()])),
+                        ),
                 ),
               ),
             if (!has || m.busy || m.media?['paused'] == true)
@@ -139,9 +144,10 @@ class DocContent extends StatelessWidget {
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: () async {
+        if (m.busy) return Messenger.instance.cancelTransfer(m);
         final p = has ? m.mediaPath : await Messenger.instance.downloadMedia(m);
         if (p == null) {
-          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't download this file")));
+          if (context.mounted && !m.stopped) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't download this file")));
           return;
         }
         final r = await OpenFilex.open(p);
@@ -167,22 +173,27 @@ class DocContent extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: fg)),
               const SizedBox(height: 2),
-              Text(
-                  m.busy && m.progress != null && size > 0
-                      ? '${MediaFiles.size((size * m.progress!).round())} / ${MediaFiles.size(size)} · ${(m.progress! * 100).round()}%'
-                      : m.busy
-                          ? 'Preparing…'
-                          : m.fromMe && m.media?['paused'] == true
-                              ? 'Cancelled · tap ↑ to send'
-                              : '${size > 0 ? MediaFiles.size(size) : ''}${ext.isEmpty ? '' : ' · $ext'}',
-                  style: TextStyle(fontSize: 11.5, color: fg.withOpacity(0.75))),
+              ValueListenableBuilder<double?>(
+                valueListenable: m.transfer,
+                builder: (_, p, __) => Text(
+                    m.busy && p != null && size > 0
+                        ? MediaFiles.part(size, p)
+                        : m.busy
+                            ? 'Preparing…'
+                            : !has && m.have != null || m.fromMe && m.media?['paused'] == true
+                                ? 'Paused${m.have == null || size == 0 ? '' : ' · ${MediaFiles.partOf(size, m.have!)}'}'
+                                : '${size > 0 ? MediaFiles.size(size) : ''}${ext.isEmpty ? '' : ' · $ext'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, height: 1.3, color: fg.withOpacity(0.75), fontFeatures: const [FontFeature.tabularFigures()])),
+              ),
             ]),
           ),
           const SizedBox(width: 6),
-          if (m.busy || (m.fromMe && m.media?['paused'] == true))
-            TransferIcon(m: m, color: fg, size: 26)
+          if (m.busy || (m.fromMe && m.media?['paused'] == true) || (!has && m.have != null))
+            TransferIcon(m: m, color: fg, size: 32)
           else if (!has)
-            Icon(Icons.download_rounded, color: fg),
+            SizedBox(width: 32, child: Icon(Icons.download_rounded, color: fg)),
         ]),
       ),
     );
@@ -440,9 +451,10 @@ class VideoContent extends StatelessWidget {
     final w = chatWidth(context, 0.64);
     return GestureDetector(
       onTap: () async {
+        if (m.busy) return Messenger.instance.cancelTransfer(m);
         final p = has ? m.mediaPath : await Messenger.instance.downloadMedia(m);
         if (p == null) {
-          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't download this video")));
+          if (context.mounted && !m.stopped) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't download this video")));
           return;
         }
         if (context.mounted) Navigator.of(context).push(MaterialPageRoute(builder: (_) => VideoPlayerScreen(path: p)));
@@ -461,7 +473,7 @@ class VideoContent extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(12),
                 decoration: const BoxDecoration(color: Colors.black45, shape: BoxShape.circle),
-                child: m.busy || (m.fromMe && m.media?['paused'] == true)
+                child: m.busy || (m.fromMe && m.media?['paused'] == true) || (!has && m.have != null)
                     ? TransferIcon(m: m, size: 26)
                     : Icon(has ? Icons.play_arrow_rounded : Icons.download_rounded, color: Colors.white, size: 30),
               ),
@@ -543,8 +555,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 }
 
 
-/// While a file is sending or downloading: progress ring with ✕ (tap to cancel).
-/// After a cancelled send: ↑ (tap to send again). Otherwise ↓ (download).
+/// While a file is sending or downloading: progress ring, tap to pause (a small one: ✕, it starts again).
+/// Paused: the ring stays where it was, tap to go on. Otherwise ↓ (download).
 class TransferIcon extends StatelessWidget {
   final Message m;
   final Color color;
@@ -552,12 +564,9 @@ class TransferIcon extends StatelessWidget {
   final IconData idle;
   const TransferIcon({super.key, required this.m, this.color = Colors.white, this.size = 26, this.idle = Icons.download_rounded});
 
-  @override
-  Widget build(BuildContext context) {
-    if (m.busy) {
-      return GestureDetector(
+  Widget _ring(double? p, IconData icon, VoidCallback? onTap) => GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => Messenger.instance.cancelTransfer(m),
+        onTap: onTap,
         child: SizedBox(
           width: size,
           height: size,
@@ -565,12 +574,26 @@ class TransferIcon extends StatelessWidget {
             SizedBox(
               width: size,
               height: size,
-              child: CircularProgressIndicator(strokeWidth: 2.5, color: color, value: m.progress, backgroundColor: color.withOpacity(0.25)),
+              child: CircularProgressIndicator(strokeWidth: 2.5, color: color, value: p, backgroundColor: color.withOpacity(0.25)),
             ),
-            Icon(Icons.close_rounded, size: size * 0.55, color: color),
+            Icon(icon, size: size * 0.6, color: color),
           ]),
         ),
       );
+
+  @override
+  Widget build(BuildContext context) {
+    if (m.busy) {
+      final big = m.resumable;
+      return RepaintBoundary(
+        child: ValueListenableBuilder<double?>(
+          valueListenable: m.transfer,
+          builder: (_, p, __) => _ring(p, big ? Icons.pause_rounded : Icons.close_rounded, () => Messenger.instance.cancelTransfer(m)),
+        ),
+      );
+    }
+    if (m.have != null) {
+      return _ring(m.have, Icons.play_arrow_rounded, m.fromMe && m.media?['paused'] == true ? () => Messenger.instance.resumeUpload(m) : null);
     }
     if (m.fromMe && m.media?['paused'] == true) {
       return GestureDetector(

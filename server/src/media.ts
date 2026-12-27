@@ -95,7 +95,7 @@ export async function mediaRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     if (rm) {
       const offset = Number(rm[1]);
       const length = Number(rm[2]) - offset + 1;
-      if (length <= 0 || length > PART_MAX * 2) throw new HttpError(416, 'BAD_RANGE');
+      if (length <= 0) throw new HttpError(416, 'BAD_RANGE');
       const obj = await stored(env, g[1], { range: { offset, length } });
       if (!obj) throw new HttpError(404, 'MEDIA_GONE', 'This file is no longer available. Ask them to send it again.');
       const end = Math.min(offset + length, obj.size) - 1;

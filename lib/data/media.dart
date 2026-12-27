@@ -14,6 +14,9 @@ class MediaFiles {
     return d;
   }
 
+  /// Halves of big files that are still on their way.
+  static Future<Directory> partial() async => Directory('${(await getApplicationSupportDirectory()).path}/partial').create(recursive: true);
+
   static String ext(String name) {
     // The name comes from whoever sent the file: only a plain ending may become part of a path here.
     return RegExp(r'\.([A-Za-z0-9]{1,10})$').firstMatch(name)?.group(1)!.toLowerCase() ?? '';
@@ -42,6 +45,16 @@ class MediaFiles {
     if (b < 1024) return '$b B';
     if (b < 1024 * 1024) return '${(b / 1024).toStringAsFixed(0)} KB';
     return '${(b / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  /// "38% · 34 of 88 MB": short, so it stays on one line and doesn't jump about.
+  static String part(int size, double p) => '${(p * 100).floor()}% · ${partOf(size, p)}';
+
+  static String partOf(int size, double p) {
+    const mb = 1024 * 1024, gb = 1024 * mb;
+    final (unit, name) = size >= gb ? (gb, 'GB') : (mb, 'MB');
+    String n(double v) => v.toStringAsFixed(size >= gb || size < 10 * mb ? 1 : 0);
+    return '${n(size * p / unit)} of ${n(size / unit)} $name';
   }
 
   /// Tiny blurred preview (base64 PNG) + original width/height.
