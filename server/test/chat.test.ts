@@ -48,6 +48,26 @@ describe('messages', () => {
   });
 });
 
+describe('ticks for a chat bubble', () => {
+  it('can be asked for without taking them from the app, and only about one chat', async () => {
+    const say = (by: User, ids: string[], status: string, group?: string) => call('POST', '/v1/receipts', { to: a.id, msgIds: ids, status, group }, by);
+    await say(b, ['t1', 't2'], 'delivered');
+    await say(b, ['t1'], 'read');
+    await say(b, ['t3'], 'read', 'g1');
+    await say(c, ['t4'], 'read');
+    const ask = async (q: string, by = a) => (await call('GET', `/v1/receipts?${q}`, undefined, by)).receipts;
+    for (let n = 0; n < 2; n++) {
+      expect(await ask(`from=${b.id}`)).toEqual([
+        { from: b.id, msgIds: ['t1'], status: 'read' },
+        { from: b.id, msgIds: ['t1', 't2'], status: 'delivered' },
+      ]);
+    }
+    expect(await ask('group=g1')).toEqual([{ from: b.id, msgIds: ['t3'], status: 'read' }]);
+    expect(await ask(`from=${b.id}`, c)).toEqual([]);
+    expect((await inbox(a)).filter((e) => e.type === 'receipt')).toHaveLength(4);
+  });
+});
+
 describe('notifications (job queue)', () => {
   const sent = async (id: string) => ((await (await fetch('http://127.0.0.1:8796/pushes')).json()) as { token: string; data: Record<string, string>; at: number }[]).filter((x) => x.data.msgId === id);
   const phone = (u: User, name: string) => call('PUT', '/v1/push/token', { token: `${name}-${'x'.repeat(30)}` }, u);
@@ -318,6 +338,14 @@ describe('usernames instead of numbers', () => {
     expect((await find('isha', j)).status).toBe(404);
     expect((await find('isha.k', i)).status).toBe(404);
     expect((await find("' OR 1=1 --", j)).status).toBe(400);
+    // Isha saved Harsh, but whoever looks for her username sees only that, from then on.
+    expect((await find('isha.k', h)).user).toMatchObject({ id: i.id, phone: '' });
+    const number = async () => (await call('GET', `/v1/users/${i.id}`, undefined, h)).user;
+    expect((await number()).phone).toBe('');
+    expect((await call('GET', `/v1/users/${h.id}`, undefined, i)).user.request).toBeUndefined(); // no request: she knows him
+    sql(`INSERT INTO user_contacts (user_id, contact_id) VALUES ('${h.id}','${i.id}')`);
+    expect((await number()).phone).toBe('+919700000022'); // now it is in his own phone book
+    sql(`DELETE FROM user_contacts WHERE user_id = '${h.id}'`);
     await call('PUT', '/v1/me/privacy', { privacy: { find: 0 } }, i);
     expect((await find('isha.k', j)).status).toBe(404);
     await call('PUT', '/v1/me/privacy', { privacy: { online: 0 } }, i); // an older app

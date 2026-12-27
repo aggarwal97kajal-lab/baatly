@@ -930,6 +930,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void _send() {
     final text = _ctrl.text.trim();
     if (text.isEmpty) return;
+    Messenger.instance.stopTyping();
     final ed = _editing;
     if (ed != null) {
       final lines = ed.text.split('\n');
@@ -1530,7 +1531,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 : null,
             onChanged: () {
               setState(() {});
-              if (_ctrl.text.isNotEmpty) Messenger.instance.typing(chat);
+              _ctrl.text.trim().isEmpty ? Messenger.instance.stopTyping() : Messenger.instance.typing(chat);
               _watchLink();
             },
           ),
@@ -1763,14 +1764,13 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
             child: Text(lines.first.substring(2), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: fg.withOpacity(0.85))),
           ),
         if (m.media?['sr'] is Map)
-          GestureDetector(
-            onTap: () => openRepliedStatus(context, '${(m.media!['sr'] as Map)['id']}'),
+          StoryLink(
+            open: () => openRepliedStatus(context, '${(m.media!['sr'] as Map)['id']}', near: m.time),
             child: _StatusQuote(sr: (m.media!['sr'] as Map).cast<String, dynamic>(), me: me, fg: fg),
           ),
         if (m.media?['mention'] is Map)
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => openRepliedStatus(context, '${(m.media!['mention'] as Map)['id'] ?? ''}', owner: me ? null : widget.chat.peerId, near: m.time),
+          StoryLink(
+            open: () => openRepliedStatus(context, '${(m.media!['mention'] as Map)['id'] ?? ''}', owner: me ? null : widget.chat.peerId, near: m.time),
             child: _MentionCard(md: (m.media!['mention'] as Map).cast<String, dynamic>(), fg: fg, me: me),
           ),
         if (m.media?['lp'] is Map)
@@ -2685,7 +2685,7 @@ class _StatusQuote extends StatelessWidget {
             ]),
           ),
         ),
-        if (pic != null) pic,
+        if (pic != null) StoryLink.wait(pic),
       ]),
     ));
   }
@@ -2718,7 +2718,7 @@ class _MentionCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        if (pic != null) ClipRRect(borderRadius: BorderRadius.circular(10), child: pic),
+        if (pic != null) ClipRRect(borderRadius: BorderRadius.circular(10), child: StoryLink.wait(pic)),
         const SizedBox(height: 6),
         Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.alternate_email_rounded, size: 15, color: fg.withOpacity(0.8)),

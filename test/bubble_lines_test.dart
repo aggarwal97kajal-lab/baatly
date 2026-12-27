@@ -46,4 +46,18 @@ void main() {
     expect(bubbleLine((jsonDecode(jsonEncode(p)) as Map).cast<String, dynamic>())['photo'], isNotNull);
     expect(pushedMessage({'vm': 1, 't': 'secret', 'md': {}}, 'p', 'u', 1), {'id': 'p', 't': 'New message', 'me': false, 'at': 1, 'f': 'u'});
   });
+
+  test('Ticks in the bubble follow the receipts', () {
+    final mine = [for (final id in ['a', 'b', 'c']) {'id': id, 'me': true, 's': 1}, {'id': 'x', 'me': false}];
+    final got = [
+      {'from': 'n', 'msgIds': ['a', 'b'], 'status': 'delivered'},
+      {'from': 'n', 'msgIds': ['a'], 'status': 'read'},
+    ];
+    expect(bubbleTicks(mine, got), {'a': 3, 'b': 2, 'c': 1});
+    expect(bubbleTicks(mine, got, seen: false), {'a': 2, 'b': 2, 'c': 1}, reason: 'read receipts are off');
+    expect(bubbleTicks([{'id': 'a', 'me': true, 's': 3}], const []), {'a': 3});
+    // A group: only when everyone has it, also counting whom the chat knew already.
+    expect(bubbleTicks(mine, got, others: {'n', 'm'}), {'a': 1, 'b': 1, 'c': 1});
+    expect(bubbleTicks([{'id': 'a', 'me': true, 's': 1, 'db': ['m'], 'rb': ['m']}], got, others: {'n', 'm'}), {'a': 3});
+  });
 }

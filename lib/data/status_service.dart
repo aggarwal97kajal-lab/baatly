@@ -25,7 +25,6 @@ class StatusService {
   static final StatusService instance = StatusService._();
 
   AppState get _s => AppState.instance;
-  bool _loading = false;
   Set<String> _seen = {};
   bool _seenLoaded = false;
   String? lastError;
@@ -138,8 +137,10 @@ class StatusService {
       }
       slide.audio = (p['audio'] as Map?)?.cast<String, dynamic>();
       slide.reshared = p['rs'] == true;
+      _missed.remove(id);
       return slide;
-    } catch (_) {
+    } catch (e) {
+      if (e is! ApiException || e.status != 404) _missed.add(id);
       return null; // expired, deleted, or not decryptable on this phone
     }
   }
@@ -213,13 +214,49 @@ class StatusService {
   }
 
   /// Fetches my updates and everyone else's.
-  Future<void> refresh() async {
-    if (!Messenger.instance.active) return;
-    if (_loading) {
+  /// Asked for again while it runs: it runs once more afterwards.
+  Future<void> refresh() {
+    final now = _running;
+    if (now != null) {
       _again = true; // something new arrived meanwhile
-      return;
+      return now;
     }
-    _loading = true;
+    return _running = _refresh().whenComplete(() {
+      _running = null;
+      if (!_again) return;
+      _again = false;
+      refreshSoon();
+    });
+  }
+
+  Future<void>? _running;
+
+  /// The last refresh got its answer from the server.
+  bool _answered = false;
+
+  /// Stories the server has, but that didn't come down (no internet, usually).
+  final _missed = <String>{};
+
+  /// Waits until [found] says yes: first for what is loading already, then for a fresh list.
+  /// False: it isn't known whether the story still exists.
+  Future<bool> load(String id, bool Function() found) async {
+    // The app may only just be starting.
+    for (var i = 0; !Messenger.instance.active && i < 40; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      if (found()) return true;
+    }
+    final now = _running;
+    if (now != null) {
+      await now;
+      if (found()) return true;
+    }
+    await refresh();
+    return found() || (_answered && !_missed.contains(id));
+  }
+
+  Future<void> _refresh() async {
+    _answered = false;
+    if (!Messenger.instance.active) return;
     try {
       await _loadSeen();
       final me = Api.instance.userId!;
@@ -292,6 +329,7 @@ class StatusService {
       items.sort((a, b) => b.slides.last.at.compareTo(a.slides.last.at));
       if (Api.instance.userId != me) return; // another account was opened meanwhile
       _s.useRealStatuses(items, mergeMine(myList, before, _s.myStatuses));
+      _answered = true;
       unawaited(_keep());
       for (final owner in byOwner.keys) {
         unawaited(Messenger.instance.ensurePeer(owner));
@@ -299,14 +337,7 @@ class StatusService {
       lastError = null;
     } on ApiException catch (e) {
       lastError = e.message;
-    } catch (_) {
-    } finally {
-      _loading = false;
-      if (_again) {
-        _again = false;
-        refreshSoon();
-      }
-    }
+    } catch (_) {}
   }
 
   /// My stories after a refresh. [server]: what it had when asked. [before]: those of mine it had then, [now]: my list now.

@@ -173,9 +173,12 @@ class Panel extends LinearLayout {
             @Override public void success(Object o) {
                 if (!(o instanceof List) || ((List<?>) o).isEmpty() || !shown.equals(c.key)) return;
                 Set<String> have = new HashSet<>();
+                Map<String, Integer> ticks = new HashMap<>();
+                for (Chat.Line l : chat.lines) if (l.mine) ticks.put(l.id, l.num("tick", 1));
                 List<Chat.Line> lines = new java.util.ArrayList<>();
                 for (Object x : (List<?>) o) {
                     Chat.Line l = new Chat.Line((Map<?, ?>) x);
+                    if (ticks.containsKey(l.id)) l.ticked(ticks.get(l.id)); // never back to fewer
                     lines.add(l);
                     have.add(l.id);
                 }
@@ -186,6 +189,59 @@ class Panel extends LinearLayout {
                 fill(lines);
             }
         });
+    }
+
+    // While this is open: did my messages arrive, were they seen?
+    private long since;
+    private boolean asking;
+    private final Runnable ask = this::ticks;
+
+    private void look(long in) {
+        removeCallbacks(ask);
+        if (isAttachedToWindow()) postDelayed(ask, in);
+    }
+
+    /** Often just after opening or sending, then less and less. */
+    private long pause() {
+        long open = android.os.SystemClock.uptimeMillis() - since;
+        return open < 60000 ? 2000 : open < 600000 ? 5000 : 20000;
+    }
+
+    private void ticks() {
+        BaatlyBubblePlugin d = BaatlyBubblePlugin.ready;
+        boolean open = false;
+        for (Chat.Line l : chat.lines) open |= l.mine && l.num("tick", 1) < 3;
+        if (d == null || asking || !open || voice.busy()) {
+            look(pause());
+            return;
+        }
+        asking = true;
+        String key = chat.key;
+        d.channel.invokeMethod("ticks", args(chat), new Reply() {
+            @Override public void success(Object o) {
+                asking = false;
+                if (o instanceof Map && chat.key.equals(key) && !voice.busy()) ticked((Map<?, ?>) o);
+                look(pause());
+            }
+            @Override void fail() {
+                asking = false;
+                look(pause());
+            }
+        });
+    }
+
+    private void ticked(Map<?, ?> now) {
+        for (Chat.Line l : chat.lines) if (now.get(l.id) instanceof Number) l.ticked(((Number) now.get(l.id)).intValue());
+        for (int i = 0; i < list.getChildCount(); i++) {
+            Object t = list.getChildAt(i).getTag();
+            if (!(t instanceof Chat.Line)) continue;
+            Chat.Line l = (Chat.Line) t;
+            Object n = now.get(l.id);
+            if (n instanceof Number) l.ticked(((Number) n).intValue());
+            if (!l.mine || l.num("tick", 1) == l.shownTick) continue;
+            list.removeViewAt(i);
+            list.addView(drawn(chat, l), i);
+        }
     }
 
     private static Map<String, Object> args(Chat c) {
@@ -239,8 +295,15 @@ class Panel extends LinearLayout {
     private int sending;
 
     private View add(Chat.Line l) {
-        View v = new Look(this, chat).of(l);
+        View v = drawn(chat, l);
         list.addView(v);
+        return v;
+    }
+
+    private View drawn(Chat c, Chat.Line l) {
+        View v = new Look(this, c).of(l);
+        v.setTag(l);
+        l.shownTick = l.num("tick", 1);
         return v;
     }
 
@@ -266,12 +329,15 @@ class Panel extends LinearLayout {
             @Override public void success(Object o) {
                 if (o != null) {
                     Chat now = all.find(to.key);
-                    (now == null ? to : now).lines.add(Chat.Line.sent(o.toString(), s, false));
+                    Chat.Line l = Chat.Line.sent(o.toString(), s, false);
+                    (now == null ? to : now).lines.add(l);
                     sending--;
+                    since = android.os.SystemClock.uptimeMillis();
+                    look(700);
                     int i = list.indexOfChild(row);
                     if (i < 0) return;
                     list.removeViewAt(i);
-                    list.addView(new Look(Panel.this, to).of(Chat.Line.sent(o.toString(), s, false)), i);
+                    list.addView(drawn(to, l), i);
                 } else fail();
             }
             @Override void fail() {
@@ -320,6 +386,8 @@ class Panel extends LinearLayout {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        since = android.os.SystemClock.uptimeMillis();
+        look(300);
         if (Build.VERSION.SDK_INT >= 33) {
             OnBackInvokedDispatcher d = findOnBackInvokedDispatcher();
             if (d == null) return;
@@ -330,6 +398,7 @@ class Panel extends LinearLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
+        removeCallbacks(ask);
         voice.stop();
         if (Build.VERSION.SDK_INT >= 33 && back != null) {
             OnBackInvokedDispatcher d = findOnBackInvokedDispatcher();

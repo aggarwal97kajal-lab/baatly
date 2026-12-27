@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'bubbles_screen.dart';
@@ -24,6 +26,7 @@ import '../../widgets/photo_viewer.dart';
 import 'wallpaper_screen.dart';
 import 'more_settings.dart';
 import 'chats_settings.dart';
+import 'edit_profile.dart';
 
 /// Settings (opened from the ⋮ menu on Chats). Same content as the old "You" tab.
 class SettingsScreen extends StatelessWidget {
@@ -294,51 +297,7 @@ class YouTab extends StatelessWidget {
     );
   }
 
-  void _editProfile(BuildContext context) {
-    final s = AppState.instance;
-    final name = TextEditingController(text: s.name);
-    final about = TextEditingController(text: s.about);
-    final user = TextEditingController(text: s.username);
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheet) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(sheet).viewInsets.bottom + 20),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Edit profile', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 14),
-          TextField(controller: name, decoration: const InputDecoration(labelText: 'Name')),
-          const SizedBox(height: 10),
-          TextField(controller: user, maxLength: 30, autocorrect: false, decoration: const InputDecoration(labelText: 'Username', prefixText: '@')),
-          const SizedBox(height: 10),
-          TextField(controller: about, maxLength: 140, decoration: const InputDecoration(labelText: 'About')),
-          const SizedBox(height: 10),
-          FilledButton(
-            onPressed: () async {
-              final n = name.text.trim().isNotEmpty ? name.text.trim() : s.name;
-              final u = user.text.trim().isNotEmpty ? user.text.trim().toLowerCase() : s.username;
-              if (kHasBackend && Api.instance.loggedIn && u.isNotEmpty) {
-                try {
-                  await Api.instance.updateProfile(name: n, username: u, about: about.text.trim());
-                } on ApiException catch (e) {
-                  if (sheet.mounted) ScaffoldMessenger.of(sheet).showSnackBar(SnackBar(content: Text(e.message)));
-                  return;
-                }
-              }
-              s.toggle(() {
-                s.name = n;
-                s.username = u;
-                s.about = about.text.trim();
-              });
-              if (sheet.mounted) Navigator.pop(sheet);
-            },
-            child: const Text('Save'),
-          ),
-        ]),
-      ),
-    );
-  }
+  void _editProfile(BuildContext context) => unawaited(showEditProfile(context));
 
   void _passkeyInfo(BuildContext context) {
     showModalBottomSheet<void>(

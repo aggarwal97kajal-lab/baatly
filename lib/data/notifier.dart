@@ -83,7 +83,7 @@ class Notifier {
       onDidReceiveBackgroundNotificationResponse: notificationActionBackground,
     );
     await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(_channel);
-    unawaited(BaatlyBubble.listen(history: _bubbleHistory, reply: _bubbleReply, read: _bubbleRead));
+    unawaited(BaatlyBubble.listen(history: _bubbleHistory, reply: _bubbleReply, read: _bubbleRead, ticks: _bubbleTicks));
     try {
       final launch = await _plugin.getNotificationAppLaunchDetails();
       final p = launch?.notificationResponse?.payload;
@@ -835,6 +835,44 @@ class Notifier {
       ];
     } catch (_) {
       return const [];
+    }
+  }
+
+  // The chats file is big: read again only when it changed.
+  (String, DateTime, int)? _ticksOf;
+  Map<String, dynamic> _ticksChat = const {};
+
+  /// The ticks of my messages in the chat a bubble has open. Asked every few seconds while it is.
+  Future<Map<String, int>> _bubbleTicks(String payload) async {
+    try {
+      final p = (jsonDecode(payload) as Map).cast<String, dynamic>();
+      final raw = p['chat'] as String;
+      final chat = raw.startsWith('acct:') ? raw.split(':').skip(2).join(':') : raw;
+      await Api.instance.load();
+      final uid = p['acct'] as String? ?? Api.instance.userId ?? '';
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final st = await File('${(await getApplicationDocumentsDirectory()).path}/chats_$uid.json').stat();
+      final now = ('$uid $chat', st.modified, st.size);
+      if (_ticksOf != now) {
+        _ticksChat = const {};
+        for (final c in ((await _localData(uid))['chats'] as List? ?? [])) {
+          final m = (c as Map).cast<String, dynamic>();
+          if (m['peer'] == chat || m['gid'] == chat) _ticksChat = m;
+        }
+        _ticksOf = now;
+      }
+      final pushed = [for (final e in prefs.getStringList('notif_bub_$raw') ?? const <String>[]) (jsonDecode(e) as Map).cast<String, dynamic>()];
+      final msgs = bubbleMessages((_ticksChat['msgs'] as List?) ?? const [], pushed);
+      final seen = prefs.getBool('readReceipts') ?? true;
+      final group = p['group'] as String?;
+      final others = group == null ? null : {for (final x in (_ticksChat['mem'] as List? ?? const [])) if (x != uid) '$x'};
+      final known = bubbleTicks(msgs, const [], others: others, seen: seen);
+      if (known.values.every((t) => t == 0 || t >= (seen ? 3 : 2))) return known;
+      final d = await _as(p['acct'] as String?, 'GET', group == null ? '/v1/receipts?from=${p['from'] ?? chat}' : '/v1/receipts?group=$group').timeout(const Duration(seconds: 8));
+      return bubbleTicks(msgs, d['receipts'] as List? ?? const [], others: others, seen: seen);
+    } catch (_) {
+      return const {};
     }
   }
 

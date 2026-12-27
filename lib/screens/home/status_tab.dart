@@ -1195,16 +1195,71 @@ Future<void> openRepliedStatus(BuildContext context, String id, {String? owner, 
     return null;
   }
 
+  // A story lasts 24 hours, and the answer to it is never older than the story.
+  final over = near != null && DateTime.now().difference(near) > const Duration(hours: 24);
   var page = find();
-  if (page == null) {
-    await StatusService.instance.refresh();
-    page = find();
+  var sure = true;
+  if (page == null && !over) {
+    sure = await StatusService.instance.load(id, () => (page = find()) != null);
   }
   if (!context.mounted) return;
   if (page == null) {
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Story no longer available')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(sure ? 'Story no longer available' : "Couldn't open the story. Check your internet and try again.")));
     return;
   }
-  final found = page;
+  final found = page!;
   Navigator.of(context).push(MaterialPageRoute(builder: (_) => found));
+}
+
+/// Something in a chat that opens a story. While the story is on its way, a small circle turns on its picture.
+class StoryLink extends StatefulWidget {
+  final Future<void> Function() open;
+  final Widget child;
+  const StoryLink({super.key, required this.open, required this.child});
+
+  /// The picture inside [child] where the circle goes.
+  static Widget wait(Widget picture) => Builder(builder: (context) {
+        final busy = context.dependOnInheritedWidgetOfExactType<_StoryWait>()?.busy ?? false;
+        return Stack(alignment: Alignment.center, children: [
+          picture,
+          if (busy)
+            const Positioned.fill(
+              child: ColoredBox(
+                color: Color(0x66000000),
+                child: Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.6, color: Colors.white, semanticsLabel: 'Opening story'))),
+              ),
+            ),
+        ]);
+      });
+
+  @override
+  State<StoryLink> createState() => _StoryLinkState();
+}
+
+class _StoryLinkState extends State<StoryLink> {
+  bool _busy = false;
+
+  Future<void> _open() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.open();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _open,
+        child: _StoryWait(busy: _busy, child: widget.child),
+      );
+}
+
+class _StoryWait extends InheritedWidget {
+  final bool busy;
+  const _StoryWait({required this.busy, required super.child});
+  @override
+  bool updateShouldNotify(_StoryWait old) => old.busy != busy;
 }

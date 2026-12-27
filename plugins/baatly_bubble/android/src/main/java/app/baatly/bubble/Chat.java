@@ -12,13 +12,15 @@ import io.flutter.plugin.common.MethodCall;
 class Chat {
     /** One message, as bubble_lines.dart describes it. */
     static class Line {
-        final Map<?, ?> m;
+        final Map<Object, Object> m;
         final String id, text, who;
         final boolean mine;
         /** The coloured part, once drawn. */
         android.widget.LinearLayout box;
+        /** The tick it was drawn with. */
+        int shownTick;
         Line(Map<?, ?> m) {
-            this.m = m;
+            this.m = new java.util.HashMap<>(m);
             id = str("id");
             text = str("text");
             who = str("who");
@@ -35,6 +37,12 @@ class Chat {
             m.put("tick", waiting ? 0 : 1);
             m.put("time", (h == 0 ? 12 : h) + (min < 10 ? ":0" : ":") + min);
             return new Line(m);
+        }
+        /** Delivered, or seen. True when that is news. */
+        boolean ticked(int now) {
+            if (!mine || now <= num("tick", 1)) return false;
+            m.put("tick", now);
+            return true;
         }
         String str(String k) { return Chat.str(m.get(k)); }
         boolean is(String k) { return Boolean.TRUE.equals(m.get(k)); }
