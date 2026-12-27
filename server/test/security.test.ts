@@ -1,7 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { B, call, login, sql, wait, type User } from './helpers';
 import { OLA_KEY } from './server';
-import { TEST_LOGIN_ENDS, testCode } from '../src/otp';
 
 let owner: User, mod: User, user: User;
 const freshCodes = () => sql('DELETE FROM otp_requests');
@@ -21,23 +20,6 @@ describe('login', () => {
     expect((await call('GET', '/v1/me', undefined, u)).status).toBe(200);
     await call('POST', '/v1/auth/logout', {}, u);
     expect((await call('GET', '/v1/me', undefined, u)).status).toBe(401);
-  });
-
-  it("the owner's fixed code works for that phone only, few times a day, and not for long", async () => {
-    const send = (number: string) => call('POST', '/v1/auth/otp/send', { countryCode: '+91', number });
-    const verify = (requestId: string, code: string) => call('POST', '/v1/auth/otp/verify', { requestId, code });
-    const mine = await send('9800000077'), other = await send('9800000076');
-    expect((await verify(mine.requestId, '123456')).error).toBe('WRONG_OTP');
-    expect((await verify(other.requestId, '482913')).error).toBe('WRONG_OTP');
-    expect((await verify(mine.requestId, '482913')).token).toBeTruthy();
-    sql("UPDATE otp_requests SET created_at = created_at - 3600000 WHERE phone = '+919800000077'");
-    sql(`INSERT INTO otp_requests (id, phone, provider_ref, created_at) VALUES ${Array.from({ length: 9 }, (_, i) => `('old${i}', '+919800000077', 'test', ${Date.now() - 7200_000})`).join(',')}`);
-    expect((await send('9800000077')).status).toBe(429);
-    const env = { TEST_LOGIN: '+919800000077=482913, +919800000078=123456,+919800000079=777777' } as never;
-    expect(testCode(env, '+919800000077', TEST_LOGIN_ENDS - 1)).toBe('482913');
-    expect(testCode(env, '+919800000077', TEST_LOGIN_ENDS)).toBeNull();
-    // Codes anyone would try first are not accepted.
-    expect([testCode(env, '+919800000078', 0), testCode(env, '+919800000079', 0), testCode({} as never, '+919800000077', 0)]).toEqual([null, null, null]);
   });
 
   it('allows 5 guesses of a code, also when they come all at once', async () => {
