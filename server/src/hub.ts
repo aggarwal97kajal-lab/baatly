@@ -290,6 +290,8 @@ export class UserHub extends DurableObject<Env> {
   }
 
   private async run(key: string) {
+    // Kept, and sent when the database is back.
+    if (this.env.MAINTENANCE) return void (await this.ctx.storage.setAlarm(Date.now() + 60_000));
     const item = await this.ctx.storage.get<{ rid: string; path: string; body: unknown; tries: number }>(key);
     const me = await this.ctx.storage.get<{ id: string; phone: string; name: string; username: string | null; about: string }>('me');
     if (!item || !me) return;
@@ -337,6 +339,7 @@ export class UserHub extends DurableObject<Env> {
   }
 
   async alarm() {
+    if (this.env.MAINTENANCE) return void (await this.ctx.storage.setAlarm(Date.now() + 60_000));
     // The instances named jobs:N are queues; the others belong to a person.
     if ((await this.ctx.storage.list({ prefix: 'job:', limit: 1 })).size) return logCtx.run({ rid: `job-${Date.now()}` }, () => this.jobs.run());
     await this.fireDue();

@@ -69,5 +69,8 @@ new_sqlite_classes = ["UserHub"]
 # R2-BEGIN
 [[r2_buckets]]
 binding = "MEDIA"
+bucket_name = "baatly-files-asia"
+[[r2_buckets]]
+binding = "MEDIA_OLD"
 bucket_name = "baatly-media"
 # R2-END
