@@ -506,6 +506,7 @@ class Notifier {
     var text = data['preview'] as String? ?? 'New message';
     var showPreview = true;
     var line = 'New message', who = '';
+    Object? tag;
     var look = const <String, Object?>{};
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -540,7 +541,8 @@ class Notifier {
           final plain = await E2E.instance.open(body, key);
           // Delete / view-once / poll votes: nothing to show.
           if (const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz'].any(plain.containsKey)) return;
-          text = _preview(plain);
+          text = _inTopic(plain, _preview(plain));
+          tag = plain['tp'];
         }
         final name = (peer?['name'] as String?)?.isNotEmpty == true
             ? peer!['name'] as String
@@ -560,8 +562,14 @@ class Notifier {
     final test = (data['msgId'] as String? ?? '').startsWith('test-');
     final req = data['req'] == '1'; // found me by my username, not accepted yet
     if (req) text = 'Message request: $text';
-    await _show(chat, title, text, {'chat': chat, 'from': from, if (group != null) 'group': group, 'msgId': data['msgId'] ?? ''},
+    await _show(chat, title, text, {'chat': chat, 'from': from, if (group != null) 'group': group, 'msgId': data['msgId'] ?? '', if (tag != null) 'tp': tag},
         request: req, bubble: test || req ? null : (line: line, who: who, preview: showPreview, look: look));
+  }
+
+  /// "Goa trip · Booked the hotel"
+  static String _inTopic(Map<String, dynamic> plain, String text) {
+    final n = Topic.fromJson(plain['tp'])?.name;
+    return n == null ? text : '$n · $text';
   }
 
   /// A push for the account that isn't open on this phone: decrypt with that
@@ -574,6 +582,7 @@ class Notifier {
     var title = data['title'] as String? ?? 'BAATLY';
     String text;
     var line = 'New message', who = '';
+    Object? tag;
     Map<String, Object?>? look;
     if (type == 'call') {
       text = data['video'] == '1' ? 'Incoming video call · switch account to answer' : 'Incoming voice call · switch account to answer';
@@ -615,7 +624,8 @@ class Notifier {
             await e.load(acct);
             final plain = await e.open(body, key);
             if (const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz'].any(plain.containsKey)) return;
-            text = _preview(plain);
+            text = _inTopic(plain, _preview(plain));
+            tag = plain['tp'];
           }
           final name = (peer?['name'] as String?)?.isNotEmpty == true ? peer!['name'] as String : (data['sender'] as String? ?? title);
           line = text;
@@ -632,7 +642,7 @@ class Notifier {
     }
     await Accounts.bumpUnread(acct);
     await _show('acct_${acct}_$chat', title, text,
-        {'chat': 'acct:$acct:$chat', 'acct': acct, 'from': data['from'] ?? data['fromId'] ?? '', if (data['group'] != null) 'group': data['group'], 'msgId': data['msgId'] ?? ''},
+        {'chat': 'acct:$acct:$chat', 'acct': acct, 'from': data['from'] ?? data['fromId'] ?? '', if (data['group'] != null) 'group': data['group'], 'msgId': data['msgId'] ?? '', if (tag != null) 'tp': tag},
         actions: false, sub: label, request: data['req'] == '1', bubble: look == null || data['req'] == '1' ? null : (line: line, who: who, preview: true, look: look));
   }
 
@@ -895,7 +905,7 @@ class Notifier {
       final now = DateTime.now().millisecondsSinceEpoch;
       final rnd = Random.secure();
       final msgId = base64Url.encode(List<int>.generate(12, (_) => rnd.nextInt(256))).replaceAll('=', '');
-      final payload = {'t': text, 'ts': now};
+      final payload = {'t': text, 'ts': now, if (p['tp'] != null) 'tp': p['tp']}; // answers in the same topic
       final group = p['group'] as String?;
       if (group != null) {
         final g = await _as(acct, 'GET', '/v1/groups/$group');
@@ -916,7 +926,7 @@ class Notifier {
       // Remember it so the chat shows it next time that account opens.
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
-      final out = <String>[...(prefs.getStringList('notif_outbox') ?? const <String>[]), jsonEncode({'chat': chat, 'id': msgId, 't': text, 'ts': now, 'acct': uid})];
+      final out = <String>[...(prefs.getStringList('notif_outbox') ?? const <String>[]), jsonEncode({'chat': chat, 'id': msgId, 't': text, 'ts': now, 'acct': uid, if (p['tp'] != null) 'tp': p['tp']})];
       await prefs.setStringList('notif_outbox', out);
       await clear(rawChat.startsWith('acct:') ? 'acct_${acct}_$chat' : chat, bubble: bubble);
       return msgId;

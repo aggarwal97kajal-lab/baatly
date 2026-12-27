@@ -64,6 +64,9 @@ class Message {
     this.media,
   });
 
+  /// The topic of the chat it belongs to (see [Topic]); null = none.
+  String? topic;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         't': text,
@@ -85,9 +88,11 @@ class Message {
         if (deliveredBy.isNotEmpty) 'db': deliveredBy.toList(),
         if (readBy.isNotEmpty) 'rb': readBy.toList(),
         if (receiptAt.isNotEmpty) 'ra': receiptAt,
+        if (topic != null) 'tpc': topic,
       };
 
   factory Message.fromJson(Map<String, dynamic> j) => _heal(_fromJson(j))
+    ..topic = j['tpc'] as String?
     ..from = j['f'] as String?
     ..deleted = j['dl'] == true
     ..reactions.addAll({for (final e in ((j['rx'] as Map?) ?? {}).entries) e.key.toString(): e.value.toString()})
@@ -117,6 +122,35 @@ class Message {
         mediaPath: j['mp'] as String?,
         media: (j['md'] as Map?)?.cast<String, dynamic>(),
       );
+}
+
+/// One of several conversations inside a chat ("Goa trip"). Everyone in the chat has the same ones.
+class Topic {
+  final String id;
+  String name;
+  int color;
+  /// When its name was last changed (ms): the newest name wins.
+  int at;
+  /// Deleted: its messages stay in the chat, without a topic.
+  bool gone;
+  /// Not seen yet, on this phone.
+  int unread;
+  Topic(this.id, this.name, this.color, {this.at = 0, this.gone = false, this.unread = 0});
+
+  static const maxName = 30, max = 20;
+
+  Map<String, dynamic> toJson() => {'i': id, 'n': name, 'c': color, if (at > 0) 'a': at, if (gone) 'g': true, if (unread > 0) 'u': unread};
+
+  /// What travels with each message, so a phone that missed the news still knows the topic.
+  Map<String, dynamic> get tag => {'i': id, 'n': name, 'c': color};
+
+  static Topic? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final id = j['i'], name = '${j['n'] ?? ''}'.trim();
+    if (id is! String || id.isEmpty || id.length > 40 || name.isEmpty) return null;
+    int number(String k) => (j[k] as num?)?.toInt() ?? 0;
+    return Topic(id, name.length > maxName ? name.substring(0, maxName) : name, number('c').abs(), at: number('a'), gone: j['g'] == true, unread: number('u'));
+  }
 }
 
 class Chat {
@@ -152,6 +186,63 @@ class Chat {
   String username = '';
   /// They found me by my username and I haven't accepted yet.
   bool request = false;
+  final List<Topic> topics = [];
+  /// The topic on screen while this chat is open; null = All.
+  String? openTopic;
+
+  List<Topic> get liveTopics => [for (final t in topics) if (!t.gone) t];
+
+  Topic? topicById(String? id) {
+    if (id == null) return null;
+    for (final t in topics) {
+      if (t.id == id) return t.gone ? null : t;
+    }
+    return null;
+  }
+
+  /// A message came with this topic. Makes it if I don't have it yet.
+  String? takeTopic(Object? tag) {
+    final t = Topic.fromJson(tag);
+    if (t == null) return null;
+    if (!topics.any((x) => x.id == t.id)) {
+      if (topics.length >= Topic.max * 5) return null;
+      topics.add(Topic(t.id, t.name, t.color));
+    }
+    return t.id;
+  }
+
+  /// New or renamed ('set'), deleted ('del'), or messages moved ('mv'; no 'i' = out of any topic).
+  void applyTopic(Map<String, dynamic> c) {
+    final id = c['i'] as String?;
+    switch (c['op']) {
+      case 'set':
+        final t = Topic.fromJson(c);
+        if (t == null || takeTopic(c) == null) return;
+        final mine = topics.firstWhere((x) => x.id == t.id);
+        if (t.at >= mine.at) {
+          mine
+            ..name = t.name
+            ..color = t.color
+            ..at = t.at;
+        }
+      case 'del':
+        if (id == null) return;
+        for (final t in topics) {
+          if (t.id != id) continue;
+          t.gone = true;
+          t.unread = 0;
+        }
+        if (openTopic == id) openTopic = null;
+      case 'mv':
+        final to = id == null ? null : takeTopic(c);
+        if (id != null && to == null) return;
+        final ids = {for (final x in (c['m'] as List? ?? [])) '$x'};
+        for (final m in messages) {
+          if (ids.contains(m.id)) m.topic = to;
+        }
+    }
+  }
+
   /// In "Favourites" (chats filter + quick calls).
   bool favourite = false;
   /// Own colour / wallpaper for just this chat (null = app theme).
@@ -232,6 +323,7 @@ class Chat {
         'phone': phone,
         if (username.isNotEmpty) 'un': username,
         if (request) 'rq': true,
+        if (topics.isNotEmpty) 'tps': [for (final t in topics) t.toJson()],
         if (groupId != null) 'gid': groupId,
         if (isGroup) 'group': true,
         if (members.isNotEmpty) 'mem': members,
@@ -292,6 +384,7 @@ class Chat {
     c.locked = j['lk'] == true;
     c.username = j['un'] as String? ?? '';
     c.request = j['rq'] == true;
+    c.topics.addAll([for (final x in (j['tps'] as List? ?? [])) Topic.fromJson(x)].whereType<Topic>());
     // Until build 143 the colour and the photo shared one name, and the chat couldn't be read back.
     final tp = j['tp'];
     c.themePalette = tp is int ? tp : null;

@@ -1,3 +1,4 @@
+import 'package:baatly/screens/chat/topics.dart';
 import 'package:baatly/screens/home/reshare_screen.dart';
 import 'package:baatly/screens/settings/identities_screen.dart';
 import 'package:baatly/data/identities.dart';
@@ -102,26 +103,26 @@ void main() {
     ..username = 'riya.designs'
     ..request = req
     ..messages.add(Message(id: 'r1', text: 'Hi! I need a logo for my shop', fromMe: !req, time: DateTime.now()));
-  StatusItem story({bool ask = false, bool liked = false}) => StatusItem('Shivani', 'S', 3, '18 min ago', [
-        StatusSlide.photo('assets/brand/welcome.webp', caption: 'Shaam ho gayi 😍')
-          ..liked = liked
-          ..mentionsMe = ask
-          ..canReshare = ask,
-        StatusSlide.text('Good night', 0xFF2F6F8F),
-      ]);
-  StatusItem own() => StatusItem('Suraj Thakur', 'S', 2, 'My story', [
-        StatusSlide.photo('assets/brand/welcome.webp', caption: 'Shaam ho gayi 😍', remoteId: 'x1')
-          ..reshared = true
-          ..viewerAt.addAll({for (var i = 0; i < 5; i++) 'v$i': DateTime.now().millisecondsSinceEpoch - i * 600000})
-          ..likedBy.addAll(['v0', 'v3'])
-          ..resharedBy.add('v0')
-          ..likes = 2,
-      ]);
-
-
-
-
-
-  one('06mine', () => StatusViewer(item: own(), mine: true));
-
+  Chat top({bool group = false}) {
+    final c = Chat(id: 'tp$group', name: group ? 'Ghar Wale' : 'Shivani', initials: 'S', colorIndex: 3, peerId: group ? null : 'p_s', groupId: group ? 'g1' : null, isGroup: group, phone: '+919800000000')
+      ..presence = 'online'
+      ..topics.addAll([Topic('g', 'Goa trip', 0)..unread = 2, Topic('h', 'House rent', 1)..unread = 1, Topic('o', 'Office', 2)]);
+    var n = 0;
+    void add(String x, bool me, [String? tp]) => c.messages.add(Message(id: 't${n++}', text: x, fromMe: me, time: DateTime.now().subtract(const Duration(minutes: 5)))..topic = tp..from = me ? null : 'u1');
+    add('Train or flight?', false, 'g');
+    add('Train, booking opens on Friday', true, 'g');
+    add('Rent is due on the 5th', false, 'h');
+    add('Did you eat?', false);
+    add('Yes, just now', true);
+    add('Can you send the April sheet?', false, 'o');
+    c.messages.add(Message(id: 'im', text: '', fromMe: false, time: DateTime.now(), kind: MsgKind.image, mediaPath: 'assets/wallpapers/mausam.jpg', media: {'name': 'a.jpg', 'type': 'image'})..topic = 'g');
+    add('Booked the hotel. Two rooms!', false, 'g');
+    return c;
+  }
+  one('01all', () => ChatScreen(chat: top()));
+  one('02goa', () => ChatScreen(chat: top()), then: (t) => t.tap(find.text('Goa trip').first));
+  one('03dark', () => ChatScreen(chat: top(group: true)), dark: true, size: const Size(340, 700));
+  one('04new', () => ChatScreen(chat: top()), then: (t) async { await t.drag(find.byType(TopicBar), const Offset(-300, 0)); await t.pump(); await t.tap(find.byIcon(Icons.add_rounded).first); });
+  one('05move', () => ChatScreen(chat: top()), then: (t) => moveMessages(t.element(find.byType(TopicBar)), top(), [top().messages.first]).timeout(const Duration(milliseconds: 1), onTimeout: () {}));
+  one('06empty', () => ChatScreen(chat: top()), then: (t) async { await t.drag(find.byType(TopicBar), const Offset(-60, 0)); await t.pump(); await t.longPress(find.text('House rent').first); });
 }
