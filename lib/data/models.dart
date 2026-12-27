@@ -487,6 +487,37 @@ class StatusSlide {
         bg = 0xFF000000,
         at = at ?? DateTime.now();
   bool get isPhoto => imagePath != null;
+
+  /// Kept on this phone, so stories are there the moment BAATLY opens.
+  Map<String, dynamic> toJson() => {
+        'id': remoteId,
+        'at': at.millisecondsSinceEpoch,
+        if (isPhoto) 'p': imagePath else ...{'t': text, 'bg': bg},
+        if ((caption ?? '').isNotEmpty) 'c': caption,
+        if (audio != null) 'au': audio,
+        if (reshared) 'rs': true,
+        if (liked) 'l': true,
+        if (mentionsMe) 'm': true,
+        if (canReshare) 'cr': true,
+        if (views > 0) 'v': views,
+        if (likes > 0) 'ls': likes,
+        if (seen) 's': true,
+      };
+
+  static StatusSlide fromJson(Map<String, dynamic> j) {
+    final at = DateTime.fromMillisecondsSinceEpoch(j['at'] as int);
+    final id = j['id'] as String?;
+    final st = j['p'] is String ? StatusSlide.photo(j['p'] as String, caption: j['c'] as String?, at: at, remoteId: id) : StatusSlide.text(j['t'] as String? ?? '', (j['bg'] as int?) ?? 0xFFC8553D, at: at, remoteId: id);
+    return st
+      ..audio = (j['au'] as Map?)?.cast<String, dynamic>()
+      ..reshared = j['rs'] == true
+      ..liked = j['l'] == true
+      ..mentionsMe = j['m'] == true
+      ..canReshare = j['cr'] == true
+      ..views = (j['v'] as int?) ?? 0
+      ..likes = (j['ls'] as int?) ?? 0
+      ..seen = j['s'] == true;
+  }
 }
 
 class StatusItem {

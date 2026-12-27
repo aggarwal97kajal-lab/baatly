@@ -38,6 +38,7 @@ class Panel extends LinearLayout {
     private final ImageView call;
     private Object back;
     private String shown = "";
+    final Voice voice = new Voice();
 
     Panel(Bubbles b, Chat first) {
         super(b.ctx);
@@ -67,7 +68,9 @@ class Panel extends LinearLayout {
         LinearLayout head = new LinearLayout(ctx);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(px(18), px(10), px(12), px(10));
+        Look.load(ctx);
         name = b.text("", 18, first.color("text"), true);
+        Look.type(name, 2);
         name.setSingleLine();
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         head.addView(name, new LayoutParams(0, -2, 1));
@@ -97,6 +100,7 @@ class Panel extends LinearLayout {
         input = new EditText(ctx);
         input.setHint("Message");
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        Look.type(input, 0);
         input.setTextColor(first.color("text"));
         input.setHintTextColor(first.color("muted"));
         input.setBackground(Bubbles.shape(first.color("raised"), px(24)));
@@ -151,30 +155,37 @@ class Panel extends LinearLayout {
         chat = c;
         c.unread = 0;
         shown = c.key;
+        voice.stop();
         name.setText(c.title);
         call.setVisibility(c.group ? GONE : VISIBLE);
         heads();
         fill(c.lines);
+        history(c);
+        BaatlyBubblePlugin d = BaatlyBubblePlugin.ready;
+        if (d != null) d.channel.invokeMethod("read", args(c));
+    }
+
+    /** Everything in the chat as it is now: messages, reactions, ticks. */
+    private void history(Chat c) {
         BaatlyBubblePlugin d = BaatlyBubblePlugin.ready;
         if (d == null) return;
-        Map<String, Object> a = args(c);
-        d.channel.invokeMethod("history", a, new Reply() {
+        d.channel.invokeMethod("history", args(c), new Reply() {
             @Override public void success(Object o) {
-                if (!(o instanceof List) || !shown.equals(c.key)) return;
+                if (!(o instanceof List) || ((List<?>) o).isEmpty() || !shown.equals(c.key)) return;
                 Set<String> have = new HashSet<>();
                 List<Chat.Line> lines = new java.util.ArrayList<>();
                 for (Object x : (List<?>) o) {
-                    Chat.Line l = Chat.Line.of((Map<?, ?>) x);
+                    Chat.Line l = new Chat.Line((Map<?, ?>) x);
                     lines.add(l);
                     have.add(l.id);
                 }
                 for (Chat.Line l : chat.lines) if (!have.contains(l.id)) lines.add(l);
                 chat.lines.clear();
                 chat.lines.addAll(lines);
+                if (sending > 0) return; // a message is on its way: leave it on screen
                 fill(lines);
             }
         });
-        d.channel.invokeMethod("read", a);
     }
 
     private static Map<String, Object> args(Chat c) {
@@ -187,8 +198,11 @@ class Panel extends LinearLayout {
     void arrived(Chat c, boolean here) {
         if (here) {
             chat = c;
-            if (!c.lines.isEmpty()) add(c.lines.get(c.lines.size() - 1), 1);
-            down();
+            if (c.fresh) {
+                add(c.lines.get(c.lines.size() - 1));
+                down();
+            }
+            history(c); // it may be a reaction, or change something above
         }
         heads();
     }
@@ -215,26 +229,19 @@ class Panel extends LinearLayout {
     // ------------------------------------------------------------ messages
 
     private void fill(List<Chat.Line> lines) {
+        if (voice.busy()) return;
         list.removeAllViews();
-        for (Chat.Line l : lines) add(l, 1);
+        for (Chat.Line l : lines) add(l);
         down();
     }
 
-    private TextView add(Chat.Line l, float alpha) {
-        LinearLayout box = new LinearLayout(all.ctx);
-        box.setOrientation(VERTICAL);
-        box.setPadding(px(14), px(8), px(14), px(9));
-        box.setBackground(Bubbles.shape(chat.color(l.mine ? "accent" : "inBubble"), px(20)));
-        if (!l.mine && !l.who.isEmpty()) box.addView(all.text(l.who, 12.5f, chat.color("muted"), true));
-        TextView t = all.text(l.text, 16, chat.color(l.mine ? "onAccent" : "text"), false);
-        t.setMaxWidth(Math.round(all.screen().x * .66f));
-        box.addView(t);
-        box.setAlpha(alpha);
-        LayoutParams p = new LayoutParams(-2, -2);
-        p.gravity = l.mine ? Gravity.END : Gravity.START;
-        p.topMargin = px(4);
-        list.addView(box, p);
-        return t;
+    /** Messages that are being sent right now. */
+    private int sending;
+
+    private View add(Chat.Line l) {
+        View v = new Look(this, chat).of(l);
+        list.addView(v);
+        return v;
     }
 
     private void down() {
@@ -249,8 +256,8 @@ class Panel extends LinearLayout {
     }
 
     private void put(Chat to, String s) {
-        TextView t = add(new Chat.Line("", s, "", true), .6f);
-        View box = (View) t.getParent();
+        View row = add(Chat.Line.sent("", s, true));
+        sending++;
         down();
         BaatlyBubblePlugin d = BaatlyBubblePlugin.ready;
         Map<String, Object> a = args(to);
@@ -259,16 +266,21 @@ class Panel extends LinearLayout {
             @Override public void success(Object o) {
                 if (o != null) {
                     Chat now = all.find(to.key);
-                    (now == null ? to : now).lines.add(new Chat.Line(o.toString(), s, "", true));
-                    box.setAlpha(1);
+                    (now == null ? to : now).lines.add(Chat.Line.sent(o.toString(), s, false));
+                    sending--;
+                    int i = list.indexOfChild(row);
+                    if (i < 0) return;
+                    list.removeViewAt(i);
+                    list.addView(new Look(Panel.this, to).of(Chat.Line.sent(o.toString(), s, false)), i);
                 } else fail();
             }
             @Override void fail() {
-                box.setAlpha(1);
+                sending--;
+                LinearLayout box = (LinearLayout) ((LinearLayout) row).getChildAt(0);
                 TextView again = all.text("Not sent. Tap to try again", 12.5f, to.color("onAccent"), true);
-                ((LinearLayout) box).addView(again);
+                box.addView(again);
                 box.setOnClickListener(v -> {
-                    list.removeView(box);
+                    list.removeView(row);
                     put(to, s);
                 });
                 down();
@@ -287,10 +299,15 @@ class Panel extends LinearLayout {
 
     // ------------------------------------------------------------ out of here
 
-    private void leave(boolean calling) {
-        String key = chat.key;
-        BaatlyBubblePlugin.openApp(all.ctx, key, calling);
+    void leave(boolean calling) {
+        BaatlyBubblePlugin.openApp(all.ctx, chat.key, calling);
         all.collapse(); // the app coming up clears the bubbles
+    }
+
+    /** To something else in the app: a story. */
+    void leave(String key) {
+        BaatlyBubblePlugin.openApp(all.ctx, key, false);
+        all.collapse();
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
@@ -313,6 +330,7 @@ class Panel extends LinearLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
+        voice.stop();
         if (Build.VERSION.SDK_INT >= 33 && back != null) {
             OnBackInvokedDispatcher d = findOnBackInvokedDispatcher();
             if (d != null) d.unregisterOnBackInvokedCallback((OnBackInvokedCallback) back);
