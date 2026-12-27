@@ -1,4 +1,5 @@
 import { log } from './log';
+import { smCheck, smReady, smSend } from './startmessaging';
 import { Env, HttpError, fetchT } from './util';
 
 /**
@@ -14,8 +15,13 @@ const BASE = 'https://cpaas.messagecentral.com';
 let cachedToken: { token: string; at: number } | null = null;
 
 export function otpConfigured(env: Env): boolean {
-  return Boolean(env.MC_CUSTOMER_ID && env.MC_PASSWORD);
+  return smReady(env) || mcReady(env);
 }
+
+const mcReady = (env: Env) => Boolean(env.MC_CUSTOMER_ID && env.MC_PASSWORD);
+
+/** Which company sends the codes, for the health check. */
+export const otpBy = (env: Env) => (smReady(env) ? 'startmessaging' : mcReady(env) ? 'messagecentral' : demoMode(env) ? 'demo' : 'not-configured');
 
 export function demoMode(env: Env): boolean {
   // Demo only when the provider is NOT configured and explicitly allowed.
@@ -53,6 +59,22 @@ export function testCode(env: Env, phone: string, at = Date.now()): string | nul
 export async function sendOtp(env: Env, e164: string): Promise<string> {
   if (demoMode(env)) return 'demo';
   if (!otpConfigured(env)) throw new HttpError(503, 'OTP_NOT_CONFIGURED');
+  if (smReady(env) && e164.startsWith('+91')) {
+    try {
+      return `sm:${await smSend(env, e164)}`;
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.code !== 'OTP_SEND_FAILED' || !mcReady(env)) throw e;
+      // The other company, if there is one. If it can't either, the first reason is the one that counts.
+      return await mcSend(env, e164).catch(() => {
+        throw e;
+      });
+    }
+  }
+  if (!mcReady(env)) throw new HttpError(400, 'COUNTRY_NOT_SERVED', "We can't send codes to this country yet. Use an Indian number, or Truecaller.");
+  return mcSend(env, e164);
+}
+
+async function mcSend(env: Env, e164: string): Promise<string> {
   const m = e164.match(/^\+(91)(\d{10})$/) ?? e164.match(/^\+(\d{1,3})(\d{6,14})$/);
   if (!m) throw new HttpError(400, 'INVALID_PHONE');
   const [, cc, num] = m;
@@ -82,9 +104,10 @@ export async function sendOtp(env: Env, e164: string): Promise<string> {
 
 export type OtpResult = 'ok' | 'wrong' | 'expired';
 
-export async function checkOtp(env: Env, providerRef: string, code: string): Promise<OtpResult> {
+export async function checkOtp(env: Env, providerRef: string, phone: string, code: string): Promise<OtpResult> {
   if (providerRef === 'demo') return demoMode(env) && code === '123456' ? 'ok' : 'wrong';
-  if (!otpConfigured(env)) throw new HttpError(503, 'OTP_NOT_CONFIGURED');
+  if (providerRef.startsWith('sm:') && smReady(env)) return smCheck(env, providerRef.slice(3), phone, code);
+  if (!mcReady(env)) throw new HttpError(503, 'OTP_NOT_CONFIGURED');
   const url = `${BASE}/verification/v3/validateOtp?verificationId=${encodeURIComponent(providerRef)}&code=${encodeURIComponent(code)}`;
   const r = await fetchT(url, { headers: { authToken: await token(env) } }, 10000);
   const body = (await r.json().catch(() => ({}))) as { responseCode?: number; data?: { verificationStatus?: string } };

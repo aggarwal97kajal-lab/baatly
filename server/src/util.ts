@@ -11,6 +11,8 @@ export interface Env {
   ANDROID_PACKAGE: string;
   ANDROID_CERT_SHA256: string; // colon-separated hex, comma-separated if several
   // secrets (wrangler secret put)
+  STARTMESSAGING_KEY?: string; // SMS codes for +91; Message Central is the spare
+  STARTMESSAGING_BASE?: string; // tests only
   MC_CUSTOMER_ID?: string;
   MC_PASSWORD?: string;
   DEMO_OTP?: string;

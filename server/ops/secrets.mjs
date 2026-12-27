@@ -10,7 +10,8 @@ const pair = (names, missing) => {
   if (names.every((n) => e[n])) for (const n of names) out[n] = e[n];
   else if (missing) note(missing);
 };
-pair(['MC_CUSTOMER_ID', 'MC_PASSWORD'], 'MC_CUSTOMER_ID / MC_PASSWORD not set - server runs in TEST mode (OTP 123456)');
+pair(['STARTMESSAGING_KEY'], 'STARTMESSAGING_KEY not set - login codes go through Message Central, if that is set');
+pair(['MC_CUSTOMER_ID', 'MC_PASSWORD'], e.STARTMESSAGING_KEY ? '' : 'No SMS company set - server runs in TEST mode (OTP 123456)');
 pair(['TURN_KEY_ID', 'TURN_KEY_TOKEN'], 'TURN keys not set - calls may fail on some mobile networks');
 pair(['RESEND_KEY'], 'RESEND_KEY not set - support messages and alerts are not e-mailed');
 pair(['KLIPY_KEY'], 'KLIPY_KEY not set - GIF search off');

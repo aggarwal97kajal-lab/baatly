@@ -79,6 +79,7 @@ jobs:
       - name: Set secrets
         if: steps.cf.outputs.ok == 'true'
         env:
+          STARTMESSAGING_KEY: ${{ secrets.STARTMESSAGING_KEY }}
           MC_CUSTOMER_ID: ${{ secrets.MC_CUSTOMER_ID }}
           MC_PASSWORD: ${{ secrets.MC_PASSWORD }}
           FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}

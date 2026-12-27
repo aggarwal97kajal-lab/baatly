@@ -15,7 +15,7 @@ import {
 import type { AuthenticationResponseJSON, AuthenticatorTransportFuture, RegistrationResponseJSON } from '@simplewebauthn/server';
 
 import { publicPage } from './pages';
-import { TEST_LOGINS_A_DAY, checkOtp, demoMode, otpConfigured, sendOtp, testCode } from './otp';
+import { TEST_LOGINS_A_DAY, checkOtp, otpBy, sendOtp, testCode } from './otp';
 import {
   Env,
   HttpError,
@@ -150,7 +150,7 @@ async function otpVerify(c: Ctx) {
   const counted = await c.env.DB.prepare('UPDATE otp_requests SET attempts = attempts + 1 WHERE id = ? AND attempts < ? RETURNING attempts').bind(r.id, OTP_MAX_ATTEMPTS).first();
   if (!counted) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many wrong attempts. Request a new code.');
 
-  const result = r.provider_ref === 'test' ? (testCode(c.env, r.phone) === code ? 'ok' : 'wrong') : await checkOtp(c.env, r.provider_ref, code);
+  const result = r.provider_ref === 'test' ? (testCode(c.env, r.phone) === code ? 'ok' : 'wrong') : await checkOtp(c.env, r.provider_ref, r.phone, code);
   if (result === 'expired') throw new HttpError(400, 'OTP_EXPIRED', 'Code expired. Request a new one.');
   if (result !== 'ok') throw new HttpError(400, 'WRONG_OTP', 'Incorrect code');
   await c.env.DB.prepare('UPDATE otp_requests SET verified = 1 WHERE id = ?').bind(r.id).run();
@@ -499,7 +499,7 @@ async function route(c: Ctx): Promise<Response> {
   if (m === 'GET' && p === '/') {
     // Asks the database too: "running" is no use if nothing can be read.
     await c.env.DB.prepare('SELECT COUNT(*) FROM (SELECT 1 FROM users LIMIT 1)').first();
-    return json({ name: 'baatly-api', ok: true, version: c.env.VERSION?.id ?? '', maps: mapsConfigured(c.env), otp: otpConfigured(c.env) ? 'messagecentral' : demoMode(c.env) ? 'demo' : 'not-configured', push: pushConfigured(c.env), media: mediaConfigured(c.env), rpId: url.hostname });
+    return json({ name: 'baatly-api', ok: true, version: c.env.VERSION?.id ?? '', maps: mapsConfigured(c.env), otp: otpBy(c.env), push: pushConfigured(c.env), media: mediaConfigured(c.env), rpId: url.hostname });
   }
   if (p.startsWith('/v1/auth/') || p === '/v1/username/available') {
     const ip = clientIp(c.req);
