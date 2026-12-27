@@ -43,7 +43,7 @@ class Dust {
           image: image,
           at: at,
           size: box.size,
-          grains: 14000 ~/ _running,
+          grains: 20000 ~/ _running,
           onDone: () {
             _running--;
             e.remove();

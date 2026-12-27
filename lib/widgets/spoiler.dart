@@ -70,7 +70,7 @@ class _SpoilerCoverState extends State<SpoilerCover> with TickerProviderStateMix
                     color: const Color(0x33000000),
                     child: CustomPaint(
                       painter: _Sparkle(_sparkle),
-                      child: const Center(child: _Tag(icon: Icons.visibility_rounded, text: 'Tap to view')),
+                      child: const Center(child: FittedBox(fit: BoxFit.scaleDown, child: _Tag(icon: Icons.visibility_rounded, text: 'Tap to view'))),
                     ),
                   ),
                 ),
