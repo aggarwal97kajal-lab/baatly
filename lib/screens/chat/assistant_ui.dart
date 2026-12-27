@@ -456,7 +456,7 @@ class _NudgeSwitchState extends State<_NudgeSwitch> {
   }
 
   @override
-  Widget build(BuildContext context) => SwitchListTile(
+  Widget build(BuildContext context) => Material(type: MaterialType.transparency, child: SwitchListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
         title: Text('Remind me of open tasks', style: TextStyle(fontSize: 15.5, color: context.bc.text)),
         subtitle: Text('Baatu tells you at 7 in the evening', style: TextStyle(fontSize: 13.5, color: context.bc.muted)),
@@ -467,7 +467,7 @@ class _NudgeSwitchState extends State<_NudgeSwitch> {
           await p.setBool('nudge_off', !v);
           await Assistant.planNudge();
         },
-      );
+      ));
 }
 
 class FolderScreen extends StatelessWidget {
