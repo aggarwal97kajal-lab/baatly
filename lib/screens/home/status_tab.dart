@@ -551,17 +551,22 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
     final bg = Color(slide.bg);
     final shade = [Shadow(blurRadius: 8, color: Colors.black.withOpacity(0.5))];
     final line = Text.rich(
-                                TextSpan(children: [
-                                  TextSpan(text: widget.mine ? statusAgo(slide.at) : it.when),
-                                  for (final (icon, text) in [
-                                    if (slide.reshared) (Icons.repeat_rounded, 'Reshared from mention'),
-                                    if (slide.mentionsMe) (Icons.alternate_email_rounded, 'Mentioned you'),
-                                  ]) ...[
-                                    const TextSpan(text: '  •  '),
-                                    WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(icon, size: 16, color: Colors.white, shadows: shade)),
-                                    TextSpan(text: ' $text'),
-                                  ],
-                                  if (slide.audio != null) TextSpan(text: '   ♪ ${slide.audio!['name'] ?? 'Song'}');
+      TextSpan(children: [
+        TextSpan(text: widget.mine ? statusAgo(slide.at) : it.when),
+        for (final (icon, text) in [
+          if (slide.reshared) (Icons.repeat_rounded, 'Reshared from mention'),
+          if (slide.mentionsMe) (Icons.alternate_email_rounded, 'Mentioned you'),
+        ]) ...[
+          const TextSpan(text: ' • '),
+          WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(icon, size: 16, color: Colors.white, shadows: shade)),
+          TextSpan(text: ' $text'),
+        ],
+        if (slide.audio != null) TextSpan(text: '   ♪ ${slide.audio!['name'] ?? 'Song'}'),
+      ]),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 13.5, shadows: shade),
+    );
     return Scaffold(
       backgroundColor: Colors.black,
       body: GestureDetector(
@@ -654,11 +659,6 @@ class _StatusViewerState extends State<StatusViewer> with SingleTickerProviderSt
                                 FittedBox(fit: BoxFit.scaleDown, child: line)
                               else
                                 line,
-                            ]),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 13.5, shadows: shade),
-                              ),
                             ]),
                           ),
                           if (widget.mine) IconButton(onPressed: _delete, tooltip: 'Delete', icon: Icon(Icons.delete_outline_rounded, color: Colors.white, shadows: shade)),
