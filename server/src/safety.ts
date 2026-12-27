@@ -36,26 +36,26 @@ export async function cleanupRateLimits(env: Env) {
 
 const DAY = 86_400_000;
 /**
- * Once a night: what nobody needs any more. The table and which rows; ?1 is now.
+ * Once a night: what nobody needs any more, and for how many days it is kept.
  * Messages nobody collected for 60 days belong to phones that are gone.
+ * In pieces of 5000: the database stops a single statement that takes too long.
  */
-const OLD: [string, string][] = [
-  ['inbox', `created_at < ?1 - ${60 * DAY}`],
-  ['calls', `created_at < ?1 - ${30 * DAY}`],
-  ['adhoc_call_members', `call_id IN (SELECT id FROM group_calls WHERE created_at < ?1 - ${30 * DAY})`],
-  ['group_call_members', `joined_at < ?1 - ${30 * DAY}`],
-  ['group_calls', `created_at < ?1 - ${30 * DAY}`],
-  ['otp_requests', `created_at < ?1 - ${7 * DAY}`],
-  ['challenges', 'expires_at < ?1'],
-  ['pin_tickets', 'expires_at < ?1'],
-  ['mutes', 'until < ?1'],
+const OLD: [string, number][] = [
+  ['DELETE FROM inbox WHERE rowid IN (SELECT rowid FROM inbox WHERE created_at < ? LIMIT 5000)', 60],
+  ['DELETE FROM calls WHERE rowid IN (SELECT rowid FROM calls WHERE created_at < ? LIMIT 5000)', 30],
+  ['DELETE FROM adhoc_call_members WHERE rowid IN (SELECT a.rowid FROM adhoc_call_members a JOIN group_calls g ON g.id = a.call_id WHERE g.created_at < ? LIMIT 5000)', 30],
+  ['DELETE FROM group_call_members WHERE rowid IN (SELECT rowid FROM group_call_members WHERE joined_at < ? LIMIT 5000)', 30],
+  ['DELETE FROM group_calls WHERE rowid IN (SELECT rowid FROM group_calls WHERE created_at < ? LIMIT 5000)', 30],
+  ['DELETE FROM otp_requests WHERE rowid IN (SELECT rowid FROM otp_requests WHERE created_at < ? LIMIT 5000)', 7],
+  ['DELETE FROM challenges WHERE expires_at < ?', 0],
+  ['DELETE FROM pin_tickets WHERE expires_at < ?', 0],
+  ['DELETE FROM mutes WHERE until < ?', 0],
 ];
 
 export async function cleanOld(env: Env) {
-  for (const [table, old] of OLD) {
-    // In pieces: the database stops a single statement that takes too long.
+  for (const [q, days] of OLD) {
     for (let i = 0; i < 20; i++) {
-      const r = await env.DB.prepare(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${old} LIMIT 5000)`).bind(now()).run();
+      const r = await env.DB.prepare(q).bind(now() - days * DAY).run();
       if (r.meta.changes < 5000) break;
     }
   }

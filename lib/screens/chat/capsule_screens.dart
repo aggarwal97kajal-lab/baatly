@@ -310,8 +310,7 @@ class _CapsuleContentState extends State<CapsuleContent> {
     final open = Capsules.isOpen(widget.m);
     final ready = !DateTime.now().isBefore(at);
     final sealing = Capsules.needsSealing(widget.m);
-    final p = widget.m.progress;
-    return InkWell(
+    return ValueListenableBuilder<double?>(valueListenable: widget.m.transfer, builder: (context, p, _) => InkWell(
       onTap: _tap,
       child: SizedBox(
         width: chatWidth(context, 0.62),
@@ -333,7 +332,7 @@ class _CapsuleContentState extends State<CapsuleContent> {
           ]),
         ),
       ),
-    );
+    ));
   }
 }
 

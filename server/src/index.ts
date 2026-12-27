@@ -674,6 +674,7 @@ async function secureHtml(r: Response): Promise<Response> {
 
 export default {
   async scheduled(ev: ScheduledController, env: Env): Promise<void> {
+    if (env.MAINTENANCE) return;
     await logCtx.run({ rid: `cron-${randomId(6)}`, route: 'cron' }, async () => {
       const jobs: [string, () => Promise<unknown>][] = [
         ['statuses', () => expireStatuses(env)],
@@ -700,6 +701,7 @@ export default {
 
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
+    if (env.MAINTENANCE) return json({ error: 'MAINTENANCE', message: 'BAATLY is being updated. Please try again in a few minutes.' }, 503);
     const start = Date.now();
     const rid = (req.headers.get('cf-ray') ?? randomId(8)).slice(0, 40);
     let name = routeOf(req.method, url.pathname);

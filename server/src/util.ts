@@ -2,6 +2,8 @@ export interface Env {
   DB: D1Database;
   HUB: DurableObjectNamespace;
   MEDIA?: R2Bucket; // chat media (ciphertext); optional until R2 is enabled
+  MEDIA_OLD?: R2Bucket; // files from before 28 Dec 2026, in America: only read, empty after 30 days
+  MAINTENANCE?: string; // set only while the database is being moved: nothing is read or written
   // vars (wrangler.toml)
   VERSION?: { id: string };
   RL_AUTH?: RateLimit; // per IP, login routes

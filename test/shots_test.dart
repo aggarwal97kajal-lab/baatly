@@ -127,14 +127,20 @@ void main() {
       ..peerHeld = true;
     return x;
   }
-  one('hold1', () => CallScreen(session: held(false)));
-  one('hold2', () => CallScreen(session: held(false)..peerHeld = false..lost = DateTime.now()));
-  Chat bad() {
-    final x = top(group: true);
+  Chat files() {
+    final x = top();
+    x.topics.clear();
+    x.messages.removeRange(0, 4);
     x.messages.removeWhere((m) => m.id == 'im');
-    x.messages.add(Message(id: 'e1', text: 'Kal sab log 9 baje milte hain', fromMe: true, time: DateTime.now(), status: MsgStatus.sending)..error = 'Only admins can send messages to this group.');
+    Message f(String id, bool me, void Function(Message) set) => Message(id: id, text: '', fromMe: me, time: DateTime.now(), kind: MsgKind.doc, media: {'name': 'baatly (1).apk', 'type': 'doc', 'size': 92709809, 'cv': 2, 'id': 'q'});
+    void add(String id, bool me, void Function(Message) set) { final m = f(id, me, set); set(m); x.messages.add(m); }
+    add('f1', false, (m) { m.busy = true; m.progress = 0.386; });
+    add('f2', false, (m) => m.have = 0.5);
+    add('f3', false, (m) {});
+    add('f4', true, (m) { m.busy = true; m.progress = 1; });
+    add('f5', true, (m) { m.have = 0.27; m.media!['paused'] = true; });
     return x;
   }
-  one('notsent', () => ChatScreen(chat: bad()));
-  one('notsent_dark', () => ChatScreen(chat: bad()), dark: true);
+  one('files', () => ChatScreen(chat: files()));
+  one('files_dark', () => ChatScreen(chat: files()), dark: true);
 }

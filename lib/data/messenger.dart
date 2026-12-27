@@ -1,3 +1,5 @@
+import 'package:crypto/crypto.dart' show sha256;
+import 'dart:isolate';
 import 'identities.dart';
 import 'screen_share.dart';
 import 'dart:async';
@@ -241,6 +243,7 @@ class Messenger {
     unawaited(_loadBlocks());
     unawaited(CallService.instance.loadLog());
     unawaited(_loadReminders());
+    unawaited(MediaFiles.partial().then(BigFiles.sweep).then((_) {}, onError: (_) {}));
     unawaited(Capsules.keepAll());
     _ensureNotes();
     unawaited(_syncScheduled());
@@ -1772,10 +1775,7 @@ class Messenger {
     m.busy = true;
     _s.changed();
     try {
-      await Capsules.seal(m, onProgress: (p) {
-        m.progress = p;
-        _s.changed();
-      });
+      await Capsules.seal(m, onProgress: (p) => m.progress = p);
       unawaited(Capsules.keep(chat, m));
     } finally {
       m.busy = false;
@@ -2264,6 +2264,10 @@ class Messenger {
   }
 
   void _wipe(Message m) {
+    if (m.have != null) {
+      m.have = null;
+      unawaited(MediaFiles.partial().then((d) => BigFiles.forget(d, m.id)).then((_) {}, onError: (_) {}));
+    }
     m.deleted = true;
     m.reaction = null;
     m.reactions.clear();
@@ -2929,6 +2933,8 @@ class Messenger {
   void cancelTransfer(Message m) {
     if (!m.busy) return;
     _cancel.add(m.id);
+    m.stopped = true;
+    if (m.resumable) m.have = m.progress;
     if (m.fromMe && m.media?['id'] == null) (m.media ??= {})['paused'] = true;
     _s.changed();
   }
@@ -2946,12 +2952,50 @@ class Messenger {
     _s.changed();
   }
 
+  // ---- the same big file again: it is on the server already, so it goes at once
+  static const _reuse = Duration(days: 20); // the server keeps files 30 days; leave them time to download it
+
+  static Future<String> _fingerprint(String path) => Isolate.run(() async => (await sha256.bind(File(path).openRead()).first).toString());
+
+  Future<List<Map<String, dynamic>>> _sentFiles() async {
+    final p = await SharedPreferences.getInstance();
+    final oldest = DateTime.now().subtract(_reuse).millisecondsSinceEpoch;
+    return [for (final x in p.getStringList('sent_files_$_uid') ?? const <String>[]) jsonDecode(x) as Map<String, dynamic>]..removeWhere((x) => (x['at'] as int) < oldest);
+  }
+
+  Future<Map<String, dynamic>?> _sentBefore(File f) async {
+    try {
+      final size = await f.length();
+      final same = [for (final x in await _sentFiles()) if ((x['md'] as Map)['size'] == size) x];
+      if (same.isEmpty) return null;
+      final print = await _fingerprint(f.path);
+      final x = same.where((x) => x['h'] == print).firstOrNull;
+      if (x == null) return null;
+      final md = (x['md'] as Map).cast<String, dynamic>();
+      await Api.instance.getRange(md['id'] as String, 0, 1); // still there? (deleted for everyone, perhaps)
+      return md;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _rememberSent(File f, Map<String, dynamic> md) async {
+    try {
+      final print = await _fingerprint(f.path);
+      final list = (await _sentFiles())
+        ..removeWhere((x) => x['h'] == print)
+        ..add({'h': print, 'md': md, 'at': DateTime.now().millisecondsSinceEpoch});
+      final p = await SharedPreferences.getInstance();
+      await p.setStringList('sent_files_$_uid', [for (final x in list.length > 50 ? list.sublist(list.length - 50) : list) jsonEncode(x)]);
+    } catch (_) {}
+  }
+
   Future<void> _uploadMedia(Message m) async {
     m.busy = true;
     _s.changed();
     try {
       final file = File(m.mediaPath!);
-      final big = await file.length() > BigFiles.threshold;
+      final big = m.big = await file.length() > BigFiles.threshold;
       if (m.kind == MsgKind.image && m.media!['once'] != true && m.media!['stk'] != true) {
         final t = await MediaFiles.thumb(file.path);
         if (t != null) {
@@ -2960,14 +3004,27 @@ class Messenger {
           m.media!['h'] = t.$3;
         }
       }
-      m.progress = 0;
+      m.progress = big ? m.have ?? 0 : 0;
       if (big) {
         // Up to 2 GB: encrypted and sent in pieces, never all in memory.
-        final r = await BigFiles.upload(file.path, onProgress: (p) {
-          m.progress = p;
-          _s.changed();
-        }, cancelled: () => _cancel.contains(m.id));
-        m.media!.addAll(r);
+        final before = await _sentBefore(file);
+        if (before != null) {
+          m.media!.addAll(before);
+        } else {
+          final prefs = await SharedPreferences.getInstance();
+          final k = 'upload_${m.id}';
+          final old = prefs.getString(k);
+          final r = await BigFiles.upload(
+            file.path,
+            onProgress: (p) => m.progress = p,
+            cancelled: () => _cancel.contains(m.id),
+            saved: old == null ? null : jsonDecode(old) as Map<String, dynamic>,
+            keep: (s) => unawaited(s == null ? prefs.remove(k) : prefs.setString(k, jsonEncode(s))),
+          );
+          m.media!.addAll(r);
+          unawaited(_rememberSent(file, r));
+        }
+        m.have = null;
       } else {
         final small = m.kind == MsgKind.image && m.media!['stk'] != true && m.media!['gif'] != true ? await MediaFiles.webp(file.path) : null;
         if (small != null) {
@@ -2978,10 +3035,7 @@ class Messenger {
         }
         final bytes = small ?? await file.readAsBytes();
         final (key, blob) = await E2E.lockInBackground(bytes);
-        final id = await Api.instance.upload(blob, onProgress: (p) {
-          m.progress = p;
-          _s.changed();
-        }, cancelled: () => _cancel.contains(m.id));
+        final id = await Api.instance.upload(blob, onProgress: (p) => m.progress = p, cancelled: () => _cancel.contains(m.id));
         m.media!['id'] = id;
         m.media!['k'] = base64Encode(key);
         m.media!['size'] = bytes.length;
@@ -3026,29 +3080,34 @@ class Messenger {
     if (m.mediaPath != null && File(m.mediaPath!).existsSync()) return m.mediaPath;
     if (md == null || md['id'] == null || m.busy || !safeId(m.id)) return null;
     _cancel.remove(m.id);
+    m.stopped = false;
     m.busy = true;
     _s.changed();
     try {
-      m.progress = 0;
+      m.progress = m.have ?? 0;
       final name = (md['name'] as String?) ?? 'file';
       final ext = MediaFiles.ext(name);
       final f = File('${(await MediaFiles.dir()).path}/${m.id}${ext.isEmpty ? '' : '.$ext'}');
       if (md['cv'] == 2) {
-        await BigFiles.download(md, f, onProgress: (p) {
+        var noted = 0.0;
+        await BigFiles.download(md, f, await MediaFiles.partial(), onProgress: (p) {
           m.progress = p;
-          _s.changed();
+          // Known after a restart too, should Android stop us on the way.
+          if (p - noted < 0.05) return;
+          m.have = noted = p;
+          _scheduleSave();
         }, cancelled: () => _cancel.contains(m.id));
+        m.have = null;
       } else {
-        final blob = await Api.instance.download(md['id'] as String, onProgress: (p) {
-          m.progress = p;
-          _s.changed();
-        }, cancelled: () => _cancel.contains(m.id));
+        final blob = await Api.instance.download(md['id'] as String, onProgress: (p) => m.progress = p, cancelled: () => _cancel.contains(m.id));
         final clear = await E2E.unlockInBackground(blob, base64Decode(md['k'] as String));
         await f.writeAsBytes(clear, flush: true);
       }
       m.mediaPath = f.path;
       return f.path;
     } catch (_) {
+      // Paused, or the connection is gone: what is here stays, and the next tap goes on from it.
+      m.have = md['cv'] == 2 ? m.progress : null;
       return null;
     } finally {
       m.busy = false;

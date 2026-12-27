@@ -44,9 +44,9 @@ jobs:
       - name: Ensure D1 database
         if: steps.cf.outputs.ok == 'true'
         run: |
-          find_id() { npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const db=j.find(x=>x.name==="baatly-db");console.log(db?db.uuid:"")})'; }
+          find_id() { npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const db=j.find(x=>x.name==="baatly-db-asia");console.log(db?db.uuid:"")})'; }
           ID=$(find_id)
-          if [ -z "$ID" ]; then npx wrangler d1 create baatly-db; ID=$(find_id); fi
+          if [ -z "$ID" ]; then npx wrangler d1 create baatly-db-asia --location apac; ID=$(find_id); fi
           echo "D1 id: $ID"
           sed -i "s/00000000-0000-0000-0000-000000000000/$ID/" wrangler.toml
       - name: Remember what is live now
@@ -56,17 +56,17 @@ jobs:
           V=$(npx wrangler deployments status --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s.slice(s.indexOf("{")));console.log((j.versions||[])[0]?.version_id||"")}catch{console.log("")}})')
           echo "Live before: ${V:-unknown}"
           echo "version=$V" >> $GITHUB_OUTPUT
-          npx wrangler d1 time-travel info baatly-db || true
+          npx wrangler d1 time-travel info baatly-db-asia || true
       # Only ever add tables and columns: after a rollback the previous server must still work with them.
       - name: Apply migrations
         if: steps.cf.outputs.ok == 'true'
-        run: npx wrangler d1 migrations apply baatly-db --remote
+        run: npx wrangler d1 migrations apply baatly-db-asia --remote
       - name: Ensure R2 bucket (chat media)
         if: steps.cf.outputs.ok == 'true'
         run: |
-          if npx wrangler r2 bucket list 2>/tmp/r2err | grep -q "baatly-media"; then
+          if npx wrangler r2 bucket list 2>/tmp/r2err | grep -q "baatly-files-asia"; then
             echo "R2 bucket exists"
-          elif npx wrangler r2 bucket create baatly-media 2>>/tmp/r2err; then
+          elif npx wrangler r2 bucket create baatly-files-asia --location apac 2>>/tmp/r2err; then
             echo "R2 bucket created"
           else
             cat /tmp/r2err

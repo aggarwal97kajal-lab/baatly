@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 enum MsgStatus { sending, sent, delivered, read }
 
 /// Saved by index: only ever append new kinds.
@@ -47,8 +49,19 @@ class Message {
   String? error;
   /// Upload/download in progress (not saved).
   bool busy = false;
-  /// 0..1 while uploading/downloading, null when unknown.
-  double? progress;
+  /// 0..1 while uploading/downloading, null when unknown. Only what shows it listens to
+  /// this: redrawing the whole chat for every bit that arrives made it flicker.
+  final transfer = ValueNotifier<double?>(null);
+  double? get progress => transfer.value;
+  set progress(double? v) => transfer.value = v;
+  /// A big file that was stopped on the way: how much of it is here (or there), 0..1.
+  double? have;
+  /// Stopped by a tap just now, so not a failure to report (not saved).
+  bool stopped = false;
+  /// Goes on where it was after a pause. Smaller files are quick and simply start again.
+  bool get resumable => media?['cv'] == 2 || big;
+  /// My own file, being sent in pieces (not saved).
+  bool big = false;
 
   Message({
     required this.id,
@@ -92,6 +105,7 @@ class Message {
         if (receiptAt.isNotEmpty) 'ra': receiptAt,
         if (topic != null) 'tpc': topic,
         if (error != null) 'er': error,
+        if (have != null) 'hv': have,
       };
 
   /// Nothing in it at all: an instruction that an older BAATLY took for a message.
@@ -100,6 +114,7 @@ class Message {
   factory Message.fromJson(Map<String, dynamic> j) => _heal(_fromJson(j))
     ..topic = j['tpc'] as String?
     ..error = j['er'] as String?
+    ..have = (j['hv'] as num?)?.toDouble()
     ..from = j['f'] as String?
     ..deleted = j['dl'] == true
     ..reactions.addAll({for (final e in ((j['rx'] as Map?) ?? {}).entries) e.key.toString(): e.value.toString()})

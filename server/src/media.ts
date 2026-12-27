@@ -18,6 +18,9 @@ async function room(env: Env, me: string, size: number) {
   if ((r?.n ?? 0) + size > DAY_MAX) throw new HttpError(429, 'DAY_FULL', 'You can send up to 10 GB of files a day. Please try again tomorrow.');
 }
 
+const stored = async (env: Env, id: string, o?: R2GetOptions) => ((await env.MEDIA!.get(`m/${id}`, o)) ?? (await env.MEDIA_OLD?.get(`m/${id}`, o)) ?? null) as R2ObjectBody | null;
+const remove = (env: Env, ids: string[]) => Promise.all([env.MEDIA, env.MEDIA_OLD].map((b) => b?.delete(ids.map((id) => `m/${id}`))));
+
 export function mediaConfigured(env: Env) {
   return !!env.MEDIA;
 }
@@ -92,8 +95,8 @@ export async function mediaRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     if (rm) {
       const offset = Number(rm[1]);
       const length = Number(rm[2]) - offset + 1;
-      if (length <= 0 || length > PART_MAX * 2) throw new HttpError(416, 'BAD_RANGE');
-      const obj = await env.MEDIA.get(`m/${g[1]}`, { range: { offset, length } });
+      if (length <= 0) throw new HttpError(416, 'BAD_RANGE');
+      const obj = await stored(env, g[1], { range: { offset, length } });
       if (!obj) throw new HttpError(404, 'MEDIA_GONE', 'This file is no longer available. Ask them to send it again.');
       const end = Math.min(offset + length, obj.size) - 1;
       return new Response(obj.body, {
@@ -106,7 +109,7 @@ export async function mediaRoute(c: Ctx, me: Me, m: string, p: string): Promise<
         },
       });
     }
-    const obj = await env.MEDIA.get(`m/${g[1]}`);
+    const obj = await stored(env, g[1]);
     if (!obj) throw new HttpError(404, 'MEDIA_GONE', 'This file is no longer available. Ask them to send it again.');
     return new Response(obj.body, {
       headers: { 'content-type': 'application/octet-stream', 'content-length': String(obj.size), 'cache-control': 'private, max-age=86400' },
@@ -122,7 +125,7 @@ export async function deleteOwnMedia(env: Env, me: string, ids: string[]) {
   const r = await env.DB.prepare(`SELECT id FROM media WHERE owner_id = ? AND id IN (${marks})`).bind(me, ...ids).all<{ id: string }>();
   const mine = r.results.map((x) => x.id);
   if (!mine.length) return 0;
-  await env.MEDIA.delete(mine.map((id) => `m/${id}`));
+  await remove(env, mine);
   await env.DB.prepare(`DELETE FROM media WHERE id IN (${mine.map(() => '?').join(',')})`).bind(...mine).run();
   return mine.length;
 }
@@ -133,7 +136,7 @@ export async function expireMedia(env: Env) {
   const r = await env.DB.prepare('SELECT id FROM media WHERE created_at < ? LIMIT 500').bind(now() - KEEP_MS).all<{ id: string }>();
   const ids = r.results.map((x) => x.id);
   if (!ids.length) return;
-  await env.MEDIA.delete(ids.map((id) => `m/${id}`));
+  await remove(env, ids);
   for (let i = 0; i < ids.length; i += 50) {
     const chunk = ids.slice(i, i + 50);
     await env.DB.prepare(`DELETE FROM media WHERE id IN (${chunk.map(() => '?').join(',')})`).bind(...chunk).run();

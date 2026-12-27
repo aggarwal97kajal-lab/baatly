@@ -240,6 +240,40 @@ class Api {
     }
   }
 
+  static int _came = 0;
+  static final HttpClient _downloader = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 10)
+    ..idleTimeout = const Duration(seconds: 30)
+    ..autoUncompress = false;
+
+  /// Bytes [offset, offset+length) of a stored file, as they arrive.
+  Future<Stream<List<int>>> openRange(String id, int offset, int length) async {
+    final HttpClientResponse r;
+    try {
+      final req = await _downloader.getUrl(Uri.parse('$kApiBase/v1/media/$id'));
+      req.headers.set('range', 'bytes=$offset-${offset + length - 1}');
+      if (_token != null) req.headers.set('authorization', 'Bearer $_token');
+      r = await req.close().timeout(const Duration(seconds: 15));
+    } catch (_) {
+      throw ApiException(0, 'NETWORK', "Couldn't download. Check your internet.");
+    }
+    if (r.statusCode != 206) {
+      Map<String, dynamic> d = {};
+      try {
+        d = jsonDecode(await r.transform(utf8.decoder).join()) as Map<String, dynamic>;
+      } catch (_) {}
+      throw ApiException(r.statusCode < 400 ? 502 : r.statusCode, (d['error'] as String?) ?? 'ERROR', _friendly(d));
+    }
+    return r.map((c) {
+      _came += c.length;
+      if (_came > 1 << 20) {
+        unawaited(addUsage(received: _came));
+        _came = 0;
+      }
+      return c;
+    });
+  }
+
   /// Same as [getRange], reporting bytes as they arrive.
   Future<List<int>> getRangeStreamed(String id, int offset, int length, void Function(int got) onGot, {bool Function()? cancelled}) async {
     final req = http.Request('GET', Uri.parse('$kApiBase/v1/media/$id'))..headers['range'] = 'bytes=$offset-${offset + length - 1}';

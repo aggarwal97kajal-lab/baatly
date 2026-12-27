@@ -2,7 +2,7 @@
 import { execSync } from 'node:child_process';
 import crypto from 'node:crypto';
 
-const q = (sql) => JSON.parse(execSync(`npx wrangler d1 execute baatly-db --remote --json --command "${sql}"`, { encoding: 'utf8' }))[0].results;
+const q = (sql) => JSON.parse(execSync(`npx wrangler d1 execute baatly-db-asia --remote --json --command "${sql}"`, { encoding: 'utf8' }))[0].results;
 const sa = JSON.parse(process.env.FCM_SERVICE_ACCOUNT || '{}');
 console.log('service account project:', sa.project_id ? sa.project_id.replace(/./g, (c, i) => (i < 6 ? c : '*')) : 'MISSING');
 console.log('tokens:', JSON.stringify(q('SELECT COUNT(*) AS rows, COUNT(DISTINCT token) AS tokens, COUNT(DISTINCT user_id) AS users FROM push_tokens')));

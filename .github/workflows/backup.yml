@@ -32,9 +32,9 @@ jobs:
       - run: npm ci
       - name: Export the database
         run: |
-          ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const db=JSON.parse(s).find(x=>x.name==="baatly-db");console.log(db?db.uuid:"")})')
+          ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const db=JSON.parse(s).find(x=>x.name==="baatly-db-asia");console.log(db?db.uuid:"")})')
           sed -i "s/00000000-0000-0000-0000-000000000000/$ID/" wrangler.toml
-          npx wrangler d1 export baatly-db --remote --skip-confirmation --output "$RUNNER_TEMP/db.sql" > /dev/null
+          npx wrangler d1 export baatly-db-asia --remote --skip-confirmation --output "$RUNNER_TEMP/db.sql" > /dev/null
       - name: Check that it can be restored
         run: |
           python3 - <<'PY'
