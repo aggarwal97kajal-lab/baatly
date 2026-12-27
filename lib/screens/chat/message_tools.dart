@@ -1,3 +1,4 @@
+import '../../data/assistant.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/app_state.dart';
@@ -185,7 +186,11 @@ Future<void> remindMe(BuildContext context, Chat chat, Message m) async {
   final at = await pickWhen(context, title: 'Remind me about this message', quick: quick);
   if (at == null) return;
   try {
-    await Messenger.instance.setReminder(chat, m, at);
+    if (chat.isNotes) {
+      if (!await Assistant.setTime(chat, m, at)) throw ApiException(0, 'OFFLINE', '');
+    } else {
+      await Messenger.instance.setReminder(chat, m, at);
+    }
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('⏰ Reminder set for ${_dayTime(at)}')));
   } catch (_) {
     if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't set the reminder. Check your connection.")));

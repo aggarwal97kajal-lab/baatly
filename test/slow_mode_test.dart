@@ -1,6 +1,7 @@
 import 'package:baatly/data/messenger.dart';
 import 'package:baatly/data/models.dart';
 import 'package:baatly/screens/chat/ghost_send.dart';
+import 'package:baatly/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -30,7 +31,7 @@ void main() {
 
   testWidgets('the countdown ends by itself', (t) async {
     var over = false;
-    await t.pumpWidget(MaterialApp(home: Scaffold(body: SlowStrip(until: DateTime.now().add(const Duration(seconds: 2)), of: 10, onOver: () => over = true))));
+    await t.pumpWidget(MaterialApp(theme: AppTheme.light(), home: Scaffold(body: SlowStrip(until: DateTime.now().add(const Duration(seconds: 2)), of: 10, onOver: () => over = true))));
     await t.pump(const Duration(seconds: 1));
     expect(over, isFalse);
     await t.pump(const Duration(seconds: 2));

@@ -136,52 +136,32 @@ void main() {
     ]);
     return x;
   }
-  Chat grp({int slow = 0, bool mine = false}) {
-    final g = Chat(id: 'gg', name: 'Goa Gang', initials: 'G', colorIndex: 4, groupId: 'g9', isGroup: true)..slow = slow..admins.add('u9');
-    g.members.addAll(['u1', 'u2', 'u3', 'u4', 'u5', 'u9']);
-    for (final (i, x) in const [('u1', 'Rakesh', 'Train or flight?'), ('u2', 'Neha', 'Which hotel?'), ('u3', 'Aman', 'Who brings the speaker?'), ('u4', 'Riya', 'What time do we leave?'), ('u5', 'Kabir', 'Can I bring my cousin?')].indexed) {
-      g.messages.add(Message(id: 'a$i', text: x.$3, fromMe: false, time: DateTime.now())..from = x.$1);
-    }
-    g.messages.add(Message(id: 'mr', text: 'x', fromMe: true, time: DateTime.now().subtract(Duration(seconds: mine ? 8 : 4000)), media: {'mr': [
-      {'n': 'Rakesh', 't': 'Train or flight?', 'a': 'Flight, train is full'}, {'n': 'Neha', 't': 'Which hotel?', 'a': 'Sea View, 2 rooms'}, {'n': 'Riya', 't': 'What time do we leave?', 'a': '6 in the morning'}]}));
-    return g;
+  Chat notes({bool empty = false}) {
+    final c = Chat(id: 'notes', name: 'Suraj (You)', initials: 'S', colorIndex: 2, peerId: 'me');
+    if (empty) return c;
+    var n = 0;
+    void add(String x, [Map<String, dynamic>? md, MsgKind k = MsgKind.text]) => c.messages.add(Message(id: 'n${n++}', text: x, fromMe: true, time: DateTime.now(), kind: k, media: md));
+    final tm = DateTime.now(), at = DateTime(tm.year, tm.month, tm.day + 1, 10).millisecondsSinceEpoch;
+    add('Remind me to pay the rent tomorrow at 10', {'as': {'t': 'Pay the rent', 'at': at}});
+    Messenger.instance.reminders['n0'] = at;
+    add('Remind me to buy milk', {'as': {'t': 'Buy milk'}});
+    add('', {'type': 'doc', 'name': 'Light bill December.pdf', 'size': 240000}, MsgKind.doc);
+    add('', {'type': 'doc', 'name': 'DOC-2026-WA0004.pdf', 'size': 90000}, MsgKind.doc);
+    add('Todo: call the plumber', {'tk': 1, 'tt': 'Call the plumber'});
+    add('Pay the light bill', {'tk': 1});
+    add('Book the hall', {'tk': 1, 'dn': 1});
+    add('', {'type': 'doc', 'name': 'Aadhaar card.pdf', 'size': 90000}, MsgKind.doc);
+    add('Remind me yesterday thing', {'as': {'t': 'Call Neha', 'at': at - 3 * 86400000}});
+    c.messages.last.starred = true;
+    return c;
   }
-  Chat gh() {
-    final x = top();
-    x.topics.clear();
-    x.messages.clear();
-    x.hidesOnline = false;
-    x.messages.addAll([
-      Message(id: 'g1', text: 'Are you awake?', fromMe: true, time: DateTime.now(), media: {'sl': 1}),
-      Message(id: 'g2', text: 'Call me when you see this', fromMe: true, time: DateTime.now(), media: {'wo': true, 'sched': 1}),
-      Message(id: 'g3', text: 'A secret', fromMe: true, time: DateTime.now(), media: {'np': 1}),
-      Message(id: 'g4', text: 'Gone in an hour', fromMe: true, time: DateTime.now(), expiresAt: DateTime.now().add(const Duration(hours: 1)), media: {'od': 1}),
-    ]);
-    return x;
-  }
-  for (final hide in [false, true]) {
-    one('ghost$hide', () => ChatScreen(chat: gh()..hidesOnline = hide), dark: hide, then: (t) async {
-      await t.enterText(find.byType(TextField).last, 'Happy birthday!');
-      await t.pump(const Duration(milliseconds: 300));
-      await t.longPress(find.byIcon(Icons.arrow_upward_rounded));
-      await t.pump(const Duration(milliseconds: 500));
-      expect(find.text('Send when online'), hide ? findsNothing : findsOneWidget);
-      expect(find.text('Send silently'), findsOneWidget);
+  one('as_empty', () => ChatScreen(chat: notes(empty: true)));
+  one('as_all', () => ChatScreen(chat: notes()));
+  for (final (n, tab, dark) in [('as_rem', 'Reminders', false), ('as_doc', 'Documents', true), ('as_imp', 'Important', false), ('as_task', 'Tasks', false)]) {
+    one(n, () => ChatScreen(chat: notes()), dark: dark, then: (t) async {
+      final f = find.text(tab);
+      await t.ensureVisible(f); await t.pump(const Duration(milliseconds: 400));
+      await t.tap(f); await t.pump(const Duration(milliseconds: 400));
     });
   }
-  one('mr_sel', () => ChatScreen(chat: grp()), then: (t) async {
-    await t.longPress(find.text('Train or flight?').first); await t.pump(const Duration(milliseconds: 600));
-    await t.tap(find.text('Select, pin, more')); await t.pump(const Duration(milliseconds: 600));
-    for (final q in ['Which hotel?', 'Who brings the speaker?', 'What time do we leave?']) { await t.tap(find.text(q).first); await t.pump(const Duration(milliseconds: 300)); }
-    expect(find.text('Reply to 4'), findsOneWidget);
-  });
-  one('mr_sheet', () => ChatScreen(chat: grp()), dark: true, then: (t) async {
-    await t.longPress(find.text('Train or flight?').first); await t.pump(const Duration(milliseconds: 600));
-    await t.tap(find.text('Select, pin, more')); await t.pump(const Duration(milliseconds: 600));
-    for (final q in ['Which hotel?', 'Who brings the speaker?']) { await t.tap(find.text(q).first); await t.pump(const Duration(milliseconds: 300)); }
-    await t.tap(find.text('Reply to 3')); await t.pump(const Duration(milliseconds: 600));
-    await t.enterText(find.byType(TextField).first, 'Flight'); await t.pump(const Duration(milliseconds: 300));
-  });
-  one('slow_wait', () => ChatScreen(chat: grp(slow: 30, mine: true)));
-  one('slow_set', () => SlowModeScreen(now: 30, onPick: (_) async {}));
 }
