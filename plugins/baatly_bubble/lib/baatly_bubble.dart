@@ -19,6 +19,7 @@ class BaatlyBubble {
     required Future<List<Map<String, Object?>>> Function(String payload) history,
     required Future<String?> Function(String payload, String text) reply,
     required Future<void> Function(String payload) read,
+    required Future<Map<String, int>> Function(String payload) ticks,
   }) async {
     _ch.setMethodCallHandler((c) async {
       final a = (c.arguments as Map).cast<String, Object?>();
@@ -28,6 +29,8 @@ class BaatlyBubble {
           return history(p);
         case 'reply':
           return reply(p, a['text'] as String);
+        case 'ticks':
+          return ticks(p);
         case 'read':
           await read(p);
       }

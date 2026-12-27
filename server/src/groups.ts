@@ -282,7 +282,9 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
 
   if (m === 'POST' && rest === '/typing') {
     const ids = (await memberIds(env, gid)).filter((u) => u !== me.id);
-    await Promise.all(ids.map((u) => push(env, u, { type: 'typing', from: me.id, group: gid, typing: true })));
+    // Older apps send no body, and would take any 'typing' for a start: the stop has a name of its own.
+    const b = (await c.req.json().catch(() => ({}))) as { typing?: boolean };
+    await Promise.all(ids.map((u) => push(env, u, { type: b?.typing === false ? 'typing_stop' : 'typing', from: me.id, group: gid, typing: b?.typing !== false })));
     return json({ ok: true });
   }
 

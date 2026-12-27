@@ -163,6 +163,34 @@ Map<String, Object?> pushedMessage(Map<String, dynamic> plain, String id, String
   };
 }
 
+/// The ticks of my messages in [msgs] (1 sent, 2 delivered, 3 seen), with the receipts that still wait on the server.
+/// [others]: the other members, for a group. [seen]: read receipts are on.
+Map<String, int> bubbleTicks(List<Map<String, dynamic>> msgs, List<dynamic> receipts, {Set<String>? others, bool seen = true}) {
+  final got = <String, Set<String>>{}, read = <String, Set<String>>{};
+  for (final x in receipts) {
+    final r = (x as Map).cast<String, dynamic>();
+    for (final id in (r['msgIds'] as List? ?? const [])) {
+      got.putIfAbsent('$id', () => {}).add('${r['from']}');
+      if (r['status'] == 'read') read.putIfAbsent('$id', () => {}).add('${r['from']}');
+    }
+  }
+  final out = <String, int>{};
+  for (final m in msgs) {
+    if (m['me'] != true) continue;
+    final id = '${m['id']}';
+    var tick = ((m['s'] as int?) ?? 1).clamp(0, 3);
+    bool all(Map<String, Set<String>> by, String saved) {
+      final who = {...?by[id], for (final x in (m[saved] as List? ?? const [])) '$x'};
+      return others == null ? (by[id] ?? const {}).isNotEmpty : others.isNotEmpty && others.every(who.contains);
+    }
+
+    if (tick < 2 && all(got, 'db')) tick = 2;
+    if (seen && tick < 3 && all(read, 'rb')) tick = 3;
+    out[id] = tick;
+  }
+  return out;
+}
+
 /// The messages of one chat: what the chats file has ([saved]) and what came since ([pushed]), oldest first.
 List<Map<String, dynamic>> bubbleMessages(List<dynamic> saved, List<Map<String, dynamic>> pushed, {int most = 30}) {
   final out = <String, Map<String, dynamic>>{};

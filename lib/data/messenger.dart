@@ -192,6 +192,9 @@ class Messenger {
   final Set<String> _handled = {};
   final Map<String, Timer> _typingTimers = {};
   DateTime _lastTypingSent = DateTime(0);
+  Chat? _typingIn;
+  Timer? _typingIdle;
+  Future<void> _typingLine = Future.value();
   final _rnd = Random.secure();
 
   AppState get _s => AppState.instance;
@@ -764,9 +767,8 @@ class Messenger {
       case 'msg':
         ok = await _onMessage(ev);
       case 'receipt':
-        _onReceipt(ev);
-        ok = true;
-      case 'typing':
+        ok = await _takeReceipt(ev);
+      case 'typing' || 'typing_stop':
         _onTyping(ev);
         ok = false;
       case 'presence':
@@ -1335,6 +1337,22 @@ class Messenger {
     }
   }
 
+  final _early = <String, DateTime>{};
+  Timer? _earlyTimer;
+
+  /// A receipt can be faster than the message itself: one written in a notification or a chat bubble
+  /// joins the chat only afterwards. Until then the receipt stays on the server, and is asked for again.
+  Future<bool> _takeReceipt(Map<String, dynamic> ev) async {
+    bool missing() => [for (final x in (ev['msgIds'] as List? ?? [])) x].any((x) => _find('$x') == null);
+    if (missing()) await _mergeNotificationReplies();
+    _onReceipt(ev);
+    if (!missing()) return true;
+    final first = _early.putIfAbsent('${ev['id']}', DateTime.now);
+    if (DateTime.now().difference(first).inSeconds > 30) return true; // that message was deleted
+    if (_earlyTimer?.isActive != true) _earlyTimer = Timer(const Duration(seconds: 4), () => unawaited(sync()));
+    return false;
+  }
+
   void _onReceipt(Map<String, dynamic> ev) {
     final from = ev['from'] as String;
     final gid = ev['group'] as String?;
@@ -1423,8 +1441,16 @@ class Messenger {
     if (gid != null) {
       for (final c in _s.chats) {
         if (c.groupId != gid) continue;
+        final name = nameIn(c, from);
+        if (ev['typing'] == false) {
+          if (c.typingName != name) continue; // someone else is still at it
+          c.typing = false;
+          c.typingName = null;
+          _typingTimers['g:$gid']?.cancel();
+          continue;
+        }
         c.typing = true;
-        c.typingName = nameIn(c, from);
+        c.typingName = name;
         _typingTimers['g:$gid']?.cancel();
         _typingTimers['g:$gid'] = Timer(const Duration(seconds: 6), () {
           c.typing = false;
@@ -2823,17 +2849,40 @@ class Messenger {
     unawaited(_deliver(chat, m));
   }
 
-  /// Called while the user types (throttled).
+  /// Called with every letter the user types. They stop seeing "typing…" 1.5 seconds after the last one.
   void typing(Chat chat) {
     if (!chat.isReal || chat.left || chat.isNotes || chat.isBroadcast) return;
+    if (_typingIn != chat) stopTyping();
+    _typingIdle?.cancel();
+    _typingIdle = Timer(typingPause, stopTyping);
     final now = DateTime.now();
-    if (now.difference(_lastTypingSent).inSeconds < 4) return;
+    if (_typingIn == chat && now.difference(_lastTypingSent).inSeconds < 4) return;
+    _typingIn = chat;
     _lastTypingSent = now;
-    if (chat.groupId != null) {
-      unawaited(Api.instance.request('POST', '/v1/groups/${chat.groupId}/typing').then((_) {}, onError: (_) {}));
-      return;
-    }
-    unawaited(Api.instance.request('POST', '/v1/typing', {'to': chat.peerId, 'typing': true}).catchError((_) => <String, dynamic>{}));
+    _tellTyping(chat, true);
+  }
+
+  static const typingPause = Duration(milliseconds: 1500);
+
+  /// Sent, erased, left the chat, or just a pause.
+  void stopTyping() {
+    _typingIdle?.cancel();
+    final chat = _typingIn;
+    _typingIn = null;
+    if (chat != null) _tellTyping(chat, false);
+  }
+
+  /// One after another, so that a stop never overtakes its start.
+  void _tellTyping(Chat chat, bool on) {
+    _typingLine = _typingLine.then((_) async {
+      if (_uid == null) return;
+      try {
+        await (chat.groupId != null
+                ? Api.instance.request('POST', '/v1/groups/${chat.groupId}/typing', {'typing': on})
+                : Api.instance.request('POST', '/v1/typing', {'to': chat.peerId, 'typing': on}))
+            .timeout(const Duration(seconds: 5));
+      } catch (_) {}
+    });
   }
 
   // ------------------------------------------------------------------ open chat
@@ -2853,6 +2902,7 @@ class Messenger {
   }
 
   void closeChat(Chat chat) {
+    stopTyping();
     if (chat.openTopic == null) {
       for (final t in chat.topics) {
         t.unread = 0;

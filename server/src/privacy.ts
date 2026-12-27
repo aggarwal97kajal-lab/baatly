@@ -57,14 +57,15 @@ export async function waiting(env: Env, owner: string, from: string): Promise<bo
 }
 
 /**
- * Whose number `viewer` may see: people who saved the viewer's number. And people whose
+ * Whose number `viewer` may see: people who saved the viewer's number (unless the viewer found them by username). And people whose
  * number the viewer has saved: they know it already (that list is made from numbers only).
  */
 export async function numbersFor(env: Env, owners: string[], viewer: string): Promise<(owner: string) => boolean> {
   const rows = await inChunks(owners, async (ids) =>
     (
       await env.DB.prepare(
-        `SELECT user_id AS id FROM user_contacts WHERE contact_id = ?1 AND user_id IN (SELECT value FROM json_each(?2))
+        `SELECT user_id AS id FROM user_contacts c WHERE contact_id = ?1 AND user_id IN (SELECT value FROM json_each(?2))
+           AND NOT EXISTS (SELECT 1 FROM dm_requests r WHERE r.user_id = c.user_id AND r.from_id = ?1 AND r.found = 1)
          UNION SELECT contact_id FROM user_contacts WHERE user_id = ?1 AND contact_id IN (SELECT value FROM json_each(?2))`,
       )
         .bind(viewer, JSON.stringify(ids))

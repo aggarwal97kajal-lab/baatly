@@ -1,3 +1,4 @@
+import 'package:baatly/screens/settings/edit_profile.dart';
 import 'package:baatly/screens/chat/topics.dart';
 import 'package:baatly/screens/home/reshare_screen.dart';
 import 'package:baatly/screens/settings/identities_screen.dart';
@@ -122,15 +123,13 @@ void main() {
   one('01all', () => ChatScreen(chat: top()));
   Finder bar(Finder f) => find.descendant(of: find.byType(TopicBar), matching: f);
 
-  testWidgets('tc', (t) async {
-    final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    m.setMockMethodCallHandler(const MethodChannel('tc_method_channel'), (c) async => c.method == 'isOAuthFlowUsable' ? true : null);
-    await shot(t, 'tc1', const PhoneScreen());
+
+  testWidgets('ep', (t) async {
+    AppState.instance.username = 'sk.thakur33';
+    await shot(t, 'ep1', Scaffold(backgroundColor: Colors.black54, body: Align(alignment: Alignment.bottomCenter, child: Material(color: Colors.white, child: EditProfile(available: (u) async => false)))), then: (t) async {
+      await t.enterText(find.byKey(const ValueKey('username')), 'sk.thakur97');
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pump(const Duration(milliseconds: 400));
+    });
   });
-  testWidgets('tcd', (t) async {
-    final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    m.setMockMethodCallHandler(const MethodChannel('tc_method_channel'), (c) async => c.method == 'isOAuthFlowUsable' ? true : null);
-    await shot(t, 'tc2', const PhoneScreen(), dark: true, size: const Size(320, 640));
-  });
-  testWidgets('tcw', (t) async => shot(t, 'tc3', const WelcomeScreen(), size: const Size(320, 640)));
 }

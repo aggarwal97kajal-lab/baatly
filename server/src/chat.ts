@@ -163,9 +163,13 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
       .first<{ id: string; username: string; about: string; photo_ver: number }>();
     // The same answer whether there is no such person, they don't want to be found, or one blocked the other.
     if (!row || row.id === me.id || (await blocked(env, me.id, row.id)) || !(await privacyOf(env, row.id)).find) throw new HttpError(404, 'USER_NOT_FOUND', 'Nobody has this username.');
-    if (!(await env.DB.prepare('SELECT 1 FROM user_contacts WHERE user_id = ? AND contact_id = ?').bind(row.id, me.id).first())) {
-      await env.DB.prepare('INSERT OR IGNORE INTO dm_requests (user_id, from_id, created_at) VALUES (?,?,?)').bind(row.id, me.id, now()).run();
-    }
+    // Someone who saved me needs no request, but from now on I see their username, not their number.
+    await env.DB.prepare(
+      `INSERT INTO dm_requests (user_id, from_id, ok, found, created_at) SELECT ?1, ?2, EXISTS (SELECT 1 FROM user_contacts WHERE user_id = ?1 AND contact_id = ?2), 1, ?3 WHERE true
+       ON CONFLICT(user_id, from_id) DO UPDATE SET found = 1`,
+    )
+      .bind(row.id, me.id, now())
+      .run();
     // They were found by it, so it can be shown, whichever identity they use.
     return json({ user: { ...(await publicView(env, row, me.id)), username: row.username } });
   }
@@ -420,6 +424,17 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     if (!ids.length || !(await userExists(env, String(b.to ?? '')))) return json({ ok: true });
     await deliver(env, b.to, { type: 'receipt', from: me.id, msgIds: ids, status, at: Date.now(), ...(b.group ? { group: String(b.group) } : {}) });
     return json({ ok: true });
+  }
+
+  // The ticks of what I wrote in one chat, while they wait for my app to open (the chat bubble asks). Nothing is taken out.
+  if (m === 'GET' && p === '/v1/receipts') {
+    const [from, group] = [c.url.searchParams.get('from') ?? '', c.url.searchParams.get('group') ?? ''];
+    const r = await env.DB.prepare(
+      `SELECT event FROM inbox WHERE to_user = ?1 AND json_extract(event, '$.type') = 'receipt' AND COALESCE(json_extract(event, '$.group'), '') = ?2 AND (?2 != '' OR json_extract(event, '$.from') = ?3) ORDER BY created_at DESC LIMIT 200`,
+    )
+      .bind(me.id, group, from)
+      .all<{ event: string }>();
+    return json({ receipts: r.results.map((x) => JSON.parse(x.event)).map((e) => ({ from: e.from, msgIds: e.msgIds, status: e.status })) });
   }
 
   if (m === 'POST' && p === '/v1/typing') {

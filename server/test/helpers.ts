@@ -21,9 +21,19 @@ export async function call(method: string, path: string, body?: unknown, u?: { t
 
 /** Runs SQL directly on the test database. */
 export function sql<T = Record<string, unknown>>(q: string): T[] {
-  const out = execFileSync('npx', ['wrangler', 'd1', 'execute', 'baatly-db', '--local', '--json', '--config', '.test.toml', '--persist-to', process.env.BAATLY_TEST_DIR!, '--command', q], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-  }).toString();
+  const run = () =>
+    execFileSync('npx', ['wrangler', 'd1', 'execute', 'baatly-db', '--local', '--json', '--config', '.test.toml', '--persist-to', process.env.BAATLY_TEST_DIR!, '--command', q], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).toString();
+  let out = '';
+  // The running server can hold the database for a moment.
+  for (let i = 0; !out; i++) {
+    try {
+      out = run();
+    } catch (e) {
+      if (i === 2) throw e;
+    }
+  }
   return JSON.parse(out.slice(out.indexOf('[')))[0].results;
 }
 
