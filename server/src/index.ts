@@ -15,7 +15,7 @@ import {
 import type { AuthenticationResponseJSON, AuthenticatorTransportFuture, RegistrationResponseJSON } from '@simplewebauthn/server';
 
 import { publicPage } from './pages';
-import { TEST_LOGINS_A_DAY, checkOtp, demoMode, otpConfigured, sendOtp, testCode } from './otp';
+import { checkOtp, otpBy, sendOtp } from './otp';
 import {
   Env,
   HttpError,
@@ -115,21 +115,14 @@ async function otpSend(c: Ctx) {
       .first<{ n: number }>();
     if ((perIp?.n ?? 0) >= OTP_PER_IP_HOUR) throw new HttpError(429, 'TOO_MANY_OTP', 'Too many codes requested. Please try again later.');
   }
-  const fixed = testCode(c.env, phone) !== null;
-  if (fixed) {
-    const today = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM otp_requests WHERE phone = ? AND provider_ref = 'test' AND created_at > ?").bind(phone, t - 86_400_000).first<{ n: number }>();
-    if ((today?.n ?? 0) >= TEST_LOGINS_A_DAY) throw new HttpError(429, 'TOO_MANY_OTP', 'Too many codes requested. Please try again later.');
-  }
-  const ref = fixed
-    ? 'test'
-    : await sendOtp(c.env, phone).catch((e) => {
-        // Nobody new can join until this is fixed, and only the owner can top up: tell them, not more than every 6 hours.
-        if (e instanceof HttpError && e.status >= 500) {
-          const why = e.message.match(/\((SMS .*)\)$/)?.[1] ?? e.code;
-          c.later?.(limit(c.env, 'alert', 'sms', 1, 6 * 3600).then(() => mail(c.env, '[BAATLY alert] Login codes are not being sent', `<p>${esc(why)}</p><p>"insufficient credits" means the SMS balance is empty: top it up at your SMS company.</p>`), () => {}));
-        }
-        throw e;
-      });
+  const ref = await sendOtp(c.env, phone).catch((e) => {
+    // Nobody new can join until this is fixed, and only the owner can top up: tell them, not more than every 6 hours.
+    if (e instanceof HttpError && e.status >= 500) {
+      const why = e.message.match(/\((SMS .*)\)$/)?.[1] ?? e.code;
+      c.later?.(limit(c.env, 'alert', 'sms', 1, 6 * 3600).then(() => mail(c.env, '[BAATLY alert] Login codes are not being sent', `<p>${esc(why)}</p><p>"insufficient credits" means the SMS balance is empty: top it up at your SMS company.</p>`), () => {}));
+    }
+    throw e;
+  });
   const requestId = randomId();
   await c.env.DB.prepare('INSERT INTO otp_requests (id, phone, ip, provider_ref, created_at) VALUES (?,?,?,?,?)')
     .bind(requestId, phone, ip, ref, t)
@@ -150,7 +143,7 @@ async function otpVerify(c: Ctx) {
   const counted = await c.env.DB.prepare('UPDATE otp_requests SET attempts = attempts + 1 WHERE id = ? AND attempts < ? RETURNING attempts').bind(r.id, OTP_MAX_ATTEMPTS).first();
   if (!counted) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many wrong attempts. Request a new code.');
 
-  const result = r.provider_ref === 'test' ? (testCode(c.env, r.phone) === code ? 'ok' : 'wrong') : await checkOtp(c.env, r.provider_ref, code);
+  const result = await checkOtp(c.env, r.provider_ref, r.phone, code);
   if (result === 'expired') throw new HttpError(400, 'OTP_EXPIRED', 'Code expired. Request a new one.');
   if (result !== 'ok') throw new HttpError(400, 'WRONG_OTP', 'Incorrect code');
   await c.env.DB.prepare('UPDATE otp_requests SET verified = 1 WHERE id = ?').bind(r.id).run();
@@ -499,7 +492,7 @@ async function route(c: Ctx): Promise<Response> {
   if (m === 'GET' && p === '/') {
     // Asks the database too: "running" is no use if nothing can be read.
     await c.env.DB.prepare('SELECT COUNT(*) FROM (SELECT 1 FROM users LIMIT 1)').first();
-    return json({ name: 'baatly-api', ok: true, version: c.env.VERSION?.id ?? '', maps: mapsConfigured(c.env), otp: otpConfigured(c.env) ? 'messagecentral' : demoMode(c.env) ? 'demo' : 'not-configured', push: pushConfigured(c.env), media: mediaConfigured(c.env), rpId: url.hostname });
+    return json({ name: 'baatly-api', ok: true, version: c.env.VERSION?.id ?? '', maps: mapsConfigured(c.env), otp: otpBy(c.env), push: pushConfigured(c.env), media: mediaConfigured(c.env), rpId: url.hostname });
   }
   if (p.startsWith('/v1/auth/') || p === '/v1/username/available') {
     const ip = clientIp(c.req);

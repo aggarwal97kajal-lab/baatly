@@ -97,7 +97,7 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
   if (m === 'POST' && g[2]) {
     const b = await readJson<{ action: string; data?: string }>(c.req);
     const action = String(b.action ?? '');
-    if (!['answer', 'ice', 'end', 'reject', 'ringing', 'busy', 'reoffer', 'reanswer', 'cam'].includes(action)) throw new HttpError(400, 'BAD_ACTION');
+    if (!['answer', 'ice', 'end', 'reject', 'ringing', 'busy', 'reoffer', 'reanswer', 'cam', 'hold'].includes(action)) throw new HttpError(400, 'BAD_ACTION');
     if (action === 'answer') await env.DB.prepare("UPDATE calls SET status = 'answered', answered_at = ? WHERE id = ?").bind(t, call.id).run();
     if (action === 'reject' || action === 'busy') await env.DB.prepare("UPDATE calls SET status = 'rejected', ended_at = ? WHERE id = ?").bind(t, call.id).run();
     if (action === 'end') {

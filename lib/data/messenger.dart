@@ -227,6 +227,7 @@ class Messenger {
       await StatusService.instance.restore(uid);
     }
     _paused = false;
+    await _loadWaiting();
     unawaited(_connect());
     unawaited(SideLinks.instance.start());
     unawaited(Push.instance.start());
@@ -469,6 +470,7 @@ class Messenger {
           fromMe: true,
           time: DateTime.fromMillisecondsSinceEpoch(j['ts'] as int),
           status: MsgStatus.sent,
+          expiresAt: ((j['ttl'] as int?) ?? 0) > 0 ? DateTime.fromMillisecondsSinceEpoch((j['ts'] as int) + (j['ttl'] as int) * 1000) : null,
         )..topic = chat.takeTopic(j['tp']));
         chat.messages.sort((a, b) => a.time.compareTo(b.time));
       }
@@ -523,6 +525,8 @@ class Messenger {
     Push.instance.forget();
     _peers.clear();
     _handled.clear();
+    _receipts.clear();
+    _controls.clear();
   }
 
   void pause() {
@@ -729,6 +733,7 @@ class Messenger {
             final m = _find(ev['msgId'] as String? ?? '');
             if (m != null && m.fromMe && m.status == MsgStatus.sent) {
               m.status = MsgStatus.sending;
+              m.error = _whyNot('${ev['error']}');
               _s.changed();
             }
             return;
@@ -808,7 +813,7 @@ class Messenger {
         next = d['next'] as String?;
       }
       for (final c in _s.chats.where((c) => c.isReal).toList()) {
-        for (final m in c.messages.where((m) => m.fromMe && m.status == MsgStatus.sending && !m.busy && m.media?['paused'] != true).toList()) {
+        for (final m in c.messages.where((m) => m.fromMe && m.status == MsgStatus.sending && m.error == null && !m.busy && m.media?['paused'] != true).toList()) {
           // Files go in the background so text messages aren't stuck behind them.
           if (_fileKinds.contains(m.kind)) {
             unawaited(_deliver(c, m));
@@ -818,6 +823,8 @@ class Messenger {
         }
       }
       await _retryRecalls();
+      await _flushControls();
+      await _flushReceipts();
       for (final id in _unsentReactions.toList()) {
         final m = _find(id);
         if (m == null) {
@@ -1288,7 +1295,7 @@ class Messenger {
       ttl = (plain['ttl'] as int?) ?? 0;
       md = (plain['md'] as Map?)?.cast<String, dynamic>();
       for (final k in const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'rx', 'ss']) {
-        if (plain.containsKey(k)) control = {k: plain[k]};
+        if (plain.containsKey(k)) control = {k: plain[k], if (ts is int) 'ts': ts}; // done then, maybe sent later
       }
       if (plain['tpc'] is Map) control = {'tpc': plain['tpc']};
       tag = plain['tp'];
@@ -1577,7 +1584,100 @@ class Messenger {
   Future<void> _receipt(String to, List<String> ids, String status, {String? group}) async {
     try {
       await Api.instance.request('POST', '/v1/receipts', {'to': to, 'msgIds': ids, 'status': status, if (group != null) 'group': group});
+    } catch (e) {
+      if (!_forGood(e)) _keepReceipt(to, ids, status, group);
+    }
+  }
+
+  // ------------------------------------------------------------------ waiting for a connection
+  /// The server said no, and will say so again: not worth repeating.
+  static bool _forGood(Object e) => e is ApiException && e.status >= 400 && e.status < 500 && !const {401, 408, 425, 429}.contains(e.status);
+
+  /// Ticks to give when we are online again, and changes made meanwhile (edits, votes,
+  /// checklists, hisaab...). Both are kept on this phone, so closing BAATLY loses nothing.
+  final _receipts = <Map<String, dynamic>>[], _controls = <Map<String, dynamic>>[];
+
+  Future<void> _loadWaiting() async {
+    final uid = _uid;
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (_uid != uid) return;
+      List<Map<String, dynamic>> saved(String k) => [for (final x in p.getStringList('${k}_$uid') ?? const <String>[]) jsonDecode(x) as Map<String, dynamic>];
+      _receipts.insertAll(0, saved('receipts'));
+      _controls.insertAll(0, saved('controls'));
     } catch (_) {}
+  }
+
+  Future<void> _saveWaiting(String k, List<Map<String, dynamic>> list) async {
+    final uid = _uid;
+    final out = [for (final x in list) jsonEncode(x)];
+    try {
+      final p = await SharedPreferences.getInstance();
+      await (out.isEmpty ? p.remove('${k}_$uid') : p.setStringList('${k}_$uid', out));
+    } catch (_) {}
+  }
+
+  void _keepReceipt(String to, List<String> ids, String status, String? group) {
+    final same = _receipts.where((x) => x['to'] == to && x['st'] == status && x['g'] == group).firstOrNull;
+    if (same != null) {
+      same['ids'] = <String>{...(same['ids'] as List).cast<String>(), ...ids}.toList();
+    } else {
+      _receipts.add({'to': to, 'ids': ids, 'st': status, if (group != null) 'g': group});
+    }
+    unawaited(_saveWaiting('receipts', _receipts));
+  }
+
+  Future<void> _flushReceipts() async {
+    if (_receipts.isEmpty) return;
+    final list = _receipts.toList();
+    _receipts.clear();
+    for (final x in list) {
+      final ids = (x['ids'] as List).cast<String>();
+      // The server takes a limited number at once.
+      for (var i = 0; i < ids.length; i += 100) {
+        await _receipt(x['to'] as String, ids.sublist(i, min(i + 100, ids.length)), x['st'] as String, group: x['g'] as String?);
+      }
+    }
+    await _saveWaiting('receipts', _receipts);
+  }
+
+  /// A change to something already in the chat. In order, and again later if there is no connection.
+  Future<void> _tell(Chat chat, Map<String, dynamic> payload, {String? onlyTo}) async {
+    if (!chat.isReal || chat.isNotes || chat.isBroadcast) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _controls.add({'chat': chat.id, 'id': _newId(), 'at': now, 'p': {...payload, 'ts': now}, if (onlyTo != null) 'to': onlyTo});
+    if (_controls.length > 300) _controls.removeAt(0);
+    await _saveWaiting('controls', _controls);
+    await _flushControls();
+  }
+
+  bool _telling = false;
+  Future<void> _flushControls() async {
+    if (_telling) return;
+    _telling = true;
+    final uid = _uid;
+    try {
+      var i = 0;
+      while (_uid == uid && i < _controls.length) {
+        final x = _controls[i];
+        final chat = _s.chats.where((c) => c.id == x['chat']).firstOrNull;
+        final old = DateTime.now().millisecondsSinceEpoch - (x['at'] as int) > const Duration(days: 3).inMilliseconds;
+        var done = chat == null || chat.left || old;
+        if (!done) {
+          try {
+            done = await _sendPayload(chat, x['id'] as String, (x['p'] as Map).cast<String, dynamic>(), silent: true, onlyTo: x['to'] as String?);
+          } catch (e) {
+            if (!_forGood(e)) break;
+            done = true;
+          }
+        }
+        if (_uid != uid) break;
+        done ? _controls.remove(x) : i++; // no key of theirs yet: the others needn't wait for that
+      }
+    } finally {
+      _telling = false;
+    }
+    if (_uid == uid) await _saveWaiting('controls', _controls);
   }
 
   // ------------------------------------------------------------------ outgoing
@@ -1685,6 +1785,29 @@ class Messenger {
     }
   }
 
+  static String _whyNot(String code) => switch (code) {
+        'ADMINS_ONLY_MESSAGES' => 'Only admins can send messages to this group.',
+        'NOT_IN_GROUP' => "You're no longer in this group.",
+        'USER_NOT_FOUND' => 'This person is no longer on BAATLY.',
+        'MESSAGE_TOO_LARGE' => 'This message is too long to send.',
+        _ => "This message couldn't be sent.",
+      };
+
+  /// "Not sent. Tap to try again."
+  Future<void> retry(Chat chat, Message m) async {
+    if (m.error == null || m.busy) return;
+    m.error = null;
+    _s.changed();
+    await _deliver(chat, m);
+  }
+
+  void _failed(Message m, String why) {
+    if (m.status != MsgStatus.sending) return;
+    m.error = why;
+    _s.changed();
+    unawaited(_saveNow());
+  }
+
   Future<void> _deliver(Chat chat, Message m) async {
     if (chat.request) unawaited(acceptRequest(chat).then((_) {}, onError: (_) {})); // writing back is accepting
     if (chat.isBroadcast) {
@@ -1710,11 +1833,22 @@ class Messenger {
         if (chat.topicById(m.topic) != null) 'tp': chat.topicById(m.topic)!.tag,
         if (m.media != null) 'md': ({...m.media!}..removeWhere((k, _) => const {'orig', 'tr', 'tx', 'sched', 'paused'}.contains(k) || Capsules.localKeys.contains(k))),
       });
-      if (!ok) return;
+      if (!ok) {
+        // They have no key yet: their phone may still be setting BAATLY up. Not for ever, though.
+        if (chat.left) {
+          _failed(m, _whyNot('NOT_IN_GROUP'));
+        } else if (DateTime.now().difference(m.time) > const Duration(days: 1)) {
+          _failed(m, "Their phone can't receive messages yet.");
+        }
+        return;
+      }
       if (m.status == MsgStatus.sending) m.status = MsgStatus.sent;
       _s.changed();
-    } catch (_) {
-      // Stays "sending" (clock icon); retried when the connection comes back.
+    } on FileSystemException {
+      _failed(m, 'The file is no longer on this phone.');
+    } catch (e) {
+      // No connection: stays "sending" (clock icon) and goes out when it's back.
+      if (_forGood(e)) _failed(m, (e as ApiException).message);
     }
   }
 
@@ -2064,7 +2198,7 @@ class Messenger {
       final v = (c['edit'] as Map).cast<String, dynamic>();
       final m = _find(v['id'] as String? ?? '');
       // Only the sender can edit, and only for a short while.
-      if (m != null && !m.fromMe && !m.deleted && (m.from == null || m.from == from) && at.difference(m.time).inMinutes < 20) {
+      if (m != null && !m.fromMe && !m.deleted && (m.from == null || m.from == from) && _inTime(m, at, c['ts'], 20)) {
         m.text = (v['t'] as String? ?? m.text);
         (m.media ??= <String, dynamic>{})['ed'] = true;
       }
@@ -2138,10 +2272,7 @@ class Messenger {
     m.text = text;
     (m.media ??= <String, dynamic>{})['ed'] = true;
     _s.changed();
-    if (!chat.isReal) return;
-    try {
-      await _sendPayload(chat, _newId(), {'edit': {'id': m.id, 't': text}, 'ts': DateTime.now().millisecondsSinceEpoch}, silent: true);
-    } catch (_) {}
+    await _tell(chat, {'edit': {'id': m.id, 't': text}});
   }
 
   Future<void> deleteForEveryone(Chat chat, Message m) async {
@@ -2235,25 +2366,16 @@ class Messenger {
     _s.changed();
     final sender = m.from ?? chat.peerId;
     if (sender == null) return;
-    try {
-      await _sendPayload(chat, _newId(), {'opened': m.id}, silent: true, onlyTo: sender);
-    } catch (_) {}
+    await _tell(chat, {'opened': m.id}, onlyTo: sender);
   }
 
   // ------------------------------------------------------------------ shared checklist + hisaab
-  Future<void> _shareOp(Chat chat, Map<String, dynamic> payload) async {
-    if (!chat.isReal || chat.isNotes || chat.isBroadcast) return;
-    try {
-      await _sendPayload(chat, _newId(), payload, silent: true);
-    } catch (_) {}
-  }
-
   /// Checklist: op 'tick' | 'untick' | 'add' (+ text) | 'rm'.
   void checklistOp(Chat chat, Message m, String op, String itemId, {String text = ''}) {
     final v = {'m': m.id, 'op': op, 'i': itemId, if (text.isNotEmpty) 't': text};
     _applyChecklist(_uid ?? 'me', m, v);
     _s.changed();
-    unawaited(_shareOp(chat, {'cl': v}));
+    unawaited(_tell(chat, {'cl': v}));
   }
 
   void _applyChecklist(String from, Message m, Map<String, dynamic> v) {
@@ -2280,7 +2402,7 @@ class Messenger {
     final v = {'m': m.id, 'op': op, 'e': e};
     _applyLedger(_uid ?? 'me', m, v);
     _s.changed();
-    unawaited(_shareOp(chat, {'hs': v}));
+    unawaited(_tell(chat, {'hs': v}));
   }
 
   void _applyLedger(String from, Message m, Map<String, dynamic> v) {
@@ -2319,10 +2441,7 @@ class Messenger {
     votes[_uid ?? 'me'] = choices;
     m.media!['votes'] = votes;
     _s.changed();
-    if (!chat.isReal) return;
-    try {
-      await _sendPayload(chat, _newId(), {'vote': {'m': m.id, 'c': choices}}, silent: true);
-    } catch (_) {}
+    await _tell(chat, {'vote': {'m': m.id, 'c': choices}});
   }
 
   /// Location / contact / event / poll: no file, just details.

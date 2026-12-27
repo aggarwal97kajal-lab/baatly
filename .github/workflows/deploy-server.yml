@@ -79,6 +79,7 @@ jobs:
       - name: Set secrets
         if: steps.cf.outputs.ok == 'true'
         env:
+          STARTMESSAGING_KEY: ${{ secrets.STARTMESSAGING_KEY }}
           MC_CUSTOMER_ID: ${{ secrets.MC_CUSTOMER_ID }}
           MC_PASSWORD: ${{ secrets.MC_PASSWORD }}
           FCM_SERVICE_ACCOUNT: ${{ secrets.FCM_SERVICE_ACCOUNT }}
@@ -88,13 +89,14 @@ jobs:
           KLIPY_KEY: ${{ secrets.KLIPY_KEY }}
           OLA_MAPS_KEY: ${{ secrets.OLA_MAPS_API_KEY }}
           ADMIN_PHONES: ${{ secrets.ADMIN_PHONES }}
-          TEST_LOGIN: ${{ secrets.TEST_LOGIN }}
         run: |
           # Without this list we can't tell whether SERVER_SECRET exists; stop rather than replace it.
           HAVE=$(npx wrangler secret list --format json)
           node ops/secrets.mjs "$HAVE" /tmp/s.json
           npx wrangler secret bulk /tmp/s.json
           rm -f /tmp/s.json
+          # The test login is gone for good.
+          case "$HAVE" in *'"TEST_LOGIN"'*) npx wrangler secret delete TEST_LOGIN < /dev/null || echo "::warning::TEST_LOGIN is still stored (unused)";; esac
       - name: Check the live server
         id: smoke
         if: steps.cf.outputs.ok == 'true'

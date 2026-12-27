@@ -11,13 +11,13 @@ export interface Env {
   ANDROID_PACKAGE: string;
   ANDROID_CERT_SHA256: string; // colon-separated hex, comma-separated if several
   // secrets (wrangler secret put)
+  STARTMESSAGING_KEY?: string; // SMS codes for +91; Message Central is the spare
+  STARTMESSAGING_BASE?: string; // tests only
   MC_CUSTOMER_ID?: string;
   MC_PASSWORD?: string;
-  DEMO_OTP?: string;
+  DEMO_OTP?: string; // tests only: code 123456
   TRUECALLER_CLIENT_ID?: string; // public, wrangler.toml
   TRUECALLER_BASE?: string; // tests only
-  /** The owner's own phones while no SMS can be sent: "+919999999999=123456, ...". See otp.ts. */
-  TEST_LOGIN?: string;
   FCM_SERVICE_ACCOUNT?: string;
   TURN_KEY_ID?: string; // Cloudflare Realtime TURN (optional)
   KLIPY_KEY?: string; // KLIPY GIF/sticker search (optional)

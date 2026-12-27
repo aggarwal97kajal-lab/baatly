@@ -43,6 +43,8 @@ class Message {
   String? mediaPath;
   /// Media details sent inside the encrypted message (id, key, name, size, thumb…).
   Map<String, dynamic>? media;
+  /// Couldn't be sent and won't be by itself: why. Tapping it tries again.
+  String? error;
   /// Upload/download in progress (not saved).
   bool busy = false;
   /// 0..1 while uploading/downloading, null when unknown.
@@ -89,6 +91,7 @@ class Message {
         if (readBy.isNotEmpty) 'rb': readBy.toList(),
         if (receiptAt.isNotEmpty) 'ra': receiptAt,
         if (topic != null) 'tpc': topic,
+        if (error != null) 'er': error,
       };
 
   /// Nothing in it at all: an instruction that an older BAATLY took for a message.
@@ -96,6 +99,7 @@ class Message {
 
   factory Message.fromJson(Map<String, dynamic> j) => _heal(_fromJson(j))
     ..topic = j['tpc'] as String?
+    ..error = j['er'] as String?
     ..from = j['f'] as String?
     ..deleted = j['dl'] == true
     ..reactions.addAll({for (final e in ((j['rx'] as Map?) ?? {}).entries) e.key.toString(): e.value.toString()})

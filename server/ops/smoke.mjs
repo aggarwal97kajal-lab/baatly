@@ -29,7 +29,7 @@ for (let i = 0; i < 8; i++) {
     times.sort((a, b) => a - b);
     console.log(`Healthy. login codes: ${h.otp}, push: ${h.push}, files: ${h.media}, maps: ${h.maps}`);
     console.log(`::notice::Live server healthy · p95 from GitHub ${Math.round(times[18])} ms · compression: ${br ?? 'none (answer too small)'} · login codes: ${h.otp} · maps: ${h.maps}`);
-    if (h.otp === 'demo') console.log('::warning::Login codes are in TEST mode: anyone can log in as any number with 123456.');
+    if (h.otp === 'demo') throw new Error('Login codes are in TEST mode: anyone could log in as any number.');
     process.exit(0);
   } catch (e) {
     last = e;

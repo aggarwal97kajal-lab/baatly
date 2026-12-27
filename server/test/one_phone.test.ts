@@ -4,11 +4,9 @@ import { call, login, User, wait } from './helpers';
 const socket = async (u: User) => {
   const w = new WebSocket('ws://127.0.0.1:8799/v1/ws', { headers: { authorization: `Bearer ${u.token}` } } as never);
   const got: string[] = [];
-  let closed = 0;
   w.onmessage = (e) => got.push(String(e.data));
-  w.onclose = (e) => (closed = e.code || 1);
   await new Promise((r, x) => ((w.onopen = r), (w.onerror = x)));
-  return { w, got, closed: () => closed };
+  return { w, got, closed: () => w.readyState >= 2 };
 };
 const pushedTo = async (msgId: string) =>
   ((await (await fetch('http://127.0.0.1:8796/pushes')).json()) as { token: string; data: Record<string, string> }[]).filter((x) => x.data.msgId === msgId).map((x) => x.token);
@@ -22,7 +20,7 @@ describe('one phone per number', () => {
     expect(fresh.id).toBe(old.id);
     await wait(300);
     expect(s.got.map((x) => JSON.parse(x).type)).toContain('signed_out');
-    expect(s.closed()).toBeGreaterThan(0);
+    expect(s.closed()).toBe(true);
     // The old phone can neither read, nor put its own key back.
     expect((await call('GET', '/v1/inbox', undefined, old)).status).toBe(401);
     expect((await call('PUT', '/v1/keys', { x25519: 'A'.repeat(43) }, old)).status).toBe(401);
@@ -41,15 +39,16 @@ describe('one phone per number', () => {
     // Someone else can't do it.
     await call('DELETE', `/v1/me/sessions/${id}`, undefined, b);
     await wait(200);
-    expect(sa.closed()).toBe(0);
+    expect(sa.closed()).toBe(false);
     expect((await call('GET', '/v1/me', undefined, a)).status).toBe(200);
     await call('DELETE', `/v1/me/sessions/${id}`, undefined, a);
     await wait(300);
-    expect(sa.closed()).toBeGreaterThan(0);
-    expect(sb.closed()).toBe(0);
+    expect(sa.closed()).toBe(true);
+    expect(sb.closed()).toBe(false);
     await call('POST', '/v1/messages', { to: a.id, msgId: 'op-2', body: 'x' }, b);
     await wait(1200);
     expect(await pushedTo('op-2')).toEqual([]);
+    expect(sa.got.some((x) => x.includes('op-2'))).toBe(false);
     sb.w.close();
   });
 

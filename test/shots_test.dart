@@ -120,16 +120,21 @@ void main() {
     add('Booked the hotel. Two rooms!', false, 'g');
     return c;
   }
-  one('01all', () => ChatScreen(chat: top()));
-  Finder bar(Finder f) => find.descendant(of: find.byType(TopicBar), matching: f);
-
-
-  testWidgets('ep', (t) async {
-    AppState.instance.username = 'sk.thakur33';
-    await shot(t, 'ep1', Scaffold(backgroundColor: Colors.black54, body: Align(alignment: Alignment.bottomCenter, child: Material(color: Colors.white, child: EditProfile(available: (u) async => false)))), then: () async {
-      await t.enterText(find.byKey(const ValueKey('username')), 'sk.thakur97');
-      await t.pump(const Duration(milliseconds: 500));
-      await t.pump(const Duration(milliseconds: 400));
-    });
-  });
+  CallSession held(bool cam) {
+    final x = CallSession(id: 'c1', peerId: AppState.instance.chats[0].peerId ?? 'p_s', peerName: 'Riya Sharma', outgoing: true, video: true, state: CallState.connected)
+      ..connectedAt = DateTime.now().subtract(const Duration(minutes: 3))
+      ..remoteVideo = true
+      ..peerHeld = true;
+    return x;
+  }
+  one('hold1', () => CallScreen(session: held(false)));
+  one('hold2', () => CallScreen(session: held(false)..peerHeld = false..lost = DateTime.now()));
+  Chat bad() {
+    final x = top(group: true);
+    x.messages.removeWhere((m) => m.id == 'im');
+    x.messages.add(Message(id: 'e1', text: 'Kal sab log 9 baje milte hain', fromMe: true, time: DateTime.now(), status: MsgStatus.sending)..error = 'Only admins can send messages to this group.');
+    return x;
+  }
+  one('notsent', () => ChatScreen(chat: bad()));
+  one('notsent_dark', () => ChatScreen(chat: bad()), dark: true);
 }

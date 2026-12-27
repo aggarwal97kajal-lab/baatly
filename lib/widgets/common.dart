@@ -117,10 +117,12 @@ class Ticks extends StatelessWidget {
   final MsgStatus status;
   final Color color;
   final Color readColor;
-  const Ticks({super.key, required this.status, required this.color, this.readColor = kReadBlue});
+  final bool failed;
+  const Ticks({super.key, required this.status, required this.color, this.readColor = kReadBlue, this.failed = false});
 
   @override
   Widget build(BuildContext context) {
+    if (failed) return Icon(Icons.error_outline_rounded, size: 14, color: color);
     switch (status) {
       case MsgStatus.sending:
         return Icon(Icons.schedule_rounded, size: 13, color: color.withOpacity(0.8));

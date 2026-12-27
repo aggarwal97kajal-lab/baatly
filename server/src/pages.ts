@@ -47,7 +47,7 @@ const PRIVACY = `<h1>Privacy Policy</h1><p class="d">Last updated ${UPDATED}</p>
 <h2>How long</h2><p>Encrypted messages wait on our server until they are delivered, then they are removed. Encrypted photos and files stay up to 30 days, so they can still be downloaded. Stories go after 24 hours. Profile and account details stay until you change or delete them.</p>
 <h2>Who helps us</h2><p>These companies handle some data so that BAATLY works. We don't sell your data and there are no ads.</p>
 <ul><li>Cloudflare: our server and storage</li><li>Google: notifications (who wrote to you, and the message still encrypted), and your backup if you choose Google Drive</li>
-<li>Message Central, or another SMS company: your number, to send the sign-in code</li><li>Truecaller: if you choose to sign in with it, it gives us your verified number and name</li>
+<li>StartMessaging or Message Central (SMS companies): your number, to send the sign-in code</li><li>Truecaller: if you choose to sign in with it, it gives us your verified number and name</li>
 <li>Ola Maps: the map areas you look at when you use a map</li><li>Klipy: what you type when you search for GIFs</li><li>Resend: help requests you send us by e-mail</li></ul>
 <h2>Your choices</h2>
 <ul><li>In Privacy you decide who sees your number, last seen, photo, about and stories, and whether people can find you by username.</li>

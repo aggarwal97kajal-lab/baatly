@@ -45,9 +45,10 @@ class GroupCallScreen extends StatelessWidget {
               _Tile(
                 name: Messenger.instance.nameFor(p.id),
                 id: p.id,
-                renderer: s.video && p.hasVideo && p.connected ? p.view : null,
+                renderer: s.video && p.hasVideo && p.connected && !p.held ? p.view : null,
                 audio: p.viewReady ? p.view : null,
                 connecting: !p.connected,
+                held: p.held && p.connected,
               ),
           ];
 
@@ -130,8 +131,8 @@ class _Tile extends StatelessWidget {
   final RTCVideoRenderer? renderer;
   /// Audio-only people still need their stream attached to play sound.
   final RTCVideoRenderer? audio;
-  final bool mirror, muted, connecting;
-  const _Tile({required this.name, required this.id, this.renderer, this.audio, this.mirror = false, this.muted = false, this.connecting = false});
+  final bool mirror, muted, connecting, held;
+  const _Tile({required this.name, required this.id, this.renderer, this.audio, this.mirror = false, this.muted = false, this.connecting = false, this.held = false});
 
   @override
   Widget build(BuildContext context) {
@@ -162,7 +163,7 @@ class _Tile extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(8)),
-                child: Text(connecting ? '$name · connecting…' : name,
+                child: Text(connecting ? '$name · connecting…' : held ? '$name · on hold' : name,
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12.5)),
               ),
             ),

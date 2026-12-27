@@ -60,6 +60,17 @@ class CallSession extends ChangeNotifier {
   /// The other side's picture is their screen (shown whole, not cropped).
   bool remoteScreen = false;
   MediaStream? screen;
+  /// Video call and I left BAATLY: no picture and no sound either way until I'm back.
+  bool held = false;
+  /// The same, on their phone.
+  bool peerHeld = false;
+  /// The connection broke at this moment and we are trying to get it back.
+  DateTime? lost;
+  Timer? _mend;
+  int _offerNo = 0;
+
+  /// There is a picture to stop: my camera or theirs is on.
+  bool get hasPicture => (local?.getVideoTracks().isNotEmpty == true && !cameraOff) || remoteVideo;
 
   CallSession({required this.id, required this.peerId, required this.peerName, required this.outgoing, required this.video, required this.state});
 
@@ -68,7 +79,7 @@ class CallSession extends ChangeNotifier {
         CallState.ringing => 'Ringing…',
         CallState.incoming => share ? 'Wants to show you their screen' : video ? 'Incoming video call' : 'Incoming voice call',
         CallState.connecting => 'Connecting…',
-        CallState.connected => _dur(),
+        CallState.connected => lost != null ? 'Reconnecting…' : held || peerHeld ? 'On hold' : _dur(),
         CallState.ended => endReason.isEmpty ? 'Call ended' : endReason,
       };
 
@@ -160,11 +171,95 @@ class CallService {
         s._tick = Timer.periodic(const Duration(seconds: 1), (_) => s.changed());
         s.changed();
         if (s.share && s.outgoing) unawaited(_autoShare(s));
+      } else if (st == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        _mended(s);
+      } else if (s.state == CallState.connected &&
+          (st == RTCPeerConnectionState.RTCPeerConnectionStateFailed || st == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected)) {
+        _broken(s);
       } else if (st == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
         unawaited(hangUp(reason: "Couldn't connect"));
       }
     };
     speaker(s, s.video);
+  }
+
+  // ---------------------------------------------------------------- lost connection
+  static const _giveUp = Duration(seconds: 40);
+
+  /// Wi-Fi to mobile data, a lift, a tunnel: find a new way to the other phone instead of ending the call.
+  /// Only the one who called asks for it, so the two phones never ask at the same time.
+  void _broken(CallSession s) {
+    if (s.lost != null || current != s) return;
+    s.lost = DateTime.now();
+    s.changed();
+    var turn = 0;
+    s._mend = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (current != s || s.state != CallState.connected || s.lost == null) {
+        s._mend?.cancel();
+        return;
+      }
+      if (DateTime.now().difference(s.lost!) > _giveUp) {
+        s._mend?.cancel();
+        unawaited(hangUp(reason: 'Connection lost'));
+        return;
+      }
+      // After 2 seconds (it often comes back by itself), then every 6.
+      if (s.outgoing && turn++ % 3 == 0) unawaited(_newRoute(s));
+    });
+  }
+
+  void _mended(CallSession s) {
+    if (s.lost == null) return;
+    s.lost = null;
+    s._mend?.cancel();
+    // They may have missed it while the connection was gone.
+    unawaited(_signal(s, 'hold', s.held ? 'on' : 'off'));
+    s.changed();
+  }
+
+  Future<void> _newRoute(CallSession s) async {
+    try {
+      await s.pc!.restartIce();
+      await _reoffer(s);
+    } catch (_) {}
+  }
+
+  /// A new offer in a running call. Numbered, so a late answer to an earlier one is not used.
+  Future<void> _reoffer(CallSession s) async {
+    final n = ++s._offerNo;
+    final offer = await s.pc!.createOffer();
+    await s.pc!.setLocalDescription(offer);
+    final d = jsonDecode(await _gathered(s.pc!)) as Map<String, dynamic>;
+    if (current != s || n != s._offerNo) return;
+    await _signal(s, 'reoffer', jsonEncode({...d, 'n': n}));
+  }
+
+  // -------------------------------------------------------------------- hold
+  /// BAATLY left the screen, or came back to it. A video call waits meanwhile, unless
+  /// I'm showing my screen: then being in another app is the point of it.
+  void onScreen(bool on) {
+    final s = current;
+    if (s == null || s.state != CallState.connected) return;
+    if (!on && (s.held || s.sharing || s.share || !s.hasPicture)) return;
+    if (on && !s.held) return;
+    s.held = !on;
+    _applyTracks(s);
+    s.changed();
+    unawaited(_signal(s, 'hold', on ? 'off' : 'on'));
+  }
+
+  void _applyTracks(CallSession s) {
+    try {
+      for (final t in s.local?.getAudioTracks() ?? <MediaStreamTrack>[]) {
+        t.enabled = !s.muted && !s.held;
+      }
+      for (final t in s.local?.getVideoTracks() ?? <MediaStreamTrack>[]) {
+        t.enabled = !s.cameraOff && !s.held;
+      }
+      for (final t in s.remoteView.srcObject?.getAudioTracks() ?? <MediaStreamTrack>[]) {
+        t.enabled = !s.held;
+      }
+    } catch (_) {}
   }
 
   /// Waits for ICE candidates so one offer/answer is enough (no trickle).
@@ -316,8 +411,12 @@ class CallService {
         }
       case 'reoffer':
         unawaited(_onReoffer(s, ev['data'] as String));
+      case 'hold':
+        s.peerHeld = ev['data'] == 'on';
+        s.changed();
       case 'reanswer':
         final d = jsonDecode(ev['data'] as String) as Map<String, dynamic>;
+        if (d['n'] is int && d['n'] != s._offerNo) return; // to an earlier offer
         unawaited(s.pc?.setRemoteDescription(RTCSessionDescription(d['sdp'] as String, d['type'] as String)));
       case 'cam':
         s.remoteVideo = ev['data'] != 'off';
@@ -437,9 +536,7 @@ class CallService {
     final s = current;
     if (s == null) return;
     s.muted = !s.muted;
-    for (final t in s.local?.getAudioTracks() ?? <MediaStreamTrack>[]) {
-      t.enabled = !s.muted;
-    }
+    _applyTracks(s);
     s.changed();
   }
 
@@ -460,9 +557,7 @@ class CallService {
     final tracks = s.local!.getVideoTracks();
     if (tracks.isNotEmpty) {
       s.cameraOff = !s.cameraOff;
-      for (final t in tracks) {
-        t.enabled = !s.cameraOff;
-      }
+      _applyTracks(s);
       s.changed();
       unawaited(_signal(s, 'cam', s.cameraOff ? 'off' : 'on'));
       return;
@@ -481,9 +576,7 @@ class CallService {
       if (!s.speaker) speaker(s, true);
       unawaited(CallKeeper.start(s.peerName, video: true)); // the camera too, from now on
       s.changed();
-      final offer = await s.pc!.createOffer();
-      await s.pc!.setLocalDescription(offer);
-      await _signal(s, 'reoffer', await _gathered(s.pc!));
+      await _reoffer(s);
       unawaited(_signal(s, 'cam', 'on'));
     } catch (_) {}
   }
@@ -507,9 +600,7 @@ class CallService {
         await vs.replaceTrack(track);
       } else {
         await s.pc!.addTrack(track, s.local!);
-        final offer = await s.pc!.createOffer();
-        await s.pc!.setLocalDescription(offer);
-        await _signal(s, 'reoffer', await _gathered(s.pc!));
+        await _reoffer(s);
       }
       track.onEnded = () => unawaited(stopScreenShare());
       s.sharing = true;
@@ -552,7 +643,8 @@ class CallService {
       await s.pc!.setRemoteDescription(RTCSessionDescription(o['sdp'] as String, o['type'] as String));
       final answer = await s.pc!.createAnswer();
       await s.pc!.setLocalDescription(answer);
-      await _signal(s, 'reanswer', await _gathered(s.pc!));
+      final d = jsonDecode(await _gathered(s.pc!)) as Map<String, dynamic>;
+      await _signal(s, 'reanswer', jsonEncode({...d, if (o['n'] != null) 'n': o['n']}));
     } catch (_) {}
   }
 
@@ -600,6 +692,7 @@ class CallService {
     unawaited(CallKeeper.stop());
     s._ringTimer?.cancel();
     s._tick?.cancel();
+    s._mend?.cancel();
     if (!remote) unawaited(_signal(s, 'end'));
     if (s.sharing) {
       s.sharing = false;
