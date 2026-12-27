@@ -148,6 +148,10 @@ class Chat {
   String? pinnedId;
   /// Hidden behind fingerprint in "Locked chats".
   bool locked = false;
+  /// Their username, when they show me one.
+  String username = '';
+  /// They found me by my username and I haven't accepted yet.
+  bool request = false;
   /// In "Favourites" (chats filter + quick calls).
   bool favourite = false;
   /// Own colour / wallpaper for just this chat (null = app theme).
@@ -226,6 +230,8 @@ class Chat {
         'about': about,
         'peer': peerId,
         'phone': phone,
+        if (username.isNotEmpty) 'un': username,
+        if (request) 'rq': true,
         if (groupId != null) 'gid': groupId,
         if (isGroup) 'group': true,
         if (members.isNotEmpty) 'mem': members,
@@ -284,6 +290,8 @@ class Chat {
     c.sendMessages = j['sm'] as String? ?? 'all';
     c.pinnedId = j['pin'] as String?;
     c.locked = j['lk'] == true;
+    c.username = j['un'] as String? ?? '';
+    c.request = j['rq'] == true;
     // Until build 143 the colour and the photo shared one name, and the chat couldn't be read back.
     final tp = j['tp'];
     c.themePalette = tp is int ? tp : null;

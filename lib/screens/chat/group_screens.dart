@@ -300,6 +300,7 @@ class GroupInfoScreen extends StatelessWidget {
               ListTile(
                 leading: Avatar(initials: Messenger.initialsOf(ms.nameIn(chat, u)), colorIndex: u.length % 7, photo: u == me ? AppState.instance.myPhoto : ms.photoIn(chat, u), size: 42),
                 title: Text(u == me ? 'You' : ms.nameIn(chat, u), style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: u == me || ms.usernameOf(u).isEmpty ? null : Text('@${ms.usernameOf(u)}', style: TextStyle(color: bc.muted)),
                 trailing: chat.admins.contains(u)
                     ? Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

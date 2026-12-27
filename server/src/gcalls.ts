@@ -4,7 +4,7 @@ import { notify, pushConfigured } from './fcm';
 import { limit } from './safety';
 import { Env, HttpError, json, now, readJson } from './util';
 
-type Me = { id: string; name: string; phone: string };
+type Me = { id: string; name: string; username: string | null };
 type Ctx = { req: Request; env: Env; url: URL; later?: (p: Promise<unknown>) => void };
 
 /** Everyone sends to everyone, so keep it small enough for a phone. */

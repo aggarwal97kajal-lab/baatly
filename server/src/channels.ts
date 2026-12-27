@@ -3,7 +3,7 @@ import { limit } from './safety';
 import { enqueue } from './jobs';
 import { Env, HttpError, json, now, randomId, readJson } from './util';
 
-type Me = { id: string; name: string; phone: string };
+type Me = { id: string; name: string; username: string | null };
 type Ctx = { req: Request; env: Env; url: URL; later?: (p: Promise<unknown>) => void };
 type Ch = { id: string; name: string; description: string; owner: string; followers: number; last_post: number; created_at: number };
 

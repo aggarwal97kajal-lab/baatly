@@ -2,7 +2,7 @@ import { log } from './log';
 import { deleteOwnMedia } from './media';
 import { notify, pushConfigured } from './fcm';
 import { enqueue } from './jobs';
-import { cleanPrivacy, faceFor, photoViewers, presenceFor, publicView, publicViews, shownName } from './privacy';
+import { cleanPrivacy, faceFor, photoViewers, presenceFor, privacyOf, publicView, publicViews, shownName, waiting } from './privacy';
 import { blocked, limit } from './safety';
 import { Env, HttpError, fromB64url, json, now, randomId, readJson } from './util';
 
@@ -123,7 +123,9 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
       const chunk = phones.slice(i, i + 90);
       const q = `SELECT u.id, u.phone, u.name, u.username, u.about, u.photo_ver, u.cover_ver, k.x25519 FROM users u LEFT JOIN user_keys k ON k.user_id = u.id WHERE u.phone IN (${chunk.map(() => '?').join(',')})`;
       const r = await env.DB.prepare(q).bind(...chunk).all<{ id: string; about: string; photo_ver: number }>();
-      out.push(...(await publicViews(env, r.results, me.id)));
+      // They were found by their number, so whoever asks has it.
+      const views = await publicViews(env, r.results, me.id);
+      out.push(...views.map((v, n) => ({ ...v, phone: (r.results[n] as { phone?: string }).phone })));
     }
     // The uploaded phone book is not stored. We only remember which BAATLY
     // users are in it, so "My contacts" privacy options can be enforced.
@@ -144,7 +146,35 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     )
       .bind(...ids)
       .all<{ id: string; about: string; photo_ver: number }>();
-    return json({ users: await publicViews(env, r.results, me.id) });
+    const asks = await env.DB.prepare('SELECT from_id FROM dm_requests WHERE user_id = ? AND ok = 0 AND from_id IN (SELECT value FROM json_each(?))').bind(me.id, JSON.stringify(ids)).all<{ from_id: string }>();
+    const ask = new Set(asks.results.map((x) => x.from_id));
+    return json({ users: (await publicViews(env, r.results, me.id)).map((u) => (ask.has(u.id) ? { ...u, request: true } : u)) });
+  }
+
+  // Someone by their exact username. Only exact, and not often: nobody can collect a list of people.
+  if (m === 'GET' && p === '/v1/users/find') {
+    await limit(env, 'find', me.id, 60, 3600);
+    const u = (c.url.searchParams.get('u') ?? '').trim().toLowerCase().replace(/^@/, '');
+    if (!/^[a-z0-9._]{3,20}$/.test(u)) throw new HttpError(400, 'INVALID_USERNAME');
+    const row = await env.DB.prepare(
+      'SELECT u.id, u.phone, u.name, u.username, u.about, u.photo_ver, u.cover_ver, k.x25519 FROM users u LEFT JOIN user_keys k ON k.user_id = u.id WHERE u.username = ?',
+    )
+      .bind(u)
+      .first<{ id: string; username: string; about: string; photo_ver: number }>();
+    // The same answer whether there is no such person, they don't want to be found, or one blocked the other.
+    if (!row || row.id === me.id || (await blocked(env, me.id, row.id)) || !(await privacyOf(env, row.id)).find) throw new HttpError(404, 'USER_NOT_FOUND', 'Nobody has this username.');
+    if (!(await env.DB.prepare('SELECT 1 FROM user_contacts WHERE user_id = ? AND contact_id = ?').bind(row.id, me.id).first())) {
+      await env.DB.prepare('INSERT OR IGNORE INTO dm_requests (user_id, from_id, created_at) VALUES (?,?,?)').bind(row.id, me.id, now()).run();
+    }
+    // They were found by it, so it can be shown, whichever identity they use.
+    return json({ user: { ...(await publicView(env, row, me.id)), username: row.username } });
+  }
+
+  // "Accept" on a message request. Also when I write to them first.
+  const ac = p.match(/^\/v1\/users\/([\w-]+)\/accept$/);
+  if (m === 'POST' && ac) {
+    await env.DB.prepare('INSERT INTO dm_requests (user_id, from_id, ok, created_at) SELECT ?1, id, 1, ?3 FROM users WHERE id = ?2 ON CONFLICT(user_id, from_id) DO UPDATE SET ok = 1').bind(me.id, ac[1], now()).run();
+    return json({ ok: true });
   }
 
   const um = p.match(/^\/v1\/users\/([\w-]+)$/);
@@ -155,7 +185,8 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
       .bind(um[1])
       .first<{ id: string; about: string; photo_ver: number }>();
     if (!row) throw new HttpError(404, 'USER_NOT_FOUND');
-    return json({ user: await publicView(env, row, me.id) });
+    const [view, ask] = await Promise.all([publicView(env, row, me.id), waiting(env, me.id, row.id)]);
+    return json({ user: ask ? { ...view, request: true } : view });
   }
 
   const ph = p.match(/^\/v1\/users\/([\w-]+)\/photo$/);
@@ -189,9 +220,16 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
 
   const cv = p.match(/^\/v1\/users\/([\w-]+)\/cover$/);
   if (m === 'GET' && cv) {
-    const row = await env.DB.prepare('SELECT u.id, u.cover_ver, c.photo FROM users u JOIN covers c ON c.user_id = u.id WHERE u.id = ?').bind(cv[1]).first<{ id: string; cover_ver: number; photo: string }>();
-    if (!row || !(await publicView(env, { id: row.id, cover_ver: row.cover_ver }, me.id)).cover_ver) throw new HttpError(404, 'NO_COVER');
-    return json({ photo: row.photo, ver: row.cover_ver });
+    const row = await env.DB.prepare('SELECT id, cover_ver FROM users WHERE id = ?').bind(cv[1]).first<{ id: string; cover_ver: number }>();
+    const ver = row && (await publicView(env, row, me.id)).cover_ver;
+    if (!ver) throw new HttpError(404, 'NO_COVER');
+    const face = await faceFor(env, cv[1], me.id);
+    const got = await (face
+      ? env.DB.prepare('SELECT photo FROM identity_covers WHERE user_id = ? AND kind = ?').bind(cv[1], face.kind)
+      : env.DB.prepare('SELECT photo FROM covers WHERE user_id = ?').bind(cv[1])
+    ).first<{ photo: string }>();
+    if (!got) throw new HttpError(404, 'NO_COVER');
+    return json({ photo: got.photo, ver });
   }
 
   if (m === 'PUT' && p === '/v1/me/cover') {
@@ -256,7 +294,9 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
 
   if (m === 'PUT' && p === '/v1/me/privacy') {
     const b = await readJson<{ privacy: unknown }>(c.req);
+    // Older apps don't know about "find" and mustn't turn it back on.
     const v = cleanPrivacy(b.privacy);
+    if ((b.privacy as { find?: unknown } | null)?.find === undefined) v.find = (await privacyOf(env, me.id)).find;
     await env.DB.prepare('UPDATE users SET privacy = ? WHERE id = ?').bind(JSON.stringify(v), me.id).run();
     return json({ privacy: v });
   }
@@ -308,15 +348,16 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     const ev = await deliver(env, to, { type: 'msg', from: me.id, msgId, body, ...(b.silent ? { silent: true } : {}) });
     if (!b.silent && pushConfigured(env)) {
       const job = (async () => {
+        const [title, ask] = await Promise.all([shownName(env, me, to), waiting(env, to, me.id)]);
         await enqueue(
           env,
           [
             {
               t: 'notify',
-              body: 'New message',
+              body: ask ? 'Message request' : 'New message',
               // FCM data is limited to 4 KB; big ones (photos with previews) just say "New message".
-              data: { type: 'msg', chat: me.id, from: me.id, msgId, phone: me.phone, body: body.length < 3000 ? body : '' },
-              to: [{ user: to, title: await shownName(env, me, to), ev: ev.id }],
+              data: { type: 'msg', chat: me.id, from: me.id, msgId, body: body.length < 3000 ? body : '', ...(ask ? { req: '1' } : {}) },
+              to: [{ user: to, title, ev: ev.id }],
             },
           ],
           ev.live ? ACK_MS : 0,

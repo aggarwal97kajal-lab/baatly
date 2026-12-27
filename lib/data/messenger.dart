@@ -41,15 +41,18 @@ class Peer {
   String profile = '';
   int photoVer = 0;
   String? photo;
+  /// Shown instead of a number I may not see.
+  String username = '';
   /// The wide picture behind their photo.
   int coverVer = 0;
   String? cover;
   Peer(this.id, this.name, this.phone, this.about, this.key);
 
-  Map<String, dynamic> toJson() => {'name': name, 'phone': phone, 'about': about, 'key': key, 'pv': photoVer, 'photo': photo, if (coverVer > 0) 'cv': coverVer, if (cover != null) 'cover': cover, if (profile.isNotEmpty) 'pn': profile};
+  Map<String, dynamic> toJson() => {'name': name, 'phone': phone, 'about': about, 'key': key, 'pv': photoVer, 'photo': photo, if (coverVer > 0) 'cv': coverVer, if (cover != null) 'cover': cover, if (profile.isNotEmpty) 'pn': profile, if (username.isNotEmpty) 'un': username};
   factory Peer.fromJson(String id, Map<String, dynamic> j) =>
       Peer(id, j['name'] as String? ?? '', j['phone'] as String? ?? '', j['about'] as String? ?? '', j['key'] as String?)
         ..profile = j['pn'] as String? ?? ''
+        ..username = j['un'] as String? ?? ''
         ..photoVer = (j['pv'] as int?) ?? 0
         ..photo = j['photo'] as String?
         ..coverVer = (j['cv'] as int?) ?? 0
@@ -224,6 +227,7 @@ class Messenger {
     unawaited(StatusService.instance.refresh());
     unawaited(_pullPrivacy());
     ContactBook.instance.onLoaded = _applyProfileNames;
+    ContactBook.instance.onUsers = (l) => unawaited(_takeContacts(l));
     unawaited(Identities.instance.start(uid));
     _resumeLive();
     _closeOldScreens();
@@ -388,6 +392,31 @@ class Messenger {
     final mine = _s.myPhoto;
     if (mine != null && !File(mine).existsSync()) _s.myPhoto = null;
     _syncNotesProfile();
+  }
+
+  bool _takingContacts = false;
+
+  /// Photos of everyone in my phone book, before I open their chat.
+  Future<void> _takeContacts(List<Map<String, dynamic>> users) async {
+    if (_takingContacts) return;
+    _takingContacts = true;
+    final me = _uid;
+    // Without a photo here first.
+    final l = [...users]..sort((a, b) => (_peers[a['id']]?.photo == null ? 0 : 1).compareTo(_peers[b['id']]?.photo == null ? 0 : 1));
+    try {
+      for (var k = 0; k < l.length && _uid == me; k += 6) {
+        await Future.wait(l.skip(k).take(6).map((u) async {
+          try {
+            await _takePeer(u);
+          } catch (_) {}
+        }));
+      }
+    } finally {
+      _takingContacts = false;
+    }
+    if (_uid != me) return;
+    _s.changed();
+    _scheduleSave();
   }
 
   /// Everyone's latest name/about/photo, a few at a time so photos show up fast.
@@ -837,11 +866,13 @@ class Messenger {
   Future<Peer> _takePeer(Map<String, dynamic> u) async {
     final id = u['id'] as String;
     final p = _peers[id];
-    final phone = u['phone'] as String? ?? '';
+    final phone = _numberOf(p, u['phone'] as String? ?? '');
+    final username = u['username'] as String? ?? '';
     final profile = u['name'] as String? ?? '';
-    final name = ContactBook.instance.names[phone] ?? p?.name ?? (profile.isNotEmpty ? profile : ContactBook.pretty(phone));
+    final name = ContactBook.instance.names[phone] ?? (p != null && !p.name.startsWith('+') ? p.name : null) ?? (profile.isNotEmpty ? profile : _noName(phone, username));
     final peer = Peer(id, name, phone, u['about'] as String? ?? '', u['x25519'] as String?)
       ..profile = profile
+      ..username = username
       ..photoVer = p?.photoVer ?? 0
       ..photo = p?.photo
       ..coverVer = p?.coverVer ?? 0
@@ -861,13 +892,53 @@ class Messenger {
       }
     }
     _peers[id] = peer;
+    for (final c in _s.chats) {
+      if (c.peerId != id || c.isNotes) continue;
+      c.phone = phone;
+      c.username = username;
+      if (u['request'] != true) {
+        c.request = false;
+      } else if (c.messages.any((m) => m.fromMe && m.kind != MsgKind.system && m.kind != MsgKind.call)) {
+        unawaited(acceptRequest(c).then((_) {}, onError: (_) {})); // we talk already
+      } else {
+        c.request = true;
+      }
+    }
     if (_applyProfileName(peer)) _s.changed();
     final ver = (u['photo_ver'] as int?) ?? 0;
     final gone = peer.photo != null && !File(peer.photo!).existsSync();
     if (ver != peer.photoVer || (ver > 0 && (peer.photo == null || gone))) await _syncPhoto(peer, ver);
     final cv = (u['cover_ver'] as num?)?.toInt() ?? 0;
-    if (cv != peer.coverVer || (cv > 0 && (peer.cover == null || !File(peer.cover!).existsSync()))) unawaited(_syncCover(peer, cv));
+    if (cv != peer.coverVer || (cv > 0 && (peer.cover == null || !File(peer.cover!).existsSync()))) unawaited(_covers = _covers.then((_) => _syncCover(peer, cv))); // one at a time, photos go first
     return peer;
+  }
+
+  /// Their number as the server shows it to me. One that is in my own phone book is never lost.
+  static String _numberOf(Peer? known, String shown) => shown.isEmpty && known != null && ContactBook.instance.names.containsKey(known.phone) ? known.phone : shown;
+
+  static String _noName(String phone, String username) => phone.isNotEmpty ? ContactBook.pretty(phone) : (username.isNotEmpty ? '@$username' : 'BAATLY user');
+
+  String usernameOf(String id) => _peers[id]?.username ?? '';
+
+  /// The person with exactly this username, or null. They get to know it only when I write.
+  Future<Peer?> findByUsername(String username) async {
+    try {
+      final d = await Api.instance.request('GET', '/v1/users/find?u=${Uri.encodeQueryComponent(username)}');
+      return await _takePeer(d['user'] as Map<String, dynamic>);
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// From now on they see me like everyone else who isn't saved, and can call.
+  Future<void> acceptRequest(Chat chat) async {
+    if (chat.peerId == null) return;
+    await Api.instance.request('POST', '/v1/users/${chat.peerId}/accept', {});
+    chat.request = false;
+    _s.changed();
+    _scheduleSave();
+    if (_s.activeChatId == chat.id) markRead(chat);
   }
 
   /// Someone I haven't saved: their chat follows the name they show me now.
@@ -891,6 +962,8 @@ class Messenger {
     }
     if (any) _s.changed();
   }
+
+  Future<void> _covers = Future.value();
 
   Future<void> _syncCover(Peer peer, int ver) async {
     try {
@@ -1034,6 +1107,7 @@ class Messenger {
       phone: p.phone,
     );
     c.photo = p.photo;
+    c.username = p.username;
     c.disappear = _s.defaultTimer;
     _s.chats.add(c);
     return c;
@@ -1047,7 +1121,7 @@ class Messenger {
     final p = _peers[id];
     if (p != null && p.name.isNotEmpty) return p.name;
     if ((profileName ?? '').isNotEmpty) return profileName!;
-    return ph == null ? 'BAATLY user' : ContactBook.pretty(ph);
+    return _noName(ph ?? '', p?.username ?? '');
   }
 
   /// In a group: the name they chose to show there, unless I saved them.
@@ -1161,7 +1235,18 @@ class Messenger {
       chat = g;
       chat.typingName = null;
     } else {
-      chat = _chatFor(peer);
+      if (!_s.chats.any((c) => c.peerId == from)) {
+        // First message: did they find me by my username?
+        try {
+          final d = await Api.instance.request('GET', '/v1/users/$from');
+          peer = await _takePeer(d['user'] as Map<String, dynamic>);
+          chat = _chatFor(peer)..request = (d['user'] as Map)['request'] == true;
+        } catch (_) {
+          return false; // offline: try again later
+        }
+      } else {
+        chat = _chatFor(peer);
+      }
       chat.disappear = ttl; // follow the sender's disappearing-messages setting
     }
     chat.typing = false;
@@ -1178,7 +1263,7 @@ class Messenger {
         expiresAt: ttl > 0 ? DateTime.now().add(Duration(seconds: ttl)) : null,
       )..from = from;
       // Auto-download as set in Storage and data (stickers always: they're tiny).
-      if (md != null && md['once'] != true) unawaited(_autoDownload(m));
+      if (md != null && md['once'] != true && !chat.request) unawaited(_autoDownload(m));
       chat.messages.add(m);
       chat.messages.sort((a, b) => a.time.compareTo(b.time));
       if (kind == MsgKind.capsule) unawaited(Capsules.keep(chat, m));
@@ -1189,7 +1274,7 @@ class Messenger {
       await _saveNow();
       if (failed) {
         // No receipt: it hasn't been read.
-      } else if (open && _s.readReceipts) {
+      } else if (open && _s.readReceipts && !chat.request) {
         m.readSent = true;
         unawaited(_receipt(from, [msgId], 'read', group: gid));
       } else {
@@ -1204,7 +1289,7 @@ class Messenger {
   /// Busy mode: answer once per person every 3 hours (never to an auto-reply,
   /// never for old messages fetched after being offline).
   void _maybeAutoReply(Chat chat, Message m, String from) {
-    if (!_s.busyNow || chat.isNotes || chat.isBroadcast || chat.left) return;
+    if (!_s.busyNow || chat.request || chat.isNotes || chat.isBroadcast || chat.left) return;
     if (chat.isGroup && !_s.busyGroups) return;
     if (m.kind == MsgKind.system || m.kind == MsgKind.call || m.media?['auto'] == true) return;
     if (DateTime.now().difference(m.time).inMinutes > 15) return;
@@ -1392,6 +1477,7 @@ class Messenger {
   }
 
   Future<void> _deliver(Chat chat, Message m) async {
+    if (chat.request) unawaited(acceptRequest(chat).then((_) {}, onError: (_) {})); // writing back is accepting
     if (chat.isBroadcast) {
       await _deliverBroadcast(chat, m);
       return;
@@ -2185,10 +2271,11 @@ class Messenger {
       members.add(id);
       if (m['role'] == 'admin') admins.add(id);
       if (id == _uid) continue;
-      final phone = m['phone'] as String? ?? '';
+      final phone = _numberOf(_peers[id], m['phone'] as String? ?? '');
       final p = _peers[id] ?? Peer(id, nameFor(id, phone: phone, profileName: m['name'] as String?), phone, '', null);
       if (m['x25519'] != null) p.key = m['x25519'] as String;
-      if (p.phone.isEmpty) p.phone = phone;
+      p.phone = phone;
+      p.username = m['username'] as String? ?? '';
       if ((m['name'] as String? ?? '').isNotEmpty) p.profile = m['name'] as String;
       _applyProfileName(p);
       if (m['as'] is Map) {
@@ -2685,7 +2772,7 @@ class Messenger {
   }
 
   void markRead(Chat chat) {
-    if (!_s.readReceipts || chat.isBroadcast || chat.isNotes) return;
+    if (!_s.readReceipts || chat.isBroadcast || chat.isNotes || chat.request) return;
     final unread = [for (final m in chat.messages) if (!m.fromMe && !m.readSent && m.kind != MsgKind.system && m.kind != MsgKind.call) m];
     if (unread.isEmpty) return;
     for (final m in chat.messages) {

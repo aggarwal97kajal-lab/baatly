@@ -145,7 +145,8 @@ describe('lists', () => {
 
 describe('Split Identity', () => {
   it('shows each person only what is meant for them', async () => {
-    await call('POST', '/v1/contacts/match', { numbers: [b.number] }, a);
+    // Someone I only just saved comes back with the number I saved.
+    expect((await call('POST', '/v1/contacts/match', { numbers: [b.number] }, a)).users[0].phone).toMatch(/^\+91\d{10}$/);
     await call('PUT', '/v1/me/identities/office', { name: 'A. Sharma', about: 'Finance', people: [b.id] }, a);
     await call('PUT', '/v1/me/identities/unknown', { name: 'A', about: '' }, a);
     const see = async (u: User) => (await call('GET', `/v1/users/${a.id}`, undefined, u)).user;
@@ -254,8 +255,98 @@ describe('profile photo and cover', () => {
     expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, f)).status).toBe(404);
     await call('PUT', '/v1/me/identities/office', { name: 'D.', about: '', people: [e.id] }, d);
     expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, e)).status).toBe(404);
+    // Esha's circle gets a cover of its own; the main one stays hidden from her.
+    const own = 'B'.repeat(400);
+    const mine = await call('PUT', '/v1/me/identities/office/cover', { photo: own }, d);
+    expect(mine.identities[0].cover_ver).toBeGreaterThan(0);
+    expect((await call('GET', '/v1/me/identities/office/cover', undefined, d)).photo).toBe(own);
+    expect((await call('GET', `/v1/users/${d.id}`, undefined, e)).user.cover_ver).toBe(mine.identities[0].cover_ver);
+    expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, e)).photo).toBe(own);
+    expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, f)).status).toBe(404);
+    expect((await call('PUT', '/v1/me/identities/family/cover', { photo: own }, d)).status).toBe(400);
+    // Changing the name keeps it.
+    await call('PUT', '/v1/me/identities/office', { name: 'Devi S.', about: '' }, d);
+    expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, e)).photo).toBe(own);
+    await call('PUT', '/v1/me/identities/office/cover', { photo: null }, d);
+    expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, e)).status).toBe(404);
     await call('DELETE', '/v1/me/identities/office', undefined, d);
     await call('DELETE', '/v1/me/cover', undefined, d);
     expect((await call('GET', `/v1/users/${d.id}/cover`, undefined, d)).status).toBe(404);
+  });
+});
+
+describe('usernames instead of numbers', () => {
+  let h: User, i: User, j: User;
+  const find = (u: string, by: User) => call('GET', `/v1/users/find?u=${encodeURIComponent(u)}`, undefined, by);
+  beforeAll(async () => {
+    sql('DELETE FROM otp_requests');
+    h = await login('9700000021', 'Harsh');
+    i = await login('9700000022', 'Isha');
+    j = await login('9700000023', 'Jaya');
+    await call('PATCH', '/v1/me', { name: 'Isha', username: 'isha.k' }, i);
+  });
+
+  it('a number is seen only by people its owner saved, and by those who had it already', async () => {
+    const seen = async (u: User, by: User) => (await call('GET', `/v1/users/${u.id}`, undefined, by)).user.phone;
+    expect(await seen(i, h)).toBe('');
+    sql(`INSERT INTO user_contacts (user_id, contact_id) VALUES ('${i.id}','${h.id}')`);
+    expect(await seen(i, h)).toBe('+919700000022'); // Isha saved Harsh
+    expect(await seen(h, i)).toBe('+919700000021'); // and so has his number
+    expect(await seen(i, j)).toBe('');
+    expect((await call('POST', '/v1/users/batch', { ids: [i.id] }, j)).users[0].phone).toBe('');
+    // The same people in one group: each sees what is meant for them.
+    const g = (await call('POST', '/v1/groups', { name: 'Mix', members: [h.id, j.id] }, i)).group;
+    const inGroup = async (by: User) => Object.fromEntries((await call('GET', `/v1/groups/${g.id}`, undefined, by)).group.members.map((x: { id: string; phone: string; username: string }) => [x.id, x]));
+    const forJaya = await inGroup(j);
+    expect(forJaya[i.id]).toMatchObject({ phone: '', username: 'isha.k' });
+    expect(forJaya[h.id].phone).toBe('');
+    expect(forJaya[j.id].phone).toBe('+919700000023');
+    expect((await inGroup(h))[i.id].phone).toBe('+919700000022');
+    // Nothing on its way to a phone carries one either.
+    await phoneOf(j);
+    await call('POST', `/v1/groups/${g.id}/messages`, { msgId: 'num1', bodies: { [j.id]: 'x' } }, i);
+    await call('POST', '/v1/messages', { to: j.id, msgId: 'num2', body: 'x' }, h);
+    await wait(1500);
+    const sent = JSON.stringify(((await (await fetch('http://127.0.0.1:8796/pushes')).json()) as { data: { msgId: string } }[]).filter((x) => x.data.msgId.startsWith('num')));
+    expect(sent).toContain('num2');
+    expect(sent).not.toMatch(/97000000/);
+  });
+  const phoneOf = (u: User) => call('PUT', '/v1/push/token', { token: `tok-${u.id}-${'x'.repeat(20)}` }, u);
+
+  it('finds someone by the exact username only, if they allow it', async () => {
+    expect((await find('@Isha.K', j)).user).toMatchObject({ id: i.id, username: 'isha.k', phone: '' });
+    expect((await find('isha', j)).status).toBe(404);
+    expect((await find('isha.k', i)).status).toBe(404);
+    expect((await find("' OR 1=1 --", j)).status).toBe(400);
+    await call('PUT', '/v1/me/privacy', { privacy: { find: 0 } }, i);
+    expect((await find('isha.k', j)).status).toBe(404);
+    await call('PUT', '/v1/me/privacy', { privacy: { online: 0 } }, i); // an older app
+    expect((await find('isha.k', j)).status).toBe(404);
+    await call('PUT', '/v1/me/privacy', { privacy: { find: 1 } }, i);
+    await call('PUT', `/v1/blocks/${j.id}`, undefined, i);
+    expect((await find('isha.k', j)).status).toBe(404);
+    await call('DELETE', `/v1/blocks/${j.id}`, undefined, i);
+  });
+
+  it('until accepted: a request, no presence, no calls, no groups', async () => {
+    const online = async () => (await call('GET', `/v1/users/${i.id}/presence`, undefined, j)).online;
+    const w = new WebSocket('ws://127.0.0.1:8799/v1/ws', { headers: { authorization: `Bearer ${i.token}` } } as never);
+    await new Promise((r, x) => ((w.onopen = r), (w.onerror = x)));
+    await wait(200);
+    const ring = (id: string) => call('POST', '/v1/calls', { to: i.id, callId: id, offer: 'o' }, j);
+    const asked = async () => (await call('GET', `/v1/users/${j.id}`, undefined, i)).user.request;
+    expect(await asked()).toBe(true);
+    expect(await online()).toBe(false);
+    expect((await ring('rq1')).error).toBe('NOT_ACCEPTED');
+    expect(JSON.stringify((await call('POST', '/v1/groups', { name: 'Trap', members: [i.id, h.id] }, j)).group.members)).not.toContain(i.id);
+    await phoneOf(i);
+    await call('POST', '/v1/messages', { to: i.id, msgId: 'rq-m', body: 'x' }, j);
+    expect((await call('POST', `/v1/users/${j.id}/accept`, {}, i)).status).toBe(200);
+    expect(await asked()).toBeUndefined();
+    expect(await online()).toBe(true);
+    expect((await ring('rq2')).status).toBe(200);
+    await find('isha.k', j); // looking again doesn't undo it
+    expect(await asked()).toBeUndefined();
+    w.close();
   });
 });

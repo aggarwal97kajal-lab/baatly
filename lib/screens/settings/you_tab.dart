@@ -73,14 +73,6 @@ class _ProfileHeader extends StatelessWidget {
             ),
           ),
           Positioned(
-            left: 20,
-            top: top + 12,
-            child: Padding(
-              padding: EdgeInsets.only(left: asPage ? 58 : 0), // the back button stays put, above the page
-              child: SoftAway(c: scroll, from: 0, to: 90, sigma: 6, child: BrandTitle(asPage ? 'Settings' : 'You', onPhoto: true)),
-            ),
-          ),
-          Positioned(
             right: 16,
             top: coverH - 52,
             child: SoftAway(c: scroll, from: 20, to: 130, sigma: 7, child: Material(

@@ -342,20 +342,17 @@ class LargeTitle extends StatelessWidget {
 /// BAATLY, big, with the name of the tab under it.
 class BrandTitle extends StatelessWidget {
   final String tab;
-  /// On a photo: white, with a soft shadow.
-  final bool onPhoto;
-  const BrandTitle(this.tab, {super.key, this.onPhoto = false});
+  const BrandTitle(this.tab, {super.key});
   @override
   Widget build(BuildContext context) {
     final bc = context.bc;
-    final shade = onPhoto ? const [Shadow(blurRadius: 14, color: Color(0x99000000))] : null;
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       FittedBox(
         fit: BoxFit.scaleDown,
-        child: Text('BAATLY', maxLines: 1, style: TextStyle(fontSize: 33, height: 1.1, fontWeight: FontWeight.w600, letterSpacing: -0.8, color: onPhoto ? Colors.white : bc.text, shadows: shade)),
+        child: Text('BAATLY', maxLines: 1, style: TextStyle(fontSize: 33, height: 1.1, fontWeight: FontWeight.w600, letterSpacing: -0.8, color: bc.text)),
       ),
       const SizedBox(height: 2),
-      Text(tab, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, height: 1.25, fontWeight: FontWeight.w500, letterSpacing: -0.2, color: onPhoto ? Colors.white : bc.muted, shadows: shade)),
+      Text(tab, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, height: 1.25, fontWeight: FontWeight.w500, letterSpacing: -0.2, color: bc.muted)),
     ]);
   }
 }
