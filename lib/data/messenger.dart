@@ -220,6 +220,7 @@ class Messenger {
       _s.removeListener(_scheduleSave);
       _s.addListener(_scheduleSave);
       _s.useRealStatuses([], []);
+      await StatusService.instance.restore(uid);
     }
     _paused = false;
     unawaited(_connect());

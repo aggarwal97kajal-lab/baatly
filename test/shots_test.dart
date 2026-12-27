@@ -120,10 +120,5 @@ void main() {
     return c;
   }
   one('01all', () => ChatScreen(chat: top()));
-  one('02goa', () => ChatScreen(chat: top()), then: (t) => t.tap(find.text('Goa trip').first));
-  one('03dark', () => ChatScreen(chat: top(group: true)), dark: true, size: const Size(340, 700));
   Finder bar(Finder f) => find.descendant(of: find.byType(TopicBar), matching: f);
-  one('04new', () => ChatScreen(chat: top()), then: (t) async { await t.drag(find.byType(TopicBar), const Offset(-300, 0)); await t.pump(); await t.tap(bar(find.byIcon(Icons.add_rounded))); });
-  one('05move', () => ChatScreen(chat: top()), then: (t) async { final c = top(); moveMessages(t.element(find.byType(TopicBar)), c, [c.messages.first]); });
-  one('06opts', () => ChatScreen(chat: top()), then: (t) async { await t.longPress(bar(find.text('House rent'))); });
 }

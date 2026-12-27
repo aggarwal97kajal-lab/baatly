@@ -92,6 +92,7 @@ class StatusService {
       });
       st.remoteId = d['id'] as String;
       unawaited(HapticFeedback.vibrate());
+      unawaited(_keep());
       lastError = null;
       // Only now: the note in their chat needs the status's id to open it.
       if (st.mentions.isNotEmpty) unawaited(_mention(st, st.mentions).then((_) {}, onError: (_) {}));
@@ -111,6 +112,7 @@ class StatusService {
     final id = st.remoteId;
     if (id == null) return;
     try {
+      unawaited(_keep());
       await Api.instance.request('DELETE', '/v1/status/$id');
     } catch (_) {}
   }
@@ -155,6 +157,61 @@ class StatusService {
     await p.setStringList('status_seen', _seen.toList());
   }
 
+  static Future<File> _store(String uid) async => File('${(await getApplicationDocumentsDirectory()).path}/stories_$uid.json');
+
+  /// The stories this phone had last time, before the network answers.
+  Future<void> restore(String uid) async {
+    try {
+      final f = await _store(uid);
+      if (!await f.exists()) return;
+      await _loadSeen();
+      final d = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+      final (others, mine) = readStored(d, DateTime.now(), (p) => File(p).existsSync());
+      for (final i in others) {
+        for (final x in i.slides) {
+          if (_seen.contains(x.remoteId)) x.seen = true;
+        }
+        i.seen = i.slides.every((x) => x.seen);
+      }
+      if (_s.statuses.isEmpty && _s.myStatuses.isEmpty) _s.useRealStatuses(others, mine);
+    } catch (_) {}
+  }
+
+  static Map<String, dynamic> stored(List<StatusItem> others, List<StatusSlide> mine) => {
+        'mine': [for (final x in mine) if (x.remoteId != null) x.toJson()],
+        'others': [
+          for (final i in others)
+            {'n': i.name, 'i': i.initials, 'c': i.colorIndex, 'o': i.ownerId, 's': [for (final x in i.slides) if (x.remoteId != null) x.toJson()]},
+        ],
+      };
+
+  /// Leaves out what is over (24 hours) and photos Android has cleared away.
+  static (List<StatusItem>, List<StatusSlide>) readStored(Map<String, dynamic> d, DateTime now, bool Function(String path) has) {
+    List<StatusSlide> slides(Object? l) => [
+          for (final x in (l as List? ?? []))
+            if (now.difference(DateTime.fromMillisecondsSinceEpoch((x as Map)['at'] as int)) < const Duration(hours: 24) && (x['p'] == null || has(x['p'] as String))) StatusSlide.fromJson(x.cast<String, dynamic>()),
+        ];
+    final others = <StatusItem>[];
+    for (final i in (d['others'] as List? ?? [])) {
+      final m = (i as Map).cast<String, dynamic>();
+      final l = slides(m['s']);
+      if (l.isEmpty) continue;
+      others.add(StatusItem(m['n'] as String, m['i'] as String, m['c'] as int, _ago(l.last.at), l, seen: l.every((x) => x.seen), ownerId: m['o'] as String?));
+    }
+    return (others, slides(d['mine']));
+  }
+
+  Future<void> _keep() async {
+    final uid = Api.instance.userId;
+    if (uid == null) return;
+    try {
+      final f = await _store(uid);
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(jsonEncode(stored(_s.statuses, _s.myStatuses)), flush: true);
+      await tmp.rename(f.path);
+    } catch (_) {}
+  }
+
   /// Fetches my updates and everyone else's.
   Future<void> refresh() async {
     if (!Messenger.instance.active) return;
@@ -167,9 +224,10 @@ class StatusService {
       await _loadSeen();
       final me = Api.instance.userId!;
       // Mine
-      final mine = await Api.instance.request('GET', '/v1/status/mine');
-      final myKey = E2E.instance.publicKey;
+      // Asked for together: stories are on screen sooner.
       final before = {for (final x in _s.myStatuses) if (x.remoteId != null) x};
+      final [mine, feed] = await Future.wait([Api.instance.request('GET', '/v1/status/mine'), Api.instance.request('GET', '/v1/status/feed')]);
+      final myKey = E2E.instance.publicKey;
       final known = {for (final x in _s.myStatuses) if (x.remoteId != null) x.remoteId!: x};
       final myList = <StatusSlide>[];
       final rows = (mine['statuses'] as List? ?? []).cast<Map<String, dynamic>>();
@@ -188,7 +246,6 @@ class StatusService {
         myList.add(st);
       }
       // Others
-      final feed = await Api.instance.request('GET', '/v1/status/feed');
       final oldSlides = {for (final it in _s.statuses) for (final sl in it.slides) if (sl.remoteId != null) sl.remoteId!: sl};
       final byOwner = <String, List<StatusSlide>>{};
       // Download all new ones together, not one after another.
@@ -233,7 +290,9 @@ class StatusService {
         ));
       });
       items.sort((a, b) => b.slides.last.at.compareTo(a.slides.last.at));
+      if (Api.instance.userId != me) return; // another account was opened meanwhile
       _s.useRealStatuses(items, mergeMine(myList, before, _s.myStatuses));
+      unawaited(_keep());
       for (final owner in byOwner.keys) {
         unawaited(Messenger.instance.ensurePeer(owner));
       }

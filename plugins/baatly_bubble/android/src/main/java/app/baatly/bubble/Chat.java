@@ -10,18 +10,36 @@ import io.flutter.plugin.common.MethodCall;
 
 /** One chat that has a bubble. */
 class Chat {
+    /** One message, as bubble_lines.dart describes it. */
     static class Line {
+        final Map<?, ?> m;
         final String id, text, who;
         final boolean mine;
-        Line(String id, String text, String who, boolean mine) {
-            this.id = id;
-            this.text = text;
-            this.who = who;
-            this.mine = mine;
+        /** The coloured part, once drawn. */
+        android.widget.LinearLayout box;
+        Line(Map<?, ?> m) {
+            this.m = m;
+            id = str("id");
+            text = str("text");
+            who = str("who");
+            mine = is("me");
         }
-        static Line of(Map<?, ?> m) {
-            return new Line(str(m.get("id")), str(m.get("text")), str(m.get("who")), Boolean.TRUE.equals(m.get("me")));
+        /** Mine, just written here. */
+        static Line sent(String id, String text, boolean waiting) {
+            Map<String, Object> m = new java.util.HashMap<>();
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            int h = c.get(java.util.Calendar.HOUR), min = c.get(java.util.Calendar.MINUTE);
+            m.put("id", id);
+            m.put("text", text);
+            m.put("me", true);
+            m.put("tick", waiting ? 0 : 1);
+            m.put("time", (h == 0 ? 12 : h) + (min < 10 ? ":0" : ":") + min);
+            return new Line(m);
         }
+        String str(String k) { return Chat.str(m.get(k)); }
+        boolean is(String k) { return Boolean.TRUE.equals(m.get(k)); }
+        int num(String k, int or) { return m.get(k) instanceof Number ? ((Number) m.get(k)).intValue() : or; }
+        Map<?, ?> map(String k) { return m.get(k) instanceof Map ? (Map<?, ?>) m.get(k) : null; }
     }
 
     final String key, title, preview, payload, initials;
@@ -30,9 +48,11 @@ class Chat {
     /** App lock is on: tapping opens BAATLY, which asks for the fingerprint. */
     final boolean inApp;
     final boolean secure, group;
-    final Map<String, Number> colors;
+    final Map<String, Number> colors, icons;
     final List<Line> lines = new ArrayList<>();
     int unread = 1;
+    /** Came with a message of its own (a reaction doesn't). */
+    final boolean fresh;
 
     Chat(MethodCall c) {
         key = str(c.argument("key"));
@@ -47,8 +67,10 @@ class Chat {
         secure = Boolean.TRUE.equals(c.argument("secure"));
         group = Boolean.TRUE.equals(c.argument("group"));
         colors = c.argument("colors");
+        icons = c.argument("icons");
         Map<?, ?> line = c.argument("line");
-        if (line != null) lines.add(Line.of(line));
+        fresh = line != null;
+        if (fresh) lines.add(new Line(line));
     }
 
     int color(String name) {
