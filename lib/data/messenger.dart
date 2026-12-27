@@ -1,3 +1,4 @@
+import '../screens/chat/ghost_send.dart' show slowLabel;
 import '../widgets/dust.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'dart:isolate';
@@ -186,7 +187,10 @@ class Messenger {
       final users = (d['users'] as Map?)?.cast<String, dynamic>() ?? {};
       for (final c in chats) {
         final u = users[c.peerId];
-        if (u is Map) c.presence = _presenceText(u.cast<String, dynamic>());
+        if (u is Map) {
+          c.presence = _presenceText(u.cast<String, dynamic>());
+          c.hidesOnline = u['hidden'] == true;
+        }
       }
       _s.changed();
     } catch (_) {}
@@ -1361,7 +1365,7 @@ class Messenger {
       } else {
         chat = _chatFor(peer);
       }
-      chat.disappear = ttl; // follow the sender's disappearing-messages setting
+      if (md?['od'] != 1) chat.disappear = ttl; // follow the sender's disappearing-messages setting (not a single message's own)
     }
     chat.typing = false;
     if (!chat.messages.any((m) => m.id == msgId)) {
@@ -1536,6 +1540,7 @@ class Messenger {
     for (final c in _s.chats) {
       if (c.peerId != user) continue;
       c.presence = _presenceText(ev);
+      c.hidesOnline = ev['hidden'] == true;
     }
     _s.changed();
   }
@@ -1751,8 +1756,10 @@ class Messenger {
   /// Which topic a new message goes to: '' = none, null = the one on screen.
   static String? _topicFor(Chat chat, String? topic) => chat.topicById(topic ?? chat.openTopic)?.id;
 
-  void send(Chat chat, String text, {Map<String, dynamic>? lp, Map<String, dynamic>? extra, String? topic}) {
-    final md = <String, dynamic>{if (lp != null) 'lp': lp, ...?extra};
+  /// [vanishIn]: this one message disappears after so many seconds.
+  void send(Chat chat, String text, {Map<String, dynamic>? lp, Map<String, dynamic>? extra, String? topic, int? vanishIn}) {
+    final md = <String, dynamic>{if (lp != null) 'lp': lp, ...?extra, if (vanishIn != null) 'od': 1};
+    final ttl = vanishIn ?? chat.disappear;
     final m = Message(
       id: _newId(),
       media: md.isEmpty ? null : md,
@@ -1760,7 +1767,7 @@ class Messenger {
       fromMe: true,
       time: DateTime.now(),
       status: MsgStatus.sending,
-      expiresAt: chat.disappear > 0 ? DateTime.now().add(Duration(seconds: chat.disappear)) : null,
+      expiresAt: ttl > 0 ? DateTime.now().add(Duration(seconds: ttl)) : null,
     )..topic = _topicFor(chat, topic);
     chat.messages.add(m);
     if (chat.archived) chat.archived = false;
@@ -1790,6 +1797,7 @@ class Messenger {
   static String _whyNot(String code) => switch (code) {
         'ADMINS_ONLY_MESSAGES' => 'Only admins can send messages to this group.',
         'NOT_IN_GROUP' => "You're no longer in this group.",
+        'SLOW_MODE' => 'Slow mode is on in this group. Try again in a little while.',
         'USER_NOT_FOUND' => 'This person is no longer on BAATLY.',
         'MESSAGE_TOO_LARGE' => 'This message is too long to send.',
         _ => "This message couldn't be sent.",
@@ -1926,6 +1934,28 @@ class Messenger {
     await _saveNow();
   }
 
+  /// "Send when online": encrypted now, kept by the server until they open BAATLY.
+  Future<void> sendWhenOnline(Chat chat, String text, {Map<String, dynamic>? lp, Map<String, dynamic>? extra, String? topic}) async {
+    final md = <String, dynamic>{if (lp != null) 'lp': lp, ...?extra};
+    final now = DateTime.now();
+    final m = Message(id: _newId(), text: text, fromMe: true, time: now, status: MsgStatus.sent, media: {...md, 'sched': now.millisecondsSinceEpoch, 'wo': true})..topic = _topicFor(chat, topic);
+    final ttl = chat.disappear;
+    await _freshKey(chat.peerId!); // sent later, so it can't be fixed afterwards
+    // No time in it: for them it is from the moment it arrives.
+    final r = await _seal(chat, m.id, {'t': text, if (ttl > 0) 'ttl': ttl, if (md.isNotEmpty) 'md': md, if (m.topic != null) 'tp': chat.topicById(m.topic)!.tag});
+    if (r == null) throw ApiException(0, 'NO_KEY', "Couldn't send this message");
+    chat.messages.add(m);
+    _s.changed();
+    try {
+      await Api.instance.request('POST', '/v1/scheduled', {'id': m.id, 'when': 'online', 'to': chat.peerId, 'path': r.$1, 'body': r.$2, 'chat': chat.id});
+    } catch (_) {
+      chat.messages.remove(m);
+      _s.changed();
+      rethrow;
+    }
+    await _saveNow();
+  }
+
   List<Message> scheduledIn(Chat chat) => [for (final m in chat.messages) if (m.fromMe && m.media?['sched'] != null) m]
     ..sort((a, b) => a.time.compareTo(b.time));
 
@@ -1955,6 +1985,7 @@ class Messenger {
       if (i < 0) continue;
       final m = c.messages.removeAt(i);
       m.media?.remove('sched');
+      m.media?.remove('wo');
       if (m.media?.isEmpty == true) m.media = null;
       m.status = MsgStatus.sent;
       c.messages.add(m);
@@ -2649,6 +2680,7 @@ class Messenger {
     chat.description = g['about'] as String? ?? chat.description;
     chat.editInfo = g['edit_info'] as String? ?? chat.editInfo;
     chat.sendMessages = g['send_messages'] as String? ?? chat.sendMessages;
+    chat.slow = (g['slow'] as num?)?.toInt() ?? chat.slow;
     chat.left = _uid != null && !members.contains(_uid);
     chat.about = memberLine(chat);
     return chat;
@@ -2724,6 +2756,7 @@ class Messenger {
       'send_messages' => ev['value'] == 'admins'
           ? "${_who(actor)} changed this group's settings to allow only admins to send messages to this group"
           : "${_who(actor)} changed this group's settings to allow all members to send messages to this group",
+      'slow' => ((ev['value'] as num?) ?? 0) > 0 ? '${_who(actor)} turned on slow mode: ${slowLabel((ev['value'] as num).toInt())}' : '${_who(actor)} turned off slow mode',
       _ => null,
     };
     if (text != null) {
@@ -2826,8 +2859,9 @@ class Messenger {
     _s.changed();
   }
 
-  Future<void> setGroupSettings(Chat chat, {String? editInfo, String? sendMessages}) async {
-    final oldE = chat.editInfo, oldS = chat.sendMessages;
+  Future<void> setGroupSettings(Chat chat, {String? editInfo, String? sendMessages, int? slow}) async {
+    final oldE = chat.editInfo, oldS = chat.sendMessages, oldW = chat.slow;
+    if (slow != null) chat.slow = slow;
     if (editInfo != null) chat.editInfo = editInfo;
     if (sendMessages != null) chat.sendMessages = sendMessages;
     _s.changed();
@@ -2835,10 +2869,12 @@ class Messenger {
       await Api.instance.request('PATCH', '/v1/groups/${chat.groupId}/settings', {
         if (editInfo != null) 'editInfo': editInfo,
         if (sendMessages != null) 'sendMessages': sendMessages,
+        if (slow != null) 'slow': slow,
       });
     } catch (e) {
       chat.editInfo = oldE;
       chat.sendMessages = oldS;
+      chat.slow = oldW;
       _s.changed();
       rethrow;
     }
@@ -2846,6 +2882,17 @@ class Messenger {
 
   /// Can I change this group's name / icon / description / pins?
   bool canEditGroup(Chat chat) => !chat.left && (chat.editInfo == 'all' || chat.admins.contains(_uid));
+  /// Slow mode: when I may send here again. Null: now.
+  DateTime? slowUntil(Chat chat) {
+    if (chat.slow <= 0 || !chat.isRealGroup || chat.admins.contains(_uid)) return null;
+    for (final m in chat.messages.reversed) {
+      if (!m.fromMe || m.kind == MsgKind.system || m.kind == MsgKind.call || m.media?['sched'] != null || m.error != null) continue;
+      final at = m.time.add(Duration(seconds: chat.slow));
+      return at.isAfter(DateTime.now()) ? at : null;
+    }
+    return null;
+  }
+
   bool canSendInGroup(Chat chat) => !chat.left && (chat.sendMessages == 'all' || chat.admins.contains(_uid));
 
   /// Pin / unpin a message for everyone in the chat.
@@ -3230,6 +3277,7 @@ class Messenger {
     try {
       final d = await Api.instance.request('POST', '/v1/users/${chat.peerId}/presence');
       chat.presence = _presenceText(d);
+      chat.hidesOnline = d['hidden'] == true;
       _s.changed();
     } catch (_) {}
   }

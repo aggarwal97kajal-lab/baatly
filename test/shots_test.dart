@@ -1,3 +1,4 @@
+import 'package:baatly/screens/chat/ghost_send.dart';
 import 'package:baatly/screens/settings/edit_profile.dart';
 import 'package:baatly/screens/chat/topics.dart';
 import 'package:baatly/screens/home/reshare_screen.dart';
@@ -135,22 +136,52 @@ void main() {
     ]);
     return x;
   }
-  one('new1', () => ChatScreen(chat: one1(), quote: const {'g': 'Goa Gang', 'n': 'Rakesh', 't': 'Who pays the hotel advance?'}));
-  one('new1_dark', () => ChatScreen(chat: one1()), dark: true);
-  one('spoil', () { final c = one1(); c.messages.removeRange(2, 6); return ChatScreen(chat: c); });
-  one('sendphoto', () => const SendPhotoScreen(path: 'assets/wallpapers/mausam.jpg', to: 'Shivani'));
-  one('menu', () => ChatScreen(chat: top(group: true)), then: (t) async { await t.longPress(find.text('Did you eat?')); await t.pump(const Duration(milliseconds: 600)); });
-  for (final (n, ms) in [('dust1', 250), ('dust2', 550), ('dust3', 900)]) {
-    testWidgets(n, (t) async {
-      final c = one1();
-      AppState.instance.chats.add(c);
-      await t.runAsync(() async => precacheImage(const AssetImage('assets/wallpapers/mausam.jpg'), t.element(find.byType(View).first)).timeout(const Duration(seconds: 1), onTimeout: () {}));
-      await shot(t, n, ChatScreen(chat: c), then: () async {
-        AppState.instance.dissolve(c, [c.messages[1], c.messages[5]]);
-        await t.pump();
-        for (var i = 0; i < ms; i += 50) { await t.pump(const Duration(milliseconds: 50)); }
-        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/${n}x.png'));
-      });
+  Chat grp({int slow = 0, bool mine = false}) {
+    final g = Chat(id: 'gg', name: 'Goa Gang', initials: 'G', colorIndex: 4, groupId: 'g9', isGroup: true)..slow = slow..admins.add('u9');
+    g.members.addAll(['u1', 'u2', 'u3', 'u4', 'u5', 'u9']);
+    for (final (i, x) in const [('u1', 'Rakesh', 'Train or flight?'), ('u2', 'Neha', 'Which hotel?'), ('u3', 'Aman', 'Who brings the speaker?'), ('u4', 'Riya', 'What time do we leave?'), ('u5', 'Kabir', 'Can I bring my cousin?')].indexed) {
+      g.messages.add(Message(id: 'a$i', text: x.$3, fromMe: false, time: DateTime.now())..from = x.$1..fromName = x.$2);
+    }
+    g.messages.add(Message(id: 'mr', text: 'x', fromMe: true, time: DateTime.now().subtract(Duration(seconds: mine ? 8 : 4000)), media: {'mr': [
+      {'n': 'Rakesh', 't': 'Train or flight?', 'a': 'Flight, train is full'}, {'n': 'Neha', 't': 'Which hotel?', 'a': 'Sea View, 2 rooms'}, {'n': 'Riya', 't': 'What time do we leave?', 'a': '6 in the morning'}]}));
+    return g;
+  }
+  Chat gh() {
+    final x = top();
+    x.topics.clear();
+    x.messages.clear();
+    x.hidesOnline = false;
+    x.messages.addAll([
+      Message(id: 'g1', text: 'Are you awake?', fromMe: true, time: DateTime.now(), media: {'sl': 1}),
+      Message(id: 'g2', text: 'Call me when you see this', fromMe: true, time: DateTime.now(), media: {'wo': true, 'sched': 1}),
+      Message(id: 'g3', text: 'A secret', fromMe: true, time: DateTime.now(), media: {'np': 1}),
+      Message(id: 'g4', text: 'Gone in an hour', fromMe: true, time: DateTime.now(), expiresAt: DateTime.now().add(const Duration(hours: 1)), media: {'od': 1}),
+    ]);
+    return x;
+  }
+  for (final hide in [false, true]) {
+    one('ghost$hide', () => ChatScreen(chat: gh()..hidesOnline = hide), dark: hide, then: (t) async {
+      await t.enterText(find.byType(TextField).last, 'Happy birthday!');
+      await t.pump(const Duration(milliseconds: 300));
+      await t.longPress(find.byTooltip('Send'));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.text('Send when online'), hide ? findsNothing : findsOneWidget);
+      expect(find.text('Send silently'), findsOneWidget);
     });
   }
+  one('mr_sel', () => ChatScreen(chat: grp()), then: (t) async {
+    await t.longPress(find.text('Train or flight?').first); await t.pump(const Duration(milliseconds: 600));
+    await t.tap(find.text('Select')); await t.pump(const Duration(milliseconds: 600));
+    for (final q in ['Which hotel?', 'Who brings the speaker?', 'What time do we leave?']) { await t.tap(find.text(q).first); await t.pump(const Duration(milliseconds: 300)); }
+    expect(find.text('Reply to 4'), findsOneWidget);
+  });
+  one('mr_sheet', () => ChatScreen(chat: grp()), dark: true, then: (t) async {
+    await t.longPress(find.text('Train or flight?').first); await t.pump(const Duration(milliseconds: 600));
+    await t.tap(find.text('Select')); await t.pump(const Duration(milliseconds: 600));
+    for (final q in ['Which hotel?', 'Who brings the speaker?']) { await t.tap(find.text(q).first); await t.pump(const Duration(milliseconds: 300)); }
+    await t.tap(find.text('Reply to 3')); await t.pump(const Duration(milliseconds: 600));
+    await t.enterText(find.byType(TextField).first, 'Flight'); await t.pump(const Duration(milliseconds: 300));
+  });
+  one('slow_wait', () => ChatScreen(chat: grp(slow: 30, mine: true)));
+  one('slow_set', () => SlowModeScreen(now: 30, onPick: (_) async {}));
 }

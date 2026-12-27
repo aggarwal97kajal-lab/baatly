@@ -204,6 +204,10 @@ class Chat {
   String description = '';
   String editInfo = 'admins';
   String sendMessages = 'all';
+  /// Slow mode: seconds a member waits between two messages. 0: off.
+  int slow = 0;
+  /// 1:1: do they hide their last seen or online from me? Null: not asked yet (not saved).
+  bool? hidesOnline;
   /// Pinned message (any chat).
   String? pinnedId;
   /// Hidden behind fingerprint in "Locked chats".
@@ -363,6 +367,7 @@ class Chat {
         if (description.isNotEmpty) 'desc': description,
         'ei': editInfo,
         'sm': sendMessages,
+        if (slow > 0) 'slw': slow,
         if (pinnedId != null) 'pin': pinnedId,
         if (favourite) 'fav': true,
         if (themePalette != null) 'tp': themePalette,
@@ -409,6 +414,7 @@ class Chat {
     c.description = j['desc'] as String? ?? '';
     c.editInfo = j['ei'] as String? ?? 'admins';
     c.sendMessages = j['sm'] as String? ?? 'all';
+    c.slow = (j['slw'] as num?)?.toInt() ?? 0;
     c.pinnedId = j['pin'] as String?;
     c.locked = j['lk'] == true;
     c.username = j['un'] as String? ?? '';

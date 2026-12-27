@@ -71,7 +71,7 @@ export class UserHub extends DurableObject<Env> {
       const session = req.headers.get('x-session');
       this.ctx.acceptWebSocket(pair[1], session ? [session] : []);
       pair[1].serializeAttachment({ at: Date.now() });
-      if (!wasOnline) this.ctx.waitUntil(this.tellWatchers(true));
+      if (!wasOnline) this.ctx.waitUntil(Promise.all([this.tellWatchers(true), this.tellAwaited()]));
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
     if (url.pathname === '/push') {
@@ -108,6 +108,18 @@ export class UserHub extends DurableObject<Env> {
       await this.jobs.add(b.jobs, b.delayMs);
       return Response.json({ ok: true });
     }
+    if (url.pathname === '/awaited') {
+      // Someone keeps a message for when this person is online.
+      const { who } = (await req.json()) as { who: string };
+      const online = this.openSockets().length > 0;
+      if (!online) await this.ctx.storage.put('wait:' + who, 1);
+      return Response.json({ online });
+    }
+    if (url.pathname === '/came-online') {
+      const { user } = (await req.json()) as { user: string };
+      await this.release(user);
+      return Response.json({ ok: true });
+    }
     if (url.pathname === '/forget') {
       // The account is deleted: nothing it had planned may still go out.
       await this.ctx.storage.deleteAlarm();
@@ -142,18 +154,25 @@ export class UserHub extends DurableObject<Env> {
   private async timed(req: Request, prefix: 's:' | 'r:', id?: string): Promise<Response> {
     if (req.method === 'GET') {
       const all = await this.ctx.storage.list<{ id: string; at: number }>({ prefix });
+      if (prefix === 's:') for (const [k, v] of await this.ctx.storage.list<{ id: string; at: number }>({ prefix: 'o:' })) all.set(k, v);
       return Response.json({ items: [...all.values()].map((v) => ({ id: v.id, at: v.at, chat: (v as { chat?: string }).chat ?? null })) });
     }
     if (req.method === 'DELETE' && id) {
-      const existed = await this.ctx.storage.delete(prefix + id);
+      const existed = (await this.ctx.storage.delete(prefix + id)) || (prefix === 's:' && (await this.ctx.storage.delete('o:' + id)));
       await this.armTimers();
       return Response.json({ ok: true, existed });
     }
     if (req.method === 'POST') {
-      const b = (await req.json()) as { id?: string; at?: number; path?: string; body?: unknown; chat?: string; msgId?: string };
+      const b = (await req.json()) as { id?: string; at?: number; path?: string; body?: unknown; chat?: string; msgId?: string; when?: string; to?: string };
       const tid = String(b.id ?? '').slice(0, 80);
       const at = Number(b.at ?? 0);
       const t = Date.now();
+      if (prefix === 's:' && b.when === 'online') {
+        if (!/^[\w-]{4,80}$/.test(tid) || b.path !== '/v1/messages') return Response.json({ error: 'BAD_PATH' }, { status: 400 });
+        if ((await this.ctx.storage.list({ prefix: 'o:' })).size >= 100) return Response.json({ error: 'TOO_MANY' }, { status: 429 });
+        await this.ctx.storage.put('o:' + tid, { id: tid, at: 0, to: String(b.to), path: b.path, body: b.body, chat: String(b.chat ?? '') });
+        return Response.json({ ok: true });
+      }
       if (!/^[\w-]{4,80}$/.test(tid) || !(at > t - 60_000) || at > t + 366 * 86400_000) return Response.json({ error: 'BAD_TIME' }, { status: 400 });
       const count = (await this.ctx.storage.list({ prefix })).size;
       if (count >= 200) return Response.json({ error: 'TOO_MANY' }, { status: 429 });
@@ -189,6 +208,34 @@ export class UserHub extends DurableObject<Env> {
       try {
         w.send(out);
       } catch {}
+    }
+  }
+
+  /** They opened BAATLY: tell everyone who keeps a message for that moment. */
+  private async tellAwaited() {
+    const uid = await this.ctx.storage.get<string>('uid');
+    if (!uid) return;
+    const who = await this.ctx.storage.list({ prefix: 'wait:', limit: 200 });
+    await Promise.all(
+      [...who.keys()].map(async (k) => {
+        try {
+          await this.env.HUB.get(this.env.HUB.idFromName(k.slice(5))).fetch('https://hub/came-online', { method: 'POST', body: JSON.stringify({ user: uid }) });
+          await this.ctx.storage.delete(k);
+        } catch {} // the next time they open it
+      }),
+    );
+  }
+
+  /** `user` is online: what waited for that goes out now, in the order it was written. */
+  private async release(user: string) {
+    const all = await this.ctx.storage.list<{ id: string; to: string; path: string; body: unknown; chat: string }>({ prefix: 'o:' });
+    for (const [key, v] of all) {
+      if (v.to !== user) continue;
+      const qk = `q:${Date.now()}:onl-${v.id}`;
+      await this.ctx.storage.put(qk, { rid: `onl-${v.id}`, path: v.path, body: v.body, tries: 0 });
+      await this.ctx.storage.delete(key);
+      await this.run(qk);
+      this.toSockets({ type: 'sched_sent', msgId: v.id, chat: v.chat });
     }
   }
 

@@ -28,7 +28,7 @@ async function infos(env: Env, gids: string[], viewer: string) {
   for (let i = 0; i < gids.length; i += 90) {
     const ids = gids.slice(i, i + 90);
     const [g, m] = await env.DB.batch([
-      env.DB.prepare(`SELECT id, name, about, photo_ver, created_by, created_at, edit_info, send_messages, community_id FROM groups WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids),
+      env.DB.prepare(`SELECT id, name, about, photo_ver, created_by, created_at, edit_info, send_messages, slow, community_id FROM groups WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids),
       env.DB.prepare(
         `SELECT gm.group_id, gm.user_id AS id, gm.role, gm.identity, u.name, u.phone, u.username, u.photo_ver, k.x25519, i.name AS as_name, i.photo_ver AS as_ver
            FROM group_members gm JOIN users u ON u.id = gm.user_id
@@ -117,7 +117,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
   const mine = await membership(env, gid, me.id);
   if (!mine) throw new HttpError(404, 'NOT_IN_GROUP', "You're no longer in this group.");
   const admin = mine.role === 'admin';
-  const settings = (await env.DB.prepare('SELECT edit_info, send_messages FROM groups WHERE id = ?').bind(gid).first<{ edit_info: string; send_messages: string }>())!;
+  const settings = (await env.DB.prepare('SELECT edit_info, send_messages, slow FROM groups WHERE id = ?').bind(gid).first<{ edit_info: string; send_messages: string; slow: number }>())!;
   const canEdit = admin || settings.edit_info === 'all';
 
   if (m === 'GET' && rest === '') return json({ group: await info(env, gid, me.id) });
@@ -140,7 +140,11 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
 
   if (m === 'PATCH' && rest === '/settings') {
     if (!admin) throw new HttpError(403, 'ADMIN_ONLY', 'Only admins can change group settings.');
-    const b = await readJson<{ editInfo?: string; sendMessages?: string }>(c.req);
+    const b = await readJson<{ editInfo?: string; sendMessages?: string; slow?: number }>(c.req);
+    if (b.slow !== undefined && [0, 10, 30, 60, 300, 3600].includes(Number(b.slow))) {
+      await env.DB.prepare('UPDATE groups SET slow = ? WHERE id = ?').bind(Number(b.slow), gid).run();
+      bg(groupEvent(env, gid, { action: 'slow', actor: me.id, value: Number(b.slow) }));
+    }
     if (b.editInfo === 'all' || b.editInfo === 'admins') {
       await env.DB.prepare('UPDATE groups SET edit_info = ? WHERE id = ?').bind(b.editInfo, gid).run();
       bg(groupEvent(env, gid, { action: 'edit_info', actor: me.id, value: b.editInfo }));
@@ -223,10 +227,18 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     }
     const msgId = messageId(b.msgId);
     await limit(env, 'gmsg', me.id, 120, 60);
+    const slow = admin ? 0 : settings.slow;
+    // Checked and noted in one step. The same message again (a member's new key) doesn't count.
+    if (slow > 0 && !b.control) {
+      const ok = await env.DB.prepare('UPDATE group_members SET last_msg_at = ?1, last_msg_id = ?2 WHERE group_id = ?3 AND user_id = ?4 AND (last_msg_at IS NULL OR last_msg_at <= ?5 OR last_msg_id = ?2) RETURNING user_id')
+        .bind(t, msgId, gid, me.id, t - slow * 1000 + 1500)
+        .first();
+      if (!ok) throw new HttpError(429, 'SLOW_MODE', 'Slow mode is on in this group. Please wait a little before the next message.');
+    }
     const members = new Set(await memberIds(env, gid));
     const name = (await env.DB.prepare('SELECT name FROM groups WHERE id = ?').bind(gid).first<{ name: string }>())?.name ?? 'Group';
     // Only a control message gets this far from a non-admin here; flag it so apps never show it as chat.
-    const ctl = settings.send_messages === 'admins' && !admin;
+    const ctl = !admin && (settings.send_messages === 'admins' || (slow > 0 && b.control === true));
     const sealed = Object.entries(b.bodies ?? {}).filter(([u, body]) => u !== me.id && members.has(u) && typeof body === 'string' && body.length < 64 * 1024);
     const sent = await deliverMany(
       env,

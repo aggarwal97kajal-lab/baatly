@@ -1,3 +1,4 @@
+import 'ghost_send.dart';
 import 'once_voice.dart';
 import '../../widgets/mini_bubble.dart';
 import '../../widgets/spoiler.dart';
@@ -84,7 +85,7 @@ class _ChatScreenState extends State<ChatScreen> {
   List<Message> get _selMsgs => chat.messages.where((m) => _sel.contains(m.id)).toList();
 
   bool _canEdit(Message m) =>
-      m.fromMe && !m.deleted && m.kind == MsgKind.text && DateTime.now().difference(m.time).inMinutes < 5;
+      m.fromMe && !m.deleted && m.kind == MsgKind.text && m.media?['mr'] == null && m.media?['wo'] != true && DateTime.now().difference(m.time).inMinutes < 5;
 
   void _clearSel() {
     if (_sel.isNotEmpty) setState(() => _sel.clear());
@@ -959,7 +960,73 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
-  void _send() {
+  /// Hold the send button.
+  Future<void> _ghost() async {
+    if (_ctrl.text.trim().isEmpty) return;
+    unawaited(HapticFeedback.mediumImpact());
+    final how = await showGhostMenu(context, online: chat.peerId != null && !chat.isGroup && !chat.request && chat.hidesOnline == false, schedule: true);
+    if (how == null || !mounted) return;
+    switch (how) {
+      case GhostSend.normally:
+        _send();
+      case GhostSend.silently:
+        _send(flags: {'sl': 1});
+        _toast('Sent silently: no sound on their phone', duration: const Duration(seconds: 2));
+      case GhostSend.noPreview:
+        _send(flags: {'np': 1});
+        _toast("The notification won't show the text", duration: const Duration(seconds: 2));
+      case GhostSend.disappearing:
+        final s = await pickVanishTime(context);
+        if (s != null && mounted) _send(vanishIn: s);
+      case GhostSend.schedule:
+        if (await scheduleFromComposer(context, chat, _ctrl.text) && mounted) {
+          _ctrl.clear();
+          setState(() => _replyTo = null);
+        }
+      case GhostSend.whenOnline:
+        final text = _ctrl.text.trim();
+        final full = _replyTo == null ? text : '↪ ${_replyTo!.text.split('\n').first}\n$text';
+        final lp = _lp != null && firstUrl(text) == _lp!['u'] ? _lp : null;
+        try {
+          Messenger.instance.stopTyping();
+          await Messenger.instance.sendWhenOnline(chat, full, lp: lp, extra: _replyTo == null && _quote != null ? {'gq': _quote} : null, topic: chat.openTopic ?? chat.topicById(_replyTo?.topic)?.id ?? '');
+          if (!mounted) return;
+          _ctrl.clear();
+          setState(() {
+            _replyTo = null;
+            _quote = null;
+            _lp = _lpFor = _lpOff = null;
+          });
+          _toast('Goes out when ${chat.name} comes online', duration: const Duration(seconds: 2));
+        } catch (e) {
+          _toast(e is ApiException ? e.message : "Couldn't send. Check your internet.");
+        }
+    }
+  }
+
+  /// Messages picked for "Reply to 5": what others wrote.
+  List<Message> get _answerable => _selMsgs.where((m) => !m.fromMe && !m.deleted && m.kind != MsgKind.system && m.kind != MsgKind.call).toList();
+
+  Future<void> _multiReply() async {
+    final ms = _answerable;
+    final answers = await askAnswers(context, [
+      for (final m in ms)
+        (
+          who: chat.isGroup && m.from != null ? Messenger.instance.nameIn(chat, m.from!) : '',
+          asked: () {
+            final t = m.kind == MsgKind.text && m.media?['mr'] == null ? m.text.split('\n').where((l) => !l.startsWith('↪ ')).join(' ').trim() : messagePreview(m).$2;
+            return t.length > 140 ? '${t.substring(0, 140)}…' : t;
+          }(),
+        ),
+    ]);
+    if (answers == null || answers.isEmpty || !mounted) return;
+    _clearSel();
+    Messenger.instance.send(chat, multiReplyText(answers), extra: {
+      'mr': [for (final a in answers) {if (a.who.isNotEmpty) 'n': a.who, 't': a.asked, 'a': a.answer}],
+    }, topic: chat.openTopic ?? '');
+  }
+
+  void _send({Map<String, dynamic>? flags, int? vanishIn}) {
     final text = _ctrl.text.trim();
     if (text.isEmpty) return;
     Messenger.instance.stopTyping();
@@ -989,15 +1056,15 @@ class _ChatScreenState extends State<ChatScreen> {
       // "Translate what I send": they get it in their language, I see what I wrote under it.
       Translate.instance.run(text, to: to).then((r) {
         final out = _replyTo == null && !full.startsWith('↪ ') ? r.text : '${full.split('\n').first}\n${r.text}';
-        Messenger.instance.send(chat, out, extra: {if (r.from != to) 'orig': text, if (quote != null) 'gq': quote}, topic: topic ?? '');
+        Messenger.instance.send(chat, out, extra: {if (r.from != to) 'orig': text, if (quote != null) 'gq': quote, ...?flags}, topic: topic ?? '', vanishIn: vanishIn);
       }).catchError((Object e) {
         _toast(e is TranslateError ? '${e.message} · sent as written' : "Couldn't translate · sent as written");
-        AppState.instance.send(chat, full, lp: lp, topic: topic ?? '');
+        Messenger.instance.send(chat, full, lp: lp, extra: {if (quote != null) 'gq': quote, ...?flags}, topic: topic ?? '', vanishIn: vanishIn);
       });
       return;
     }
-    if (quote != null && chat.isReal) {
-      Messenger.instance.send(chat, full, lp: lp, extra: {'gq': quote}, topic: topic ?? '');
+    if ((quote != null || flags != null || vanishIn != null) && chat.isReal) {
+      Messenger.instance.send(chat, full, lp: lp, extra: {if (quote != null) 'gq': quote, ...?flags}, topic: topic ?? '', vanishIn: vanishIn);
       return;
     }
     AppState.instance.send(chat, full, lp: lp, topic: topic ?? '');
@@ -1177,7 +1244,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     final text = chat.typing
                         ? (chat.typingName != null ? '${chat.typingName} is typing…' : 'typing…')
                         : chat.isRealGroup
-                            ? (chat.left ? "You're no longer a member" : Messenger.instance.memberLine(chat))
+                            ? (chat.left ? "You're no longer a member" : chat.slow > 0 ? 'Slow mode: ${slowLabel(chat.slow)}' : Messenger.instance.memberLine(chat))
                             : chat.isNotes
                                 ? 'Message yourself'
                                 : chat.isBroadcast
@@ -1428,6 +1495,10 @@ class _ChatScreenState extends State<ChatScreen> {
                   : null,
               onSend: () => _stopRecording(send: true),
             )
+          else if (_answerable.length > 1 && !chat.left && !chat.request && !Messenger.instance.isBlocked(chat.peerId) && (!chat.isRealGroup || Messenger.instance.canSendInGroup(chat)))
+            MultiReplyBar(count: _answerable.length, onTap: _answerable.length > 10 ? null : _multiReply)
+          else if (!_recording && _editing == null && Messenger.instance.slowUntil(chat) != null)
+            SlowStrip(key: ValueKey(Messenger.instance.slowUntil(chat)), until: Messenger.instance.slowUntil(chat)!, of: chat.slow, onOver: () => mounted ? setState(() {}) : null)
           else if (Messenger.instance.isBlocked(chat.peerId))
             InkWell(
               onTap: () => confirmBlock(context, chat),
@@ -1568,13 +1639,7 @@ class _ChatScreenState extends State<ChatScreen> {
             },
             onSend: _send,
             onScheduleSend: chat.isReal && !chat.isBroadcast && !chat.isNotes
-                ? () async {
-                    final text = _ctrl.text;
-                    if (await scheduleFromComposer(context, chat, text) && mounted) {
-                      _ctrl.clear();
-                      setState(() => _replyTo = null);
-                    }
-                  }
+                ? _ghost
                 : null,
             onChanged: () {
               setState(() {});
@@ -1755,6 +1820,8 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
       content = ViewOnceContent(chat: widget.chat, m: m, fg: fg);
     } else if (m.kind == MsgKind.voice && m.media?['once'] == true) {
       content = OnceVoiceContent(chat: widget.chat, m: m, fg: fg, accent: accent);
+    } else if (m.kind == MsgKind.text && m.media?['mr'] is List) {
+      content = MultiReplyContent(m: m, fg: fg);
     } else if (m.kind == MsgKind.poll) {
       content = PollContent(chat: widget.chat, m: m, fg: fg, accent: accent);
     } else if (m.kind == MsgKind.checklist) {
@@ -1862,9 +1929,11 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
           if (m.starred) ...[Icon(Icons.star_rounded, size: 12, color: c.withOpacity(0.8)), const SizedBox(width: 3)],
           if (m.expiresAt != null) ...[Icon(Icons.timer_outlined, size: 11, color: c.withOpacity(0.8)), const SizedBox(width: 3)],
           if (Messenger.instance.reminders.containsKey(m.id)) ...[Icon(Icons.notifications_active_outlined, size: 12, color: c.withOpacity(0.85)), const SizedBox(width: 3)],
+          if (me && m.media?['sl'] == 1) ...[Icon(Icons.notifications_off_outlined, size: 12, color: c.withOpacity(0.85)), const SizedBox(width: 3)],
+          if (me && m.media?['np'] == 1) ...[Icon(Icons.visibility_off_outlined, size: 12, color: c.withOpacity(0.85)), const SizedBox(width: 3)],
           if (m.media?['sched'] != null) ...[Icon(Icons.schedule_rounded, size: 12, color: c.withOpacity(0.85)), const SizedBox(width: 3)],
-          Text(m.media?['sched'] != null ? dayTime(m.time) : hhmm(m.time), style: TextStyle(fontSize: 10.5, color: c.withOpacity(0.85))),
-          if (me && !m.deleted) ...[const SizedBox(width: 4), Ticks(failed: m.error != null, status: m.status, color: c == Colors.white ? Colors.white : (bare ? bc.muted : fg), readColor: bare || c == Colors.white ? const Color(0xFF6FC3FF) : bc.readTick)],
+          Text(m.media?['wo'] == true ? 'When online' : m.media?['sched'] != null ? dayTime(m.time) : hhmm(m.time), style: TextStyle(fontSize: 10.5, color: c.withOpacity(0.85))),
+          if (me && !m.deleted && m.media?['sched'] == null) ...[const SizedBox(width: 4), Ticks(failed: m.error != null, status: m.status, color: c == Colors.white ? Colors.white : (bare ? bc.muted : fg), readColor: bare || c == Colors.white ? const Color(0xFF6FC3FF) : bc.readTick)],
         ]);
     final topic = m.deleted || widget.chat.openTopic != null ? null : widget.chat.topicById(m.topic);
     final sender = !me && widget.chat.isGroup ? m.from : null;

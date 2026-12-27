@@ -78,7 +78,7 @@ export async function numbersFor(env: Env, owners: string[], viewer: string): Pr
 
 /** What `viewer` may see of `owner`'s presence. */
 export async function presenceFor(env: Env, owner: string, viewer: string, online: boolean, lastSeen: number | null) {
-  if (await waiting(env, owner, viewer)) return { online: false, lastSeen: null };
+  if (await waiting(env, owner, viewer)) return { online: false, lastSeen: null, hidden: true };
   const p = await privacyOf(env, owner);
   const seeLast = await allowed(env, owner, viewer, p.lastSeen);
   const seeOnline = p.online === 1 ? seeLast : true;
@@ -87,6 +87,8 @@ export async function presenceFor(env: Env, owner: string, viewer: string, onlin
   return {
     online: seeOnline && online,
     lastSeen: seeLast && mine.lastSeen.m !== 3 && !online ? lastSeen : null,
+    // Then "Send when online" isn't offered: the message going out would tell what they hide.
+    ...(seeLast && seeOnline ? {} : { hidden: true }),
   };
 }
 

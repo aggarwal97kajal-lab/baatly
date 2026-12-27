@@ -103,7 +103,7 @@ Future<void> scheduledOptions(BuildContext context, Chat chat, Message m) async 
     builder: (sh) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(leading: const Icon(Icons.send_rounded), title: const Text('Send now'), onTap: () => Navigator.pop(sh, 'now')),
-        ListTile(leading: const Icon(Icons.schedule_rounded), title: const Text('Change time'), onTap: () => Navigator.pop(sh, 'time')),
+        if (m.media?['wo'] != true) ListTile(leading: const Icon(Icons.schedule_rounded), title: const Text('Change time'), onTap: () => Navigator.pop(sh, 'time')),
         ListTile(
           leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFE5484D)),
           title: const Text('Delete', style: TextStyle(color: Color(0xFFE5484D))),
@@ -149,7 +149,7 @@ class ScheduledScreen extends StatelessWidget {
                 ? Center(child: Text('No scheduled messages', style: TextStyle(color: bc.muted)))
                 : ListView(padding: const EdgeInsets.all(14), children: [
                     for (final m in list) ...[
-                      Center(child: Chip(label: Text('Scheduled for ${_dayTime(m.time)}', style: TextStyle(fontSize: 12.5, color: bc.muted)))),
+                      Center(child: Chip(label: Text(m.media?['wo'] == true ? 'When ${chat.name} comes online' : 'Scheduled for ${_dayTime(m.time)}', style: TextStyle(fontSize: 12.5, color: bc.muted)))),
                       Align(
                         alignment: Alignment.centerRight,
                         child: GestureDetector(
