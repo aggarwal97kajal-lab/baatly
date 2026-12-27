@@ -33,6 +33,7 @@ import 'package:video_compress/video_compress.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../data/app_state.dart';
+import '../../data/api.dart' show ApiException;
 import '../../data/messenger.dart';
 import '../../data/models.dart';
 import '../../theme/app_theme.dart';

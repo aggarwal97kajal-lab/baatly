@@ -140,7 +140,7 @@ void main() {
     final g = Chat(id: 'gg', name: 'Goa Gang', initials: 'G', colorIndex: 4, groupId: 'g9', isGroup: true)..slow = slow..admins.add('u9');
     g.members.addAll(['u1', 'u2', 'u3', 'u4', 'u5', 'u9']);
     for (final (i, x) in const [('u1', 'Rakesh', 'Train or flight?'), ('u2', 'Neha', 'Which hotel?'), ('u3', 'Aman', 'Who brings the speaker?'), ('u4', 'Riya', 'What time do we leave?'), ('u5', 'Kabir', 'Can I bring my cousin?')].indexed) {
-      g.messages.add(Message(id: 'a$i', text: x.$3, fromMe: false, time: DateTime.now())..from = x.$1..fromName = x.$2);
+      g.messages.add(Message(id: 'a$i', text: x.$3, fromMe: false, time: DateTime.now())..from = x.$1);
     }
     g.messages.add(Message(id: 'mr', text: 'x', fromMe: true, time: DateTime.now().subtract(Duration(seconds: mine ? 8 : 4000)), media: {'mr': [
       {'n': 'Rakesh', 't': 'Train or flight?', 'a': 'Flight, train is full'}, {'n': 'Neha', 't': 'Which hotel?', 'a': 'Sea View, 2 rooms'}, {'n': 'Riya', 't': 'What time do we leave?', 'a': '6 in the morning'}]}));
