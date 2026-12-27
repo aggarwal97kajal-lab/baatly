@@ -25,6 +25,9 @@ import '../theme/app_theme.dart';
     final missed = m.media?['missed'] == true;
     pIcon = v ? Icons.videocam_rounded : Icons.call_rounded;
     preview = !m.fromMe && missed ? (v ? 'Missed video call' : 'Missed voice call') : (v ? 'Video call' : 'Voice call');
+  } else if (m != null && m.kind == MsgKind.text && m.media?['mr'] is List) {
+    pIcon = Icons.reply_all_rounded;
+    preview = 'Replied to ${(m.media!['mr'] as List).length} messages';
   } else if (m != null && m.hidden) {
     pIcon = Icons.blur_on_rounded;
     preview = 'Spoiler';

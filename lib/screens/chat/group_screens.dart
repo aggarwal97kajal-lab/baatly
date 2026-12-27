@@ -1,3 +1,4 @@
+import 'ghost_send.dart';
 import '../../widgets/scroll_blur.dart';
 import '../settings/identities_screen.dart';
 import 'package:flutter/material.dart';
@@ -257,6 +258,12 @@ class GroupInfoScreen extends StatelessWidget {
                 title: const Text('Only admins can send messages'),
                 value: chat.sendMessages == 'admins',
                 onChanged: (v) => run(() => ms.setGroupSettings(chat, sendMessages: v ? 'admins' : 'all')),
+              ),
+              ListTile(
+                leading: Icon(Icons.hourglass_bottom_rounded, color: context.primary),
+                title: const Text('Slow mode'),
+                subtitle: Text(chat.slow > 0 ? 'Members wait ${slowLabel(chat.slow)} between messages' : 'Off'),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SlowModeScreen(now: chat.slow, onPick: (v) => ms.setGroupSettings(chat, slow: v)))),
               ),
             ],
             const SizedBox(height: 4),

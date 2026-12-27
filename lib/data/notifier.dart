@@ -155,6 +155,8 @@ class Notifier {
     if ((plain['md'] as Map?)?['mention'] != null) return mine ? 'Mentioned them in your story' : 'Mentioned you in their story';
     final md = (plain['md'] as Map?)?.cast<String, dynamic>();
     final t = (plain['t'] as String? ?? '').trim();
+    if (md?['np'] == 1 && !mine) return 'New message'; // sent without a preview
+    if (md?['mr'] is List) return 'Replied to ${(md!['mr'] as List).length} messages';
     if (md?['sr'] is Map) return '${mine ? 'Replied to their story' : 'Replied to your story'}${t.isEmpty ? '' : ': $t'}';
     switch (md?['type']) {
       case 'image':
@@ -509,6 +511,7 @@ class Notifier {
     var showPreview = true;
     var line = 'New message', who = '';
     Object? tag;
+    var silent = false;
     Map<String, Object?>? whole;
     var look = const <String, Object?>{};
     try {
@@ -545,6 +548,7 @@ class Notifier {
           // Delete / view-once / poll votes: nothing to show.
           if (_nothingToShow(plain)) return;
           text = _reacted(local, chat, plain) ?? _inTopic(plain, _preview(plain));
+          silent = (plain['md'] as Map?)?['sl'] == 1;
           tag = plain['tp'];
           whole = pushedMessage(plain, data['msgId'] as String? ?? '', from, DateTime.now().millisecondsSinceEpoch);
         }
@@ -567,7 +571,7 @@ class Notifier {
     final req = data['req'] == '1'; // found me by my username, not accepted yet
     if (req) text = 'Message request: $text';
     await _show(chat, title, text, {'chat': chat, 'from': from, if (group != null) 'group': group, 'msgId': data['msgId'] ?? '', if (tag != null) 'tp': tag},
-        request: req, bubble: test || req ? null : (line: line, who: who, preview: showPreview, look: look, raw: whole));
+        request: req, silent: silent, bubble: test || req ? null : (line: line, who: who, preview: showPreview, look: look, raw: whole));
   }
 
   /// Instructions between the phones: nothing to show.
@@ -607,6 +611,7 @@ class Notifier {
     String text;
     var line = 'New message', who = '';
     Object? tag;
+    var silent = false;
     Map<String, Object?>? whole;
     Map<String, Object?>? look;
     if (type == 'call') {
@@ -650,6 +655,7 @@ class Notifier {
             final plain = await e.open(body, key);
             if (_nothingToShow(plain)) return;
             text = _reacted(local, chat, plain) ?? _inTopic(plain, _preview(plain));
+            silent = (plain['md'] as Map?)?['sl'] == 1;
             tag = plain['tp'];
             whole = pushedMessage(plain, data['msgId'] as String? ?? '', from, DateTime.now().millisecondsSinceEpoch);
           }
@@ -669,10 +675,10 @@ class Notifier {
     await Accounts.bumpUnread(acct);
     await _show('acct_${acct}_$chat', title, text,
         {'chat': 'acct:$acct:$chat', 'acct': acct, 'from': data['from'] ?? data['fromId'] ?? '', if (data['group'] != null) 'group': data['group'], 'msgId': data['msgId'] ?? '', if (tag != null) 'tp': tag},
-        actions: false, sub: label, request: data['req'] == '1', bubble: look == null || data['req'] == '1' ? null : (line: line, who: who, preview: true, look: look, raw: whole));
+        actions: false, sub: label, silent: silent, request: data['req'] == '1', bubble: look == null || data['req'] == '1' ? null : (line: line, who: who, preview: true, look: look, raw: whole));
   }
 
-  Future<void> _show(String chat, String title, String line, Map<String, dynamic> payload, {bool actions = true, bool request = false, String? sub, ({String line, String who, bool preview, Map<String, Object?> look, Map<String, Object?>? raw})? bubble}) async {
+  Future<void> _show(String chat, String title, String line, Map<String, dynamic> payload, {bool actions = true, bool request = false, bool silent = false, String? sub, ({String line, String who, bool preview, Map<String, Object?> look, Map<String, Object?>? raw})? bubble}) async {
     await init();
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
@@ -693,6 +699,7 @@ class Notifier {
     }
     final ch = shown == 'shown' ? _quiet : _channel;
     final details = AndroidNotificationDetails(
+      silent: silent, // "Send silently": it is there, without a sound
       ch.id,
       ch.name,
       channelDescription: ch.description,

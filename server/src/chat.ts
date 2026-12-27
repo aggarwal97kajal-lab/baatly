@@ -540,10 +540,25 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
   if (sch) {
     const body = m === 'POST' ? await c.req.text() : undefined;
     if (body && body.length > 400_000) throw new HttpError(413, 'TOO_BIG');
+    // "Send when online": waits here until they open BAATLY.
+    let wait: { when?: string; to?: string } = {};
+    try {
+      wait = body && sch[1] === 'scheduled' ? JSON.parse(body) : {};
+    } catch {}
+    const to = wait.when === 'online' ? String(wait.to ?? '') : '';
+    if (wait.when === 'online') {
+      if (to === me.id || !(await userExists(env, to))) throw new HttpError(404, 'USER_NOT_FOUND');
+      if ((await presenceFor(env, to, me.id, false, null)).hidden) throw new HttpError(403, 'HIDDEN', "They hide when they're online, so this isn't available.");
+    }
     const req = new Request(`https://hub/${sch[1]}${sch[2] ? `/${sch[2]}` : ''}`, { method: m, body });
     req.headers.set('x-user', me.id);
     req.headers.set('x-me', encodeURIComponent(JSON.stringify({ id: me.id, phone: me.phone, name: me.name, username: me.username, about: me.about })));
-    return hub(env, me.id).fetch(req);
+    const r = await hub(env, me.id).fetch(req);
+    if (to && r.ok) {
+      const { online } = (await (await hub(env, to).fetch('https://hub/awaited', { method: 'POST', body: JSON.stringify({ who: me.id }) })).json()) as { online: boolean };
+      if (online) await hub(env, me.id).fetch('https://hub/came-online', { method: 'POST', body: JSON.stringify({ user: to }) });
+    }
+    return r;
   }
 
   return null;
