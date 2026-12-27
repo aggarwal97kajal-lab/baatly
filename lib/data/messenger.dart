@@ -1970,7 +1970,7 @@ class Messenger {
     await Api.instance.request('DELETE', '/v1/scheduled/${m.id}');
     chat.messages.remove(m);
     _s.changed();
-    send(chat, m.text, topic: m.topic ?? '');
+    send(chat, m.text, topic: m.topic ?? '', extra: {...?m.media}..removeWhere((k, _) => k == 'sched' || k == 'wo'));
   }
 
   Future<void> reschedule(Chat chat, Message m, DateTime at) async {
@@ -1983,7 +1983,12 @@ class Messenger {
     for (final c in _s.chats) {
       final i = c.messages.indexWhere((m) => m.id == msgId);
       if (i < 0) continue;
-      final m = c.messages.removeAt(i);
+      var m = c.messages.removeAt(i);
+      if (m.media?['wo'] == true) {
+        // It is from the moment it went out, for both of us.
+        final now = DateTime.now();
+        m = Message(id: m.id, text: m.text, fromMe: true, time: now, media: m.media, expiresAt: c.disappear > 0 ? now.add(Duration(seconds: c.disappear)) : null)..topic = m.topic;
+      }
       m.media?.remove('sched');
       m.media?.remove('wo');
       if (m.media?.isEmpty == true) m.media = null;
