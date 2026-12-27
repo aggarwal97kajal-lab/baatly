@@ -163,7 +163,7 @@ void main() {
     one('ghost$hide', () => ChatScreen(chat: gh()..hidesOnline = hide), dark: hide, then: (t) async {
       await t.enterText(find.byType(TextField).last, 'Happy birthday!');
       await t.pump(const Duration(milliseconds: 300));
-      await t.longPress(find.byTooltip('Send'));
+      await t.longPress(find.byIcon(Icons.arrow_upward_rounded));
       await t.pump(const Duration(milliseconds: 500));
       expect(find.text('Send when online'), hide ? findsNothing : findsOneWidget);
       expect(find.text('Send silently'), findsOneWidget);
@@ -171,13 +171,13 @@ void main() {
   }
   one('mr_sel', () => ChatScreen(chat: grp()), then: (t) async {
     await t.longPress(find.text('Train or flight?').first); await t.pump(const Duration(milliseconds: 600));
-    await t.tap(find.text('Select')); await t.pump(const Duration(milliseconds: 600));
+    await t.tap(find.text('Select, pin, more')); await t.pump(const Duration(milliseconds: 600));
     for (final q in ['Which hotel?', 'Who brings the speaker?', 'What time do we leave?']) { await t.tap(find.text(q).first); await t.pump(const Duration(milliseconds: 300)); }
     expect(find.text('Reply to 4'), findsOneWidget);
   });
   one('mr_sheet', () => ChatScreen(chat: grp()), dark: true, then: (t) async {
     await t.longPress(find.text('Train or flight?').first); await t.pump(const Duration(milliseconds: 600));
-    await t.tap(find.text('Select')); await t.pump(const Duration(milliseconds: 600));
+    await t.tap(find.text('Select, pin, more')); await t.pump(const Duration(milliseconds: 600));
     for (final q in ['Which hotel?', 'Who brings the speaker?']) { await t.tap(find.text(q).first); await t.pump(const Duration(milliseconds: 300)); }
     await t.tap(find.text('Reply to 3')); await t.pump(const Duration(milliseconds: 600));
     await t.enterText(find.byType(TextField).first, 'Flight'); await t.pump(const Duration(milliseconds: 300));

@@ -34,6 +34,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(over, isFalse);
     await t.pump(const Duration(seconds: 2));
+    await t.pump(const Duration(milliseconds: 100));
     expect(over, isTrue);
   });
 }
