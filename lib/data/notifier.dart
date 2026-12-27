@@ -543,7 +543,7 @@ class Notifier {
         if (key != null && body.isNotEmpty) {
           final plain = await E2E.instance.open(body, key);
           // Delete / view-once / poll votes: nothing to show.
-          if (_quiet(plain)) return;
+          if (_nothingToShow(plain)) return;
           text = _reacted(local, chat, plain) ?? _inTopic(plain, _preview(plain));
           tag = plain['tp'];
           whole = pushedMessage(plain, data['msgId'] as String? ?? '', from, DateTime.now().millisecondsSinceEpoch);
@@ -571,7 +571,7 @@ class Notifier {
   }
 
   /// Instructions between the phones: nothing to show.
-  static bool _quiet(Map<String, dynamic> plain) =>
+  static bool _nothingToShow(Map<String, dynamic> plain) =>
       const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'ss', 'tpc'].any(plain.containsKey) || (plain['vm'] != 1 && emptyMessage(plain));
 
   /// 'Reacted 🙏 to "See you at 5"'
@@ -648,7 +648,7 @@ class Notifier {
             final e = E2E.detached();
             await e.load(acct);
             final plain = await e.open(body, key);
-            if (_quiet(plain)) return;
+            if (_nothingToShow(plain)) return;
             text = _reacted(local, chat, plain) ?? _inTopic(plain, _preview(plain));
             tag = plain['tp'];
             whole = pushedMessage(plain, data['msgId'] as String? ?? '', from, DateTime.now().millisecondsSinceEpoch);

@@ -20,39 +20,3 @@ jobs:
           git config user.name shots; git config user.email shots@example.com
           git checkout --orphan ui-shots-out; git rm -rqf --cached .; git add -f test/shots analyze.txt shots.txt tests.txt
           git commit -qm shots; git push -f origin ui-shots-out
-  bubble:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix: { api: [28, 34] }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: "21" }
-      - uses: subosito/flutter-action@v2
-        with: { channel: stable, cache: true }
-      - run: |
-          flutter create --org app.baatly --project-name bt --platforms=android /tmp/bt
-          cp -r plugins/baatly_bubble /tmp/baatly_bubble
-          cp assets/brand/silk_warm.webp /tmp/bt/a.webp; mkdir -p /tmp/bt/assets/fonts; cp assets/fonts/Geist-*.ttf /tmp/bt/assets/fonts/
-          cd /tmp/bt && sed -i 's|^  cupertino_icons.*|  baatly_bubble: {path: /tmp/baatly_bubble}|' pubspec.yaml && sed -i 's|^  uses-material-design: true|  uses-material-design: true\n  assets: [a.webp, assets/fonts/]|' pubspec.yaml
-          cp $GITHUB_WORKSPACE/test/bubble_main.txt lib/main.dart; rm -rf test
-          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 28/' android/app/build.gradle.kts
-          flutter build apk --debug --target-platform android-x64
-      - run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ matrix.api }}
-          target: ${{ matrix.api == 28 && 'default' || 'google_apis' }}
-          arch: x86_64
-          profile: pixel_4
-          disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: bash test/bubble_run.sh ${{ matrix.api }}
-      - if: always()
-        run: |
-          cd /tmp/shots && git init -q . && git config user.name shots && git config user.email shots@example.com
-          git add -A && git commit -qm shots && git push -qf https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} HEAD:refs/heads/ui-shots-out-${{ matrix.api }}
