@@ -12,8 +12,7 @@ import '../../data/api.dart';
 import '../../data/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
-import '../home/home_shell.dart';
-import 'passkey_setup_screen.dart';
+import 'after_login.dart';
 import 'profile_setup_screen.dart';
 
 /// Verifies the SMS code via the BAATLY server (Message Central does the actual
@@ -175,21 +174,7 @@ class _OtpScreenState extends State<OtpScreen> with SingleTickerProviderStateMix
     await Future<void>.delayed(const Duration(milliseconds: 1300));
   }
 
-  void _afterLogin(AuthResult r) {
-    final s = AppState.instance;
-    s.phone = r.user.phone;
-    final fp = Api.instance.hasFingerprint;
-    s.setPasskey(fp);
-    if (r.user.name.isEmpty || r.user.username == null) {
-      _go(ProfileSetupScreen(offerPasskey: !fp));
-    } else if (!fp) {
-      s.finishOnboarding(name: r.user.name, username: r.user.username!, about: r.user.about);
-      _go(const PasskeySetupScreen());
-    } else {
-      s.finishOnboarding(name: r.user.name, username: r.user.username!, about: r.user.about);
-      Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const HomeShell()), (_) => false);
-    }
-  }
+  void _afterLogin(AuthResult r) => afterLogin(context, r);
 
   void _go(Widget w) {
     if (!mounted) return;

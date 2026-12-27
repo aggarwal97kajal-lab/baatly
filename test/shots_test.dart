@@ -121,4 +121,16 @@ void main() {
   }
   one('01all', () => ChatScreen(chat: top()));
   Finder bar(Finder f) => find.descendant(of: find.byType(TopicBar), matching: f);
+
+  testWidgets('tc', (t) async {
+    final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    m.setMockMethodCallHandler(const MethodChannel('tc_method_channel'), (c) async => c.method == 'isOAuthFlowUsable' ? true : null);
+    await shot(t, 'tc1', const PhoneScreen());
+  });
+  testWidgets('tcd', (t) async {
+    final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    m.setMockMethodCallHandler(const MethodChannel('tc_method_channel'), (c) async => c.method == 'isOAuthFlowUsable' ? true : null);
+    await shot(t, 'tc2', const PhoneScreen(), dark: true, size: const Size(320, 640));
+  });
+  testWidgets('tcw', (t) async => shot(t, 'tc3', const WelcomeScreen(), size: const Size(320, 640)));
 }

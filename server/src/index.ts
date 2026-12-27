@@ -14,6 +14,7 @@ import {
 } from '@simplewebauthn/server';
 import type { AuthenticationResponseJSON, AuthenticatorTransportFuture, RegistrationResponseJSON } from '@simplewebauthn/server';
 
+import { publicPage } from './pages';
 import { TEST_LOGINS_A_DAY, checkOtp, demoMode, otpConfigured, sendOtp, testCode } from './otp';
 import {
   Env,
@@ -41,6 +42,7 @@ import { communityRoute } from './groups';
 import { gifRoute } from './gifs';
 import { supportRoute } from './support';
 import { channelRoute } from './channels';
+import { truecallerUser } from './truecaller';
 import { checkPinTicket, needsPin, startPinReset, twoStepRoute } from './twostep';
 import { cleanupRateLimits, safetyRoute } from './safety';
 
@@ -141,22 +143,32 @@ async function otpVerify(c: Ctx) {
   if (result === 'expired') throw new HttpError(400, 'OTP_EXPIRED', 'Code expired. Request a new one.');
   if (result !== 'ok') throw new HttpError(400, 'WRONG_OTP', 'Incorrect code');
   await c.env.DB.prepare('UPDATE otp_requests SET verified = 1 WHERE id = ?').bind(r.id).run();
+  return signIn(c, r.phone, body.device ?? '');
+}
 
-  let user = await c.env.DB.prepare('SELECT * FROM users WHERE phone = ?').bind(r.phone).first<User>();
+async function truecallerLogin(c: Ctx) {
+  const b = await readJson<{ code: string; codeVerifier: string; device?: string }>(c.req);
+  const t = await truecallerUser(c.env, String(b.code ?? ''), String(b.codeVerifier ?? ''));
+  return signIn(c, t.phone, b.device ?? '', t.name);
+}
+
+/** The number is confirmed (SMS code or Truecaller): open its account, or make one. */
+async function signIn(c: Ctx, phone: string, device: string, suggestedName = '') {
+  let user = await c.env.DB.prepare('SELECT * FROM users WHERE phone = ?').bind(phone).first<User>();
   const isNew = !user;
   if (!user) {
     const t = now();
     const id = randomId();
-    await c.env.DB.prepare('INSERT INTO users (id, phone, created_at, updated_at) VALUES (?,?,?,?)').bind(id, r.phone, t, t).run();
+    await c.env.DB.prepare('INSERT INTO users (id, phone, created_at, updated_at) VALUES (?,?,?,?)').bind(id, phone, t, t).run();
     user = (await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first<User>())!;
   }
   if (!isNew) {
-    const pin = await needsPin(c.env, user.id, body.device ?? '');
+    const pin = await needsPin(c.env, user.id, device);
     if (pin) return json({ needPin: true, ticket: pin.ticket, resetAt: pin.resetAt });
   }
-  const token = await createSession(c.env, user.id, 'otp', body.device ?? '');
+  const token = await createSession(c.env, user.id, 'otp', device);
   const pk = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?').bind(user.id).first<{ n: number }>();
-  return json({ token, isNew, hasPasskey: (pk?.n ?? 0) > 0, user: publicUser(user) });
+  return json({ token, isNew, hasPasskey: (pk?.n ?? 0) > 0, user: publicUser(user), ...(suggestedName && !user.name ? { suggestedName } : {}) });
 }
 
 /** Second step after the SMS code: the user's 6-digit PIN. */
@@ -491,6 +503,7 @@ async function route(c: Ctx): Promise<Response> {
   }
   if (m === 'POST' && p === '/v1/auth/otp/send') return otpSend(c);
   if (m === 'POST' && p === '/v1/auth/otp/verify') return otpVerify(c);
+  if (m === 'POST' && p === '/v1/auth/truecaller') return truecallerLogin(c);
   if (m === 'POST' && p === '/v1/auth/pin') return pinVerify(c);
   if (m === 'POST' && p === '/v1/auth/pin/reset') return startPinReset(c.env, c);
   if (p === '/v1/me/two-step') {
@@ -539,6 +552,10 @@ async function route(c: Ctx): Promise<Response> {
 <a class="b" href="${intent}">Open in BAATLY</a><p style="opacity:.7">Don't have BAATLY? <a class="l" href="/get">Download</a></p></div>
 <script>setTimeout(function(){location.href=${JSON.stringify(deep)}},300)</script></body></html>`;
     return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }
+  if (m === 'GET') {
+    const html = publicPage(p);
+    if (html) return html;
   }
   if (m === 'GET' && p === '/get') {
     return Response.redirect('https://github.com/aggarwal97kajal-lab/baatly/releases/latest/download/baatly.apk', 302);
