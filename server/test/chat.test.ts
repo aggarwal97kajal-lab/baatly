@@ -387,3 +387,13 @@ describe('story likes and resharing', () => {
     expect((await call('GET', `/v1/status/${open}/views`, undefined, k)).views).toMatchObject([{ viewer_id: l.id, reshared: 1 }]);
   });
 });
+
+describe('public pages', () => {
+  it('about, terms and privacy open without signing in', async () => {
+    for (const [p, words] of [['/about', 'Download for Android'], ['/terms', 'Terms of Service'], ['/privacy', 'Privacy Policy']]) {
+      const r = await fetch(B + p);
+      expect(r.status).toBe(200);
+      expect(await r.text()).toContain(words);
+    }
+  });
+});

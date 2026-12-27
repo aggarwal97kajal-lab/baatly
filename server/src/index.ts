@@ -14,6 +14,7 @@ import {
 } from '@simplewebauthn/server';
 import type { AuthenticationResponseJSON, AuthenticatorTransportFuture, RegistrationResponseJSON } from '@simplewebauthn/server';
 
+import { publicPage } from './pages';
 import { TEST_LOGINS_A_DAY, checkOtp, demoMode, otpConfigured, sendOtp, testCode } from './otp';
 import {
   Env,
@@ -539,6 +540,10 @@ async function route(c: Ctx): Promise<Response> {
 <a class="b" href="${intent}">Open in BAATLY</a><p style="opacity:.7">Don't have BAATLY? <a class="l" href="/get">Download</a></p></div>
 <script>setTimeout(function(){location.href=${JSON.stringify(deep)}},300)</script></body></html>`;
     return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }
+  if (m === 'GET') {
+    const html = publicPage(p);
+    if (html) return html;
   }
   if (m === 'GET' && p === '/get') {
     return Response.redirect('https://github.com/aggarwal97kajal-lab/baatly/releases/latest/download/baatly.apk', 302);
