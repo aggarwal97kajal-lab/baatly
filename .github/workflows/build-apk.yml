@@ -73,6 +73,8 @@ jobs:
           test -n "$TC"
           sed -i "s|</application>|    <meta-data android:name=\"com.truecaller.android.sdk.ClientId\" android:value=\"$TC\"/>\n    </application>|" android/app/src/main/AndroidManifest.xml
           grep -n "truecaller" android/app/src/main/AndroidManifest.xml
+          # Opening an APK someone sent: without this Android's installer closes at once and says nothing.
+          sed -i '0,/<application/s|<application|<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application|' android/app/src/main/AndroidManifest.xml
           # Android must not copy chats and the login to Google's backup or to a new phone by itself.
           sed -i '0,/<manifest /s|<manifest |<manifest xmlns:tools="http://schemas.android.com/tools" |; 0,/<application/s|<application|<application android:allowBackup="false" android:dataExtractionRules="@xml/no_copies" tools:replace="android:allowBackup"|' android/app/src/main/AndroidManifest.xml
           grep -n "xmlns:tools" android/app/src/main/AndroidManifest.xml && grep -n 'allowBackup="false"' android/app/src/main/AndroidManifest.xml
@@ -137,6 +139,7 @@ jobs:
           BT=$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
           $BT/aapt2 dump permissions build/app/outputs/flutter-apk/app-arm64-v8a-release.apk | tee /tmp/perms
           ! grep -E "READ_CALL_LOG|ANSWER_PHONE_CALLS|CALL_PHONE|READ_SMS|RECEIVE_SMS" /tmp/perms
+          grep -q REQUEST_INSTALL_PACKAGES /tmp/perms
           # Chats never go into Android's own backup.
           $BT/aapt2 dump xmltree --file AndroidManifest.xml build/app/outputs/flutter-apk/app-arm64-v8a-release.apk | grep -E "allowBackup|dataExtractionRules" | tee /tmp/copies
           grep -q "allowBackup.*=false" /tmp/copies && grep -q "dataExtractionRules" /tmp/copies
