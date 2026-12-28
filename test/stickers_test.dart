@@ -80,6 +80,7 @@ void main() {
     final sent = <String?>[];
     await t.runAsync(() => s.load());
     await t.pumpWidget(MaterialApp(theme: AppTheme.light(), home: Scaffold(body: SizedBox(height: 400, child: StickerPanel(onSend: (p, {pack}) => sent.add(pack), onCreate: () {})))));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
     await t.pumpAndSettle();
     await t.tap(find.byKey(const ValueKey('tab_Baatu Bolta Hai')));
     await t.pumpAndSettle();
