@@ -60,6 +60,7 @@ dependencies:
   mobile_scanner: ^7.0.0
   no_screenshot: ^2.0.0
   lottie: ^3.1.0 # animated emoji
+  archive: any # reads .xlsx for its preview; already used by image
   baatly_bubble:
     path: plugins/baatly_bubble
 

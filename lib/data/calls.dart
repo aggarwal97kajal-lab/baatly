@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../nav.dart';
 import '../screens/call/call_screen.dart';
 import 'api.dart';
+import 'call_about.dart';
 import 'call_keeper.dart';
 import 'group_calls.dart';
 import 'app_state.dart';
@@ -38,6 +39,8 @@ class CallSession extends ChangeNotifier {
   CallState state;
   String endReason = '';
   String? remoteOffer;
+  /// Why they call, or why I do.
+  CallAbout? about;
 
   RTCPeerConnection? pc;
   MediaStream? local;
@@ -344,12 +347,17 @@ class CallService {
   }
 
   // ------------------------------------------------------------------ outgoing
-  Future<void> start(Chat chat, {required bool video, bool share = false}) async {
+  Future<void> start(Chat chat, {required bool video, bool share = false, CallAbout? about}) async {
     final peer = chat.peerId;
     if (peer == null || current != null || GroupCallService.instance.current != null) return;
-    final s = CallSession(id: _newId(), peerId: peer, peerName: chat.name, outgoing: true, video: video, state: CallState.calling)..share = share;
+    await GroupCallService.instance.leaveRoom();
+    if (current != null) return;
+    final s = CallSession(id: _newId(), peerId: peer, peerName: chat.name, outgoing: true, video: video, state: CallState.calling)
+      ..share = share
+      ..about = about;
     current = s;
     _open(s);
+    final note = about == null ? null : Messenger.instance.sealFor(peer, {'ca': about.toJson()});
     try {
       await _setupMedia(s);
       final offer = await s.pc!.createOffer();
@@ -357,7 +365,9 @@ class CallService {
       var sdp = await _gathered(s.pc!);
       if (current != s) return;
       if (share) sdp = jsonEncode({...jsonDecode(sdp) as Map<String, dynamic>, 'share': true});
-      await Api.instance.request('POST', '/v1/calls', {'to': peer, 'callId': s.id, 'video': video, 'offer': sdp, if (share) 'share': true});
+      final sealed = await note?.timeout(const Duration(seconds: 3), onTimeout: () => null);
+      if (current != s) return;
+      await Api.instance.request('POST', '/v1/calls', {if (sealed != null) 'note': sealed, 'to': peer, 'callId': s.id, 'video': video, 'offer': sdp, if (share) 'share': true});
       if (current == s && (s.state == CallState.calling || s.state == CallState.ringing)) unawaited(_ringback());
       s._ringTimer = Timer(const Duration(seconds: 45), () {
         if (s.state == CallState.calling || s.state == CallState.ringing) unawaited(hangUp(reason: 'No answer'));
@@ -378,7 +388,7 @@ class CallService {
         unawaited(Api.instance.request('POST', '/v1/calls/$callId/signal', {'action': 'busy'}).then((_) {}, onError: (_) {}));
         return;
       }
-      _incoming(callId!, ev['from'] as String, ev['video'] == true, ev['offer'] as String);
+      _incoming(callId!, ev['from'] as String, ev['video'] == true, ev['offer'] as String, ev['note'] as String?);
       return;
     }
     final s = current;
@@ -424,7 +434,14 @@ class CallService {
         if (s.remoteVideo) s.video = true;
         s.changed();
       case 'reject':
-        unawaited(hangUp(reason: 'Declined', remote: true));
+        unawaited(hangUp(
+            reason: switch (ev['data']) {
+              'later' => 'Will call you later',
+              'reply' => 'Is writing to you',
+              'sched' => 'Is choosing a time to call you back',
+              _ => 'Declined',
+            },
+            remote: true));
       case 'busy':
         unawaited(hangUp(reason: 'On another call', remote: true));
       case 'end':
@@ -455,7 +472,7 @@ class CallService {
         final d = await Api.instance.request('GET', '/v1/calls/$callId');
         final c = (d['call'] as Map).cast<String, dynamic>();
         if (c['status'] == 'ringing' && c['offer'] != null) {
-          _incoming(callId, c['caller'] as String, c['video'] == true, c['offer'] as String);
+          _incoming(callId, c['caller'] as String, c['video'] == true, c['offer'] as String, c['note'] as String?);
         }
         return;
       } on ApiException catch (e) {
@@ -465,7 +482,7 @@ class CallService {
     }
   }
 
-  void _incoming(String id, String from, bool video, String offer) {
+  void _incoming(String id, String from, bool video, String offer, [String? note]) {
     if (current != null) return;
     final name = Messenger.instance.nameFor(from);
     final s = CallSession(id: id, peerId: from, peerName: name, outgoing: false, video: video, state: CallState.incoming)..remoteOffer = offer;
@@ -478,7 +495,13 @@ class CallService {
     if (answerNow) {
       Notifier.instance.answerCall = null;
     } else {
-      unawaited(Notifier.instance.ring(id, name, video, share: s.share));
+      unawaited(Notifier.instance.ring(id, name, video, share: s.share, note: note, from: from));
+    }
+    if (note != null) {
+      unawaited(Messenger.instance.openFrom(from, note).then((j) {
+        s.about = CallAbout.fromJson(j?['ca']);
+        s.changed();
+      }));
     }
     s._ringTimer = Timer(const Duration(seconds: 45), () {
       if (s.state == CallState.incoming) unawaited(hangUp(reason: 'Missed call', silent: true));
@@ -494,6 +517,7 @@ class CallService {
     s._ringTimer?.cancel();
     s.state = CallState.connecting;
     s.changed();
+    await GroupCallService.instance.leaveRoom();
     try {
       // Answered on the notification: Android gives no camera or mic until the app is on screen.
       for (var i = 0; i < 40; i++) {
@@ -524,9 +548,14 @@ class CallService {
     }
   }
 
-  Future<void> decline() async {
+  /// [then]: 'later', 'reply' or 'sched', what I do instead. The screen goes at once then.
+  Future<void> decline({String? then}) async {
     final s = current;
     if (s == null) return;
+    if (then != null) {
+      unawaited(_signal(s, 'reject', then));
+      return hangUp(reason: 'Declined', remote: true, quick: true);
+    }
     await _signal(s, 'reject');
     await hangUp(reason: 'Declined', remote: true);
   }
@@ -678,7 +707,7 @@ class CallService {
   }
 
   /// Ends the call (tells the other side unless they ended it).
-  Future<void> hangUp({String reason = '', bool remote = false, bool silent = false}) async {
+  Future<void> hangUp({String reason = '', bool remote = false, bool silent = false, bool quick = false}) async {
     final s = current;
     if (s == null || s.state == CallState.ended) return;
     final wasConnected = s.state == CallState.connected;
@@ -720,9 +749,9 @@ class CallService {
     final missedIn = !s.outgoing && !wasConnected && (wasIncoming || reason == 'Missed call') && reason != 'Declined';
     _log(s, missed: missedIn, seconds: dur);
     unawaited(Messenger.instance.addCallRecord(s.peerId, s.id,
-        video: s.video, outgoing: s.outgoing, missed: s.outgoing ? !wasConnected : (missedIn || !wasConnected), seconds: dur, at: s.started));
-    if (missedIn) unawaited(Notifier.instance.showMissedCall(s.id, s.peerId, s.peerName, s.video));
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
+        video: s.video, outgoing: s.outgoing, missed: s.outgoing ? !wasConnected : (missedIn || !wasConnected), seconds: dur, at: s.started, about: s.about));
+    if (missedIn) unawaited(Notifier.instance.showMissedCall(s.id, s.peerId, s.peerName, s.video, about: s.about));
+    if (!quick) await Future<void>.delayed(const Duration(milliseconds: 1200));
     if (current == s) current = null;
     final nav = navigatorKey.currentState;
     if (nav != null && nav.canPop() && s.screenOpen) nav.pop();
@@ -830,9 +859,12 @@ class CallService {
         final name = Messenger.instance.nameFor(peer);
         final alreadyLogged = AppState.instance.calls.any((e) => e.callId == id);
         _addLog(peer, name, id, video: video, outgoing: outgoing, missed: !outgoing && status == 'missed', seconds: seconds, at: at);
-        await Messenger.instance.addCallRecord(peer, id, video: video, outgoing: outgoing, missed: missed, seconds: seconds, at: at);
+        // What I sealed myself only the other phone can read.
+        final note = outgoing ? null : c['note'] as String?;
+        final about = note == null ? null : CallAbout.fromJson((await Messenger.instance.openFrom(peer, note))?['ca']);
+        await Messenger.instance.addCallRecord(peer, id, video: video, outgoing: outgoing, missed: missed, seconds: seconds, at: at, about: about);
         if (!alreadyLogged && !outgoing && status == 'missed') {
-          await Notifier.instance.showMissedCall(id, peer, name, video);
+          await Notifier.instance.showMissedCall(id, peer, name, video, about: about);
         }
       }
       await p.setInt(key, newest);

@@ -15,6 +15,7 @@ import 'calls.dart';
 import 'messenger.dart';
 import 'models.dart';
 import 'notifier.dart';
+import 'voice_rooms.dart';
 
 enum GroupCallState { incoming, joining, waiting, live, ended }
 
@@ -22,7 +23,7 @@ enum GroupCallState { incoming, joining, waiting, live, ended }
 class GroupPeer {
   final String id;
   RTCPeerConnection? pc;
-  final view = RTCVideoRenderer();
+  late final view = RTCVideoRenderer();
   bool viewReady = false;
   bool hasVideo = false;
   bool connected = false;
@@ -47,7 +48,7 @@ class GroupCallSession extends ChangeNotifier {
   String? ringFrom;
 
   MediaStream? local;
-  final localView = RTCVideoRenderer();
+  late final localView = RTCVideoRenderer();
   final peers = <String, GroupPeer>{};
   bool muted = false, speaker = false, cameraOff = false;
   DateTime? liveAt;
@@ -57,7 +58,16 @@ class GroupCallSession extends ChangeNotifier {
   /// I left BAATLY during a video call: no picture and no sound either way until I'm back.
   bool held = false;
 
-  GroupCallSession({required this.id, required this.groupId, required this.groupName, required this.outgoing, required this.video, required this.state});
+  /// A voice chat: nobody's phone rang, and it stays open while I'm alone in it. No screen of its own.
+  final bool voice;
+  /// The chat it belongs to: group id, or the other person's id.
+  final String chatKey;
+  /// Who is speaking now. 'me': I am.
+  Set<String> speaking = const {};
+  Timer? _levels;
+  DateTime alone = DateTime.now();
+
+  GroupCallSession({this.voice = false, this.chatKey = '', required this.id, required this.groupId, required this.groupName, required this.outgoing, required this.video, required this.state});
 
   String get stateText => switch (state) {
         GroupCallState.incoming => video ? 'Incoming group video call' : 'Incoming group voice call',
@@ -80,19 +90,29 @@ class GroupCallService {
   static final instance = GroupCallService._();
 
   GroupCallSession? current;
+
+  /// The voice chat I'm in. Next to [current], so a real call can still ring.
+  GroupCallSession? get room => roomNow.value;
+  final roomNow = ValueNotifier<GroupCallSession?>(null);
+
+  bool _on(GroupCallSession s) => current == s || room == s;
   final _rnd = Random.secure();
   List<dynamic>? _iceCache;
+  DateTime _iceAt = DateTime(0);
 
   bool get busy => current != null || CallService.instance.current != null;
 
   String _newId() => 'grp-${base64Url.encode(List<int>.generate(12, (_) => _rnd.nextInt(256))).replaceAll('=', '')}';
 
   Future<List<dynamic>> _ice() async {
-    if (_iceCache != null) return _iceCache!;
+    // The relay's password doesn't last for ever.
+    if (_iceCache != null && DateTime.now().difference(_iceAt) < const Duration(minutes: 30)) return _iceCache!;
     try {
       final d = await Api.instance.request('GET', '/v1/calls/ice');
+      _iceAt = DateTime.now();
       return _iceCache = d['iceServers'] as List? ?? [];
     } catch (_) {
+      if (_iceCache != null) return _iceCache!;
       return [
         {'urls': ['stun:stun.l.google.com:19302']}
       ];
@@ -103,6 +123,8 @@ class GroupCallService {
   Future<void> start(Chat chat, {required bool video}) async {
     final gid = chat.groupId;
     if (gid == null || busy) return;
+    await leaveRoom();
+    if (busy) return;
     final s = GroupCallSession(id: _newId(), groupId: gid, groupName: chat.name, outgoing: true, video: video, state: GroupCallState.joining);
     current = s;
     _open(s);
@@ -142,6 +164,7 @@ class GroupCallService {
       if (ctx != null) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(e is ApiException ? e.message : "Couldn't add people")));
       return;
     }
+    await leaveRoom();
     if (upgrade != null) await CallService.instance.hangUp(reason: '', silent: true);
     final s = GroupCallSession(id: id, groupId: 'adhoc:$id', groupName: name, outgoing: true, video: video, state: GroupCallState.joining);
     current = s;
@@ -154,19 +177,35 @@ class GroupCallService {
   }
 
   Future<void> _join(GroupCallSession s) async {
-    await s.localView.initialize();
+    if (!s.voice) await s.localView.initialize();
     s.local = await navigator.mediaDevices.getUserMedia({
       'audio': true,
       'video': s.video ? {'facingMode': 'user', 'width': 480, 'height': 360} : false,
     });
-    s.localView.srcObject = s.local;
-    if (current == s) unawaited(CallKeeper.start(s.groupName, video: s.video));
-    _setSpeaker(s, s.video);
+    if (s.voice) {
+      if (!_on(s)) return _silence(s); // left before the microphone was there
+      unawaited(CallKeeper.start(s.groupName, video: false, voice: true));
+      s.speaker = true;
+      try {
+        unawaited(Helper.setSpeakerphoneOnButPreferBluetooth());
+      } catch (_) {}
+    } else {
+      s.localView.srcObject = s.local;
+      if (current == s) unawaited(CallKeeper.start(s.groupName, video: s.video));
+      _setSpeaker(s, s.video);
+    }
     final d = await Api.instance.request('POST', '/v1/gcalls/${s.id}/join', {'alive': true});
-    if (current != s) return;
+    if (!_on(s)) {
+      if (s.voice) unawaited(Api.instance.request('POST', '/v1/gcalls/${s.id}/leave').then((_) {}, onError: (_) {}));
+      return;
+    }
     s._beat = Timer.periodic(const Duration(seconds: 25), (_) => unawaited(_alive(s)));
     final people = [for (final p in (d['people'] as List? ?? [])) p as String];
-    if (people.isEmpty) {
+    if (s.voice) {
+      s.alone = DateTime.now();
+      _goLive(s);
+      s._levels = Timer.periodic(const Duration(milliseconds: 600), (_) => unawaited(_listen(s)));
+    } else if (people.isEmpty) {
       s.state = GroupCallState.waiting;
       s._ringTimer = Timer(const Duration(seconds: 50), () {
         if (s.state == GroupCallState.waiting && s.peers.isEmpty) unawaited(leave(reason: 'No answer'));
@@ -184,14 +223,15 @@ class GroupCallService {
 
   /// Tells the server this phone is still in the call, and hears who else is.
   Future<void> _alive(GroupCallSession s) async {
-    if (current != s) return;
+    if (!_on(s)) return;
     Map<String, dynamic>? d;
     try {
       d = await Api.instance.request('POST', '/v1/gcalls/${s.id}/alive');
     } catch (_) {}
-    if (current != s) return;
+    if (!_on(s)) return;
     if (d != null) {
       if (d['ended'] == true) {
+        if (s.voice) return leaveRoom(reason: 'The voice chat ended');
         await leave(reason: 'Call ended', remote: true);
         return;
       }
@@ -202,8 +242,17 @@ class GroupCallService {
         if (gone && p.missing) await _drop(s, p.id);
         p.missing = gone;
       }
+      if (s.voice) {
+        // Someone I never heard about: they came in while my network was away.
+        for (final u in here) {
+          s.peers.putIfAbsent(u, () => GroupPeer(u));
+        }
+        if (here.isNotEmpty) s.alone = DateTime.now();
+        // Forgotten: don't keep the microphone on all night.
+        if (DateTime.now().difference(s.alone) > const Duration(minutes: 20)) return leaveRoom(reason: 'You left the voice chat: nobody else was there');
+      }
     }
-    if (current != s) return;
+    if (!_on(s)) return;
     // Lost on the way (Wi-Fi to mobile data): connect again. One of the two does it, so offers never clash.
     final me = Api.instance.userId ?? '';
     for (final p in s.peers.values.toList()) {
@@ -262,7 +311,7 @@ class GroupCallService {
     try {
       await old?.close();
     } catch (_) {}
-    if (!p.viewReady) {
+    if (!p.viewReady && !s.voice) {
       await p.view.initialize();
       p.viewReady = true;
     }
@@ -273,7 +322,7 @@ class GroupCallService {
     }
     pc.onTrack = (e) {
       if (e.streams.isNotEmpty) {
-        p.view.srcObject = e.streams.first;
+        if (!s.voice) p.view.srcObject = e.streams.first; // sound plays without a view
         if (e.track.kind == 'video') p.hasVideo = true;
         if (s.held) _applyTracks(s);
         s.changed();
@@ -320,7 +369,7 @@ class GroupCallService {
       final offer = await p.pc!.createOffer();
       await p.pc!.setLocalDescription(offer);
       final sdp = await _gathered(p.pc!);
-      if (current != s) return;
+      if (!_on(s)) return;
       await _signal(s, u, 'offer', sdp);
     } catch (_) {}
   }
@@ -349,7 +398,7 @@ class GroupCallService {
       _incoming(callId!, gid, name, ev['video'] == true, from);
       return;
     }
-    final s = current;
+    final s = current?.id == callId ? current : room;
     if (s == null || s.id != callId) return;
     switch (action) {
       case 'joined':
@@ -391,9 +440,13 @@ class GroupCallService {
     s.changed();
     try {
       await p?.pc?.close();
-      p?.view.srcObject = null;
+      if (!s.voice) p?.view.srcObject = null;
       if (p?.viewReady == true) await p!.view.dispose();
     } catch (_) {}
+    if (s.voice) {
+      s.alone = DateTime.now();
+      return;
+    }
     if (s.peers.isEmpty && s.everLive) unawaited(leave(reason: 'Everyone left'));
   }
 
@@ -432,6 +485,7 @@ class GroupCallService {
     if (s == null || s.state != GroupCallState.incoming) return;
     unawaited(Notifier.instance.stopRing());
     s._ringTimer?.cancel();
+    await leaveRoom();
     s.state = GroupCallState.joining;
     s.changed();
     try {
@@ -442,6 +496,97 @@ class GroupCallService {
   }
 
   Future<void> decline() => leave(reason: 'Declined', remote: true);
+
+  // ------------------------------------------------------------------ voice chats
+  /// Opens a chat's voice chat, or goes into the one that is open. Nobody's phone rings.
+  Future<void> joinRoom(Chat chat) async {
+    final key = VoiceRooms.keyOf(chat);
+    if (key.isEmpty || room?.chatKey == key) return;
+    if (busy) return _say('You are on a call. End it first.');
+    await leaveRoom();
+    var s = GroupCallSession(voice: true, chatKey: key, id: _newId(), groupId: key, groupName: chat.name, outgoing: true, video: false, state: GroupCallState.joining);
+    roomNow.value = s;
+    AppState.instance.changed();
+    try {
+      final d = await Api.instance.request('POST', '/v1/voice', {if (chat.groupId != null) 'groupId': key else 'to': key, 'callId': s.id});
+      if (room != s) return;
+      if (d['existing'] == true) {
+        s = GroupCallSession(voice: true, chatKey: key, id: d['callId'] as String, groupId: key, groupName: chat.name, outgoing: false, video: false, state: GroupCallState.joining);
+        roomNow.value = s;
+      }
+      await _join(s);
+    } catch (e) {
+      if (room != s) return;
+      // The microphone was refused, or there is no network.
+      await leaveRoom(reason: e is ApiException ? e.message : "Couldn't join the voice chat. Allow the microphone and check your internet.");
+    }
+  }
+
+  Future<void> leaveRoom({String reason = ''}) async {
+    final s = room;
+    if (s == null) return;
+    roomNow.value = null;
+    s.state = GroupCallState.ended;
+    s._beat?.cancel();
+    s._levels?.cancel();
+    s._tick?.cancel();
+    final me = Api.instance.userId;
+    final left = [...VoiceRooms.instance.peopleOf(s.chatKey)]..remove(me);
+    VoiceRooms.instance.set(s.chatKey, s.id, left);
+    unawaited(Api.instance.request('POST', '/v1/gcalls/${s.id}/leave').then((_) {}, onError: (_) {}));
+    await CallKeeper.stop();
+    await _silence(s);
+    try {
+      Helper.setSpeakerphoneOn(false);
+    } catch (_) {}
+    if (reason.isNotEmpty) _say(reason);
+  }
+
+  Future<void> _silence(GroupCallSession s) async {
+    try {
+      for (final p in s.peers.values) {
+        await p.pc?.close();
+      }
+      for (final t in s.local?.getTracks() ?? <MediaStreamTrack>[]) {
+        await t.stop();
+      }
+      await s.local?.dispose();
+    } catch (_) {}
+  }
+
+  void muteRoom() {
+    final s = room;
+    if (s == null) return;
+    s.muted = !s.muted;
+    _applyTracks(s);
+    s.changed();
+  }
+
+  void _say(String t) {
+    final ctx = navigatorKey.currentContext;
+    if (ctx != null) ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  /// Who is speaking: how loud each voice is now.
+  Future<void> _listen(GroupCallSession s) async {
+    final st = WidgetsBinding.instance.lifecycleState;
+    if (room != s || (st != null && st != AppLifecycleState.resumed)) return;
+    final now = <String>{};
+    for (final p in s.peers.values.toList()) {
+      if (!p.connected || p.pc == null) continue;
+      try {
+        for (final r in await p.pc!.getStats()) {
+          final loud = ((r.values['audioLevel'] as num?) ?? 0) > 0.02;
+          if (!loud) continue;
+          if (r.type == 'inbound-rtp') now.add(p.id);
+          if (r.type == 'media-source' && !s.muted) now.add('me');
+        }
+      } catch (_) {}
+    }
+    if (room != s || (now.length == s.speaking.length && now.containsAll(s.speaking))) return;
+    s.speaking = now;
+    s.changed();
+  }
 
   // ------------------------------------------------------------------ controls
   void toggleMute() {

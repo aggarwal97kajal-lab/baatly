@@ -1,3 +1,5 @@
+import '../../data/voice_rooms.dart';
+import '../call/voice_ui.dart';
 import '../settings/downloads_screen.dart';
 import '../../widgets/dust.dart';
 import '../../widgets/states.dart';
@@ -416,7 +418,10 @@ class _ChatRow extends StatelessWidget {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(chat: chat)));
   }
 
-  Widget _avatar(double size) => Hero(tag: 'av-${chat.id}', child: Avatar(initials: chat.initials, colorIndex: chat.colorIndex, photo: chat.photo, size: size, online: chat.online || chat.presence == 'online'));
+  Widget _avatar(double size) {
+    final talk = VoiceRooms.instance.inside(chat).isNotEmpty;
+    return Hero(tag: 'av-${chat.id}', child: Avatar(initials: chat.initials, colorIndex: chat.colorIndex, photo: chat.photo, size: size, online: !talk && (chat.online || chat.presence == 'online')));
+  }
 
   List<Widget> _options(BuildContext context) {
     final s = AppState.instance;
@@ -500,6 +505,7 @@ class _ChatRow extends StatelessWidget {
     final bc = context.bc;
     final m = chat.last;
     final unread = chat.unread > 0;
+    final voice = VoiceRooms.instance.line(chat);
     final status = chat.isGroup ? null : statusOf(chat.peerId);
     var (pIcon, preview) = messagePreview(m);
     if (m != null && chat.isGroup && m.from != null && !m.fromMe && m.kind != MsgKind.system && !m.deleted) {
@@ -526,7 +532,7 @@ class _ChatRow extends StatelessWidget {
               }
             },
             onLongPress: () => _preview(context),
-            child: status == null ? _avatar(58) : statusRing(status, _avatar(50)),
+            child: VoiceBadge(on: voice != null, child: status == null ? _avatar(58) : statusRing(status, _avatar(50))),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -542,6 +548,8 @@ class _ChatRow extends StatelessWidget {
               const SizedBox(height: 3),
               if (chat.typing)
                 Text(chat.typingName != null ? '${chat.typingName} is typing…' : 'typing…', maxLines: 1, overflow: TextOverflow.ellipsis, style: loud.copyWith(color: bc.accent))
+              else if (voice != null)
+                Text(voice, maxLines: 1, overflow: TextOverflow.ellipsis, style: loud.copyWith(color: bc.accent))
               else if (chat.request)
                 Text('Message request', maxLines: 1, overflow: TextOverflow.ellipsis, style: loud.copyWith(color: bc.accent))
               else if (chat.draft != null)

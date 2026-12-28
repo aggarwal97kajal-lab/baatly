@@ -1,5 +1,38 @@
 import 'package:flutter/services.dart';
 
+/// Folders the person let BAATLY look in. Safe anywhere: without Android nothing happens.
+class PickedFolders {
+  static const _ch = MethodChannel('baatly/folders');
+
+  static Future<T?> _call<T>(String m, [Object? a]) async {
+    try {
+      return await _ch.invokeMethod<T>(m, a);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Android's folder picker. Null: nothing chosen.
+  static Future<({String uri, String name})?> pick() async {
+    final m = await _call<Map<Object?, Object?>>('pick');
+    return m == null ? null : (uri: '${m['uri']}', name: '${m['name']}');
+  }
+
+  /// The documents in it, also in folders inside it. Null: BAATLY may no longer look there.
+  static Future<List<({String uri, String name, int size, int at})>?> list(String folder) async {
+    final l = await _call<List<Object?>>('list', folder);
+    return l == null
+        ? null
+        : [for (final x in l.cast<Map<Object?, Object?>>()) (uri: '${x['uri']}', name: '${x['name']}', size: (x['size'] as num?)?.toInt() ?? 0, at: (x['at'] as num?)?.toInt() ?? 0)];
+  }
+
+  static Future<String?> copy(String uri, String to) => _call<String>('copy', {'uri': uri, 'to': to});
+
+  /// The first page of a PDF as a picture.
+  static Future<String?> page(String pdf, String to) => _call<String>('page', {'pdf': pdf, 'to': to});
+  static Future<void> forget(String folder) => _call<void>('forget', folder);
+}
+
 /// The bubbles drawn by Android on top of other apps. Every call is safe
 /// anywhere: without the permission, or in tests, nothing happens.
 class BaatlyBubble {

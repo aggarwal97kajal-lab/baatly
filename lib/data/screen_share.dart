@@ -48,7 +48,7 @@ class ScreenShare extends ChangeNotifier {
   Future<String?> start(Chat chat) async {
     if (_starting) return null;
     if (sharing) return 'You are already sharing your screen with $sharingWith';
-    if (CallService.instance.current != null || GroupCallService.instance.current != null) return 'You are on a call. Use Share screen in the call instead.';
+    if (CallService.instance.current != null || GroupCallService.instance.current != null || GroupCallService.instance.room != null) return 'You are on a call. Use Share screen in the call instead.';
     _starting = true;
     try {
       final disp = await ScreenService.capture(onStopped: () => unawaited(stop()));

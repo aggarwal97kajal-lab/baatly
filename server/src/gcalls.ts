@@ -1,6 +1,7 @@
 import { shownNames } from './privacy';
-import { push } from './chat';
+import { deliverMany, push, tellHub } from './chat';
 import { notify, pushConfigured } from './fcm';
+import { enqueue } from './jobs';
 import { addable } from './groups';
 import { limit } from './safety';
 import { Env, HttpError, json, now, readJson } from './util';
@@ -10,10 +11,13 @@ type Ctx = { req: Request; env: Env; url: URL; later?: (p: Promise<unknown>) => 
 
 /** Everyone sends to everyone, so keep it small enough for a phone. */
 export const MAX_IN_CALL = 4;
+/** Only sound: more fit. */
+export const MAX_IN_VOICE = 8;
 
-type Row = { id: string; group_id: string; creator: string; video: number; created_at: number; ended_at: number | null };
+type Row = { id: string; group_id: string; creator: string; video: number; voice: number; created_at: number; ended_at: number | null };
 
 async function groupMembers(env: Env, gid: string) {
+  if (gid.startsWith('dm:')) return gid.slice(3).split('|');
   if (gid.startsWith('adhoc:')) {
     const a = await env.DB.prepare('SELECT user_id FROM adhoc_call_members WHERE call_id = ?').bind(gid.slice(6)).all<{ user_id: string }>();
     return a.results.map((x) => x.user_id);
@@ -31,6 +35,91 @@ async function inCall(env: Env, id: string) {
     .bind(id, t - GONE_MS, t - 2 * 3600_000)
     .all<{ user_id: string }>();
   return r.results.map((x) => x.user_id);
+}
+
+const DAY = 86_400_000;
+
+/** Tells everyone who may join who is in it now: their chat list shows it. */
+async function tellVoice(env: Env, call: Row, members: string[]) {
+  const people = await inCall(env, call.id);
+  const ev = (chat: string) => ({ type: 'voice', action: 'state', chat, callId: call.id, people });
+  if (call.group_id.startsWith('dm:')) {
+    await Promise.all(members.map((u) => push(env, u, ev(members.find((x) => x !== u) ?? u))));
+  } else {
+    await enqueue(env, [{ t: 'live', users: members, event: ev(call.group_id) }]);
+  }
+}
+
+/** People whose phone went silent have left. The last one ends it. Returns who is left. */
+async function sweepVoice(env: Env, call: Row, members: string[]) {
+  const t = now();
+  const gone = await env.DB.prepare('UPDATE group_call_members SET left_at = ? WHERE call_id = ? AND left_at IS NULL AND COALESCE(seen_at, joined_at) <= ? RETURNING user_id').bind(t, call.id, t - GONE_MS).all();
+  const people = await inCall(env, call.id);
+  // Just opened, its first person is still on the way in.
+  if (!people.length && call.created_at < t - 60_000) await env.DB.prepare('UPDATE group_calls SET ended_at = ? WHERE id = ? AND ended_at IS NULL').bind(t, call.id).run();
+  if (gone.results.length) await tellVoice(env, call, members);
+  return people;
+}
+
+/** Voice chats: open one, or see which are open. */
+async function voiceRoute(c: Ctx, me: Me, m: string): Promise<Response | null> {
+  const env = c.env;
+  const t = now();
+  const bg = (x: Promise<unknown>) => (c.later ? c.later(x) : x.catch(() => {}));
+  if (m === 'GET') {
+    const r = await env.DB.prepare(
+      `SELECT * FROM group_calls WHERE voice = 1 AND ended_at IS NULL AND created_at > ?2 AND (group_id IN (SELECT group_id FROM group_members WHERE user_id = ?1) OR id IN (SELECT call_id FROM adhoc_call_members WHERE user_id = ?1)) LIMIT 100`,
+    )
+      .bind(me.id, t - DAY)
+      .all<Row>();
+    const rooms = await Promise.all(
+      r.results.map(async (x) => {
+        const members = await groupMembers(env, x.group_id);
+        const people = await sweepVoice(env, x, members);
+        return { callId: x.id, chat: x.group_id.startsWith('dm:') ? (members.find((u) => u !== me.id) ?? '') : x.group_id, people };
+      }),
+    );
+    return json({ rooms: rooms.filter((x) => x.people.length) });
+  }
+  if (m !== 'POST') return null;
+  const b = await readJson<{ groupId?: string; to?: string; callId: string }>(c.req);
+  const id = String(b.callId ?? '').slice(0, 64);
+  if (!/^grp-[\w-]+$/.test(id)) throw new HttpError(400, 'BAD_CALL');
+  let gid = String(b.groupId ?? '');
+  const to = String(b.to ?? '');
+  if (to) {
+    // Same rule as calling them: not across a block, not before they accept my request.
+    if (to === me.id || !(await addable(env, [to], me.id)).length) throw new HttpError(403, 'CANT_CALL', "Couldn't start a voice chat with this person.");
+    gid = 'dm:' + [me.id, to].sort().join('|');
+  } else if (/[:|]/.test(gid)) throw new HttpError(404, 'GROUP_NOT_FOUND');
+  const members = await groupMembers(env, gid);
+  if (!members.includes(me.id)) throw new HttpError(404, 'GROUP_NOT_FOUND');
+  const running = await env.DB.prepare('SELECT * FROM group_calls WHERE group_id = ? AND voice = 1 AND ended_at IS NULL AND created_at > ? ORDER BY created_at DESC LIMIT 1').bind(gid, t - DAY).first<Row>();
+  // Opened a moment ago counts too: two people who tap at once end up together.
+  if (running && ((await sweepVoice(env, running, members)).length || running.created_at > t - 15_000)) return json({ callId: running.id, existing: true });
+  await limit(env, 'voice', me.id, 20, 600);
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO group_calls (id, group_id, creator, video, voice, created_at) VALUES (?,?,?,0,1,?)').bind(id, gid, me.id, t),
+    ...(to ? members.map((u) => env.DB.prepare('INSERT OR IGNORE INTO adhoc_call_members (call_id, user_id) VALUES (?,?)').bind(id, u)) : []),
+  ]);
+  bg(
+    (async () => {
+      const g = to ? null : await env.DB.prepare('SELECT name FROM groups WHERE id = ?').bind(gid).first<{ name: string }>();
+      const names = await shownNames(env, me, to ? undefined : gid);
+      // A line in the chat, also for who isn't there right now. No phone rings.
+      const sent = await deliverMany(env, members.map((u) => ({ to: u, event: { type: 'voice', action: 'started', chat: to ? (u === me.id ? to : me.id) : gid, callId: id, from: me.id } })));
+      if (!pushConfigured(env)) return;
+      const data = { type: 'voice', chat: to ? me.id : gid, from: me.id, callId: id, ...(to ? {} : { group: gid }) };
+      const others = sent.filter((x) => x.to !== me.id);
+      const said = (u: string) => (to ? { title: names(u), body: 'Started a voice chat' } : { title: g?.name ?? 'Group', body: `${names(u)} started a voice chat` });
+      if (others.length <= 60) {
+        await Promise.all(others.map((x) => tellHub(env, x.to, { ev: { id: x.id, at: x.at }, live: x.live, note: { ...said(x.to), data } })));
+      } else {
+        await enqueue(env, [{ t: 'notify', body: 'Voice chat', data, to: others.map((x) => ({ user: x.to, ev: x.id, ...said(x.to) })) }], 2000);
+      }
+    })(),
+  );
+  return json({ callId: id, existing: false });
 }
 
 export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Promise<Response | null> {
@@ -77,12 +166,14 @@ export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Prom
   }
 
   // Start a call in a group (or join the one already running there).
+  if (p === '/v1/voice') return voiceRoute(c, me, m);
+
   if (m === 'POST' && p === '/v1/gcalls') {
     const b = await readJson<{ groupId: string; callId: string; video?: boolean }>(c.req);
     const gid = String(b.groupId ?? '');
     const members = await groupMembers(env, gid);
     if (!members.includes(me.id)) throw new HttpError(404, 'GROUP_NOT_FOUND');
-    const running = await env.DB.prepare('SELECT * FROM group_calls WHERE group_id = ? AND ended_at IS NULL AND created_at > ? ORDER BY created_at DESC LIMIT 1')
+    const running = await env.DB.prepare('SELECT * FROM group_calls WHERE group_id = ? AND voice = 0 AND ended_at IS NULL AND created_at > ? ORDER BY created_at DESC LIMIT 1')
       .bind(gid, t - 6 * 3600_000)
       .first<Row>();
     if (running && (await inCall(env, running.id)).length > 0) return json({ callId: running.id, video: running.video === 1, existing: true });
@@ -131,14 +222,25 @@ export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Prom
     if (call.ended_at) throw new HttpError(410, 'CALL_ENDED', 'This call has ended.');
     const beats = (await readJson<{ alive?: boolean }>(c.req).catch(() => ({}) as { alive?: boolean })).alive === true;
     const people = (await inCall(env, call.id)).filter((u) => u !== me.id);
-    if (people.length >= MAX_IN_CALL) throw new HttpError(409, 'CALL_FULL', `Group calls can have up to ${MAX_IN_CALL} people.`);
+    if (call.voice) {
+      if (people.length >= MAX_IN_VOICE) throw new HttpError(409, 'CALL_FULL', `This voice chat is full. Up to ${MAX_IN_VOICE} people can be in it.`);
+      if (call.group_id.startsWith('dm:') && !(await addable(env, members.filter((u) => u !== me.id), me.id)).length) throw new HttpError(403, 'CANT_CALL', "Couldn't join this voice chat.");
+    } else if (people.length >= MAX_IN_CALL) throw new HttpError(409, 'CALL_FULL', `Group calls can have up to ${MAX_IN_CALL} people.`);
     await env.DB.prepare(
       'INSERT INTO group_call_members (call_id, user_id, joined_at, seen_at) VALUES (?,?,?,?) ON CONFLICT(call_id, user_id) DO UPDATE SET joined_at = excluded.joined_at, seen_at = excluded.seen_at, left_at = NULL',
     )
       .bind(call.id, me.id, t, beats ? t : null)
       .run();
     bg(Promise.all(people.map((u) => push(env, u, { type: 'gcall', action: 'joined', callId: call.id, from: me.id }))));
+    if (call.voice) bg(tellVoice(env, call, members));
     return json({ people, video: call.video === 1, groupId: call.group_id });
+  }
+
+  if (m === 'POST' && action === 'alive' && call.voice) {
+    if (call.ended_at) return json({ ended: true, people: [] });
+    // Its network was away for a while: it is still in.
+    const back = await env.DB.prepare('UPDATE group_call_members SET seen_at = ?1, left_at = NULL WHERE call_id = ?2 AND user_id = ?3 RETURNING joined_at').bind(t, call.id, me.id).first();
+    return json({ ended: !back, people: (await sweepVoice(env, call, members)).filter((u) => u !== me.id) });
   }
 
   if (m === 'POST' && action === 'alive') {
@@ -150,6 +252,10 @@ export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Prom
     await env.DB.prepare('UPDATE group_call_members SET left_at = ? WHERE call_id = ? AND user_id = ?').bind(t, call.id, me.id).run();
     const people = await inCall(env, call.id);
     if (people.length === 0 && !call.ended_at) await env.DB.prepare('UPDATE group_calls SET ended_at = ? WHERE id = ?').bind(t, call.id).run();
+    if (call.voice) {
+      bg(Promise.all([tellVoice(env, call, members), ...people.map((u) => push(env, u, { type: 'gcall', action: 'left', callId: call.id, from: me.id }))]));
+      return json({ ok: true });
+    }
     // Nobody picked up and the caller hung up: stop everyone's ringing.
     const targets = people.length === 0 ? members.filter((u) => u !== me.id) : people;
     bg(Promise.all(targets.map((u) => push(env, u, { type: 'gcall', action: people.length === 0 ? 'ended' : 'left', callId: call.id, from: me.id }))));

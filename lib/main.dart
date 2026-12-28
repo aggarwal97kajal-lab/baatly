@@ -12,6 +12,7 @@ import 'data/secure_screen.dart';
 import 'widgets/app_lock.dart';
 import 'nav.dart';
 import 'screens/call/call_screen.dart';
+import 'screens/call/voice_ui.dart';
 import 'config.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'screens/home/home_shell.dart';
@@ -50,6 +51,7 @@ class BaatlyApp extends StatelessWidget {
       listenable: state,
       builder: (context, _) => MaterialApp(
         navigatorKey: navigatorKey,
+        navigatorObservers: [RoomPlace.instance],
         title: 'BAATLY',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(paletteAt(state.palette)),
@@ -60,7 +62,7 @@ class BaatlyApp extends StatelessWidget {
           final mq = MediaQuery.of(context);
           return MediaQuery(
             data: mq.copyWith(disableAnimations: mq.disableAnimations || state.reduceMotion),
-            child: PrivacyShield(child: CallBarHost(child: AppLockGate(child: ScreenShareHost(child: child!)))),
+            child: PrivacyShield(child: CallBarHost(child: AppLockGate(child: RoomTop(child: ScreenShareHost(child: child!))))),
           );
         },
         // Animated splash + onboarding only on first launch; afterwards straight to chats.
