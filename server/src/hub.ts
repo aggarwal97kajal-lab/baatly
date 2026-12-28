@@ -1,3 +1,4 @@
+import { applyDay } from './day';
 import { DurableObject } from 'cloudflare:workers';
 import { chatRoute, userExists } from './chat';
 import { notify, pushConfigured } from './fcm';
@@ -108,6 +109,13 @@ export class UserHub extends DurableObject<Env> {
       await this.jobs.add(b.jobs, b.delayMs);
       return Response.json({ ok: true });
     }
+    if (url.pathname === '/day') {
+      // Dynamic profile changed: show what fits now, and know when to look again.
+      const { uid } = (await req.json()) as { uid: string };
+      await this.day(uid);
+      await this.armTimers();
+      return Response.json({ ok: true });
+    }
     if (url.pathname === '/awaited') {
       // Someone keeps a message for when this person is online.
       const { who } = (await req.json()) as { who: string };
@@ -196,6 +204,8 @@ export class UserHub extends DurableObject<Env> {
       const all = await this.ctx.storage.list<{ at: number }>({ prefix });
       for (const v of all.values()) next = Math.min(next, v.at);
     }
+    const day = await this.ctx.storage.get<{ at: number }>('day');
+    if (day) next = Math.min(next, day.at);
     if ((await this.ctx.storage.list({ prefix: 'q:', limit: 1 })).size > 0) next = Math.min(next, Date.now() + 5_000);
     if (next === Infinity) return;
     const cur = await this.ctx.storage.getAlarm();
@@ -239,8 +249,22 @@ export class UserHub extends DurableObject<Env> {
     }
   }
 
+  private async day(uid: string) {
+    const at = await applyDay(this.env, uid);
+    if (at) await this.ctx.storage.put('day', { at, uid });
+    else await this.ctx.storage.delete('day');
+  }
+
   private async fireDue() {
     const t = Date.now();
+    const day = await this.ctx.storage.get<{ at: number; uid: string }>('day');
+    if (day && day.at <= t) {
+      try {
+        await this.day(day.uid);
+      } catch {
+        await this.ctx.storage.put('day', { ...day, at: t + 60_000 }); // in a minute again
+      }
+    }
     const sched = await this.ctx.storage.list<{ id: string; at: number; path: string; body: unknown; chat: string }>({ prefix: 's:' });
     for (const [key, v] of sched) {
       if (v.at > t) continue;

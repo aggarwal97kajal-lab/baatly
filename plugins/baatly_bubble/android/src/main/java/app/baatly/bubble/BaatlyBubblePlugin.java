@@ -86,6 +86,13 @@ public class BaatlyBubblePlugin implements FlutterPlugin, MethodChannel.MethodCa
                 if (Bubbles.exists()) Bubbles.get(app).removeAll();
                 r.success(null);
                 break;
+            case "dress":
+                Dress.later(app, c, r, 25);
+                break;
+            case "tryOut":
+                Dress.tryOut(app, c);
+                r.success(null);
+                break;
             case "takeOpen":
                 r.success(toOpen);
                 toOpen = null;

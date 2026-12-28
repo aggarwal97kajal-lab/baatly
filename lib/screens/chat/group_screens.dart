@@ -1,3 +1,4 @@
+import 'notif_style.dart';
 import 'member_tags.dart';
 import 'group_links.dart';
 import 'ghost_send.dart';
@@ -280,6 +281,12 @@ class GroupInfoScreen extends StatelessWidget {
               title: const Text('Mute notifications'),
               subtitle: Text(muteLabel(chat)),
               onTap: () => showMuteDialog(context, chat),
+            ),
+            ListTile(
+              leading: Icon(Icons.palette_outlined, color: context.primary),
+              title: const Text('Notification style'),
+              subtitle: Text(chat.notif == null ? 'Same as other chats' : 'Own style'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => NotifStyleScreen(chat: chat))),
             ),
             ListTile(
               leading: Icon(Icons.perm_media_outlined, color: context.primary),

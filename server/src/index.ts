@@ -1,3 +1,4 @@
+import { dayRoute } from './day';
 import { log, logCtx } from './log';
 import { mapFile, mapPass, mapsConfigured } from './maps';
 import { checkHealth, record, routeOf } from './metrics';
@@ -471,6 +472,8 @@ async function deleteAccount(c: Ctx) {
     c.env.DB.prepare('DELETE FROM mutes WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM group_link_joins WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM group_removed WHERE user_id = ?').bind(user.id),
+    c.env.DB.prepare('DELETE FROM day_photos WHERE user_id = ?').bind(user.id),
+    c.env.DB.prepare('DELETE FROM day_profiles WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
   ]);
   await signOutSockets(c.env, user.id, {});
@@ -664,6 +667,11 @@ async function route(c: Ctx): Promise<Response> {
   if (/^\/v1\/media(\/|$)/.test(p)) {
     const { user } = await requireUser(c);
     const r = await mediaRoute(c, user, m, p);
+    if (r) return r;
+  }
+  if (p === '/v1/me/day' || p.startsWith('/v1/me/day/')) {
+    const { user } = await requireUser(c);
+    const r = await dayRoute(c, user, m, p);
     if (r) return r;
   }
   if (/^\/v1\/status(\/|$)/.test(p)) {

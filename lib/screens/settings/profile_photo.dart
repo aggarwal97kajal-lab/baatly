@@ -1,3 +1,4 @@
+import '../../data/day_profile.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -77,6 +78,8 @@ Future<void> changeProfilePhoto(BuildContext context) async {
   if (path == null) return;
   // Mine changes now; it goes up behind it, and back if that fails.
   await _swap(path, s.myPhoto, (v) => s.toggle(() => s.myPhoto = v), online ? () => Messenger.instance.uploadMyPhoto(path) : null, toast);
+  final now = DayProfile.instance.current;
+  if (now != null) toast('Saved. Others see your "${now.name}" photo now, because dynamic profile is on.');
 }
 
 Future<void> _swap(String path, String? old, void Function(String?) set, Future<void> Function()? upload, void Function(String) toast) async {

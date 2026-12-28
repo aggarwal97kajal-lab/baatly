@@ -582,12 +582,12 @@ class Notifier {
     final req = data['req'] == '1'; // found me by my username, not accepted yet
     if (req) text = 'Message request: $text';
     await _show(chat, title, text, {'chat': chat, 'from': from, if (group != null) 'group': group, 'msgId': data['msgId'] ?? '', if (tag != null) 'tp': tag},
-        request: req, silent: silent, bubble: test || req ? null : (line: line, who: who, preview: showPreview, look: look, raw: whole));
+        request: req, silent: silent, look: look, bubble: test || req ? null : (line: line, who: who, preview: showPreview, look: look, raw: whole));
   }
 
   /// Instructions between the phones: nothing to show.
   static bool _nothingToShow(Map<String, dynamic> plain) =>
-      const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'ss', 'tpc'].any(plain.containsKey) || (plain['vm'] != 1 && emptyMessage(plain));
+      const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'nsh', 'ss', 'tpc'].any(plain.containsKey) || (plain['vm'] != 1 && emptyMessage(plain));
 
   /// 'Reacted 🙏 to "See you at 5"'
   static String? _reacted(Map<String, dynamic> local, String chat, Map<String, dynamic> plain) {
@@ -686,11 +686,19 @@ class Notifier {
     await Accounts.bumpUnread(acct);
     await _show('acct_${acct}_$chat', title, text,
         {'chat': 'acct:$acct:$chat', 'acct': acct, 'from': data['from'] ?? data['fromId'] ?? '', if (data['group'] != null) 'group': data['group'], 'msgId': data['msgId'] ?? '', if (tag != null) 'tp': tag},
-        actions: false, sub: label, silent: silent, request: data['req'] == '1', bubble: look == null || data['req'] == '1' ? null : (line: line, who: who, preview: true, look: look, raw: whole));
+        actions: false, sub: label, silent: silent, look: look, request: data['req'] == '1', bubble: look == null || data['req'] == '1' ? null : (line: line, who: who, preview: true, look: look, raw: whole));
   }
 
-  Future<void> _show(String chat, String title, String line, Map<String, dynamic> payload, {bool actions = true, bool request = false, bool silent = false, String? sub, ({String line, String who, bool preview, Map<String, Object?> look, Map<String, Object?>? raw})? bubble}) async {
+  Future<void> _show(String chat, String title, String line, Map<String, dynamic> payload, {bool actions = true, bool request = false, bool silent = false, String? sub, Map<String, Object?>? look, ({String line, String who, bool preview, Map<String, Object?> look, Map<String, Object?>? raw})? bubble}) async {
     await init();
+    final style = request ? null : NotifStyle.fromJson(look?['style']);
+    if (style?.hideName == true) {
+      // Whoever sees the screen learns only that something came.
+      title = 'New message';
+      line = 'Open BAATLY to see it';
+      sub = null;
+      bubble = null;
+    }
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
     final key = 'notif_lines_$chat';
@@ -698,6 +706,7 @@ class Notifier {
     while (lines.length > 6) {
       lines.removeAt(0);
     }
+    if (style?.hideName == true) lines.removeWhere((x) => x != line); // from before it was hidden
     await prefs.setStringList(key, lines);
     final ids = <String>[...(prefs.getStringList('notif_ids_$chat') ?? const <String>[]), payload['msgId'] as String? ?? ''];
     await prefs.setStringList('notif_ids_$chat', ids.where((x) => x.isNotEmpty).toList());
@@ -708,15 +717,19 @@ class Notifier {
       await _bubbleRead(jsonEncode(payload));
       return;
     }
-    final ch = shown == 'shown' ? _quiet : _channel;
-    final details = AndroidNotificationDetails(
+    final ch = _channelFor(style, quiet: shown == 'shown');
+    // With a panel: posted without a sound, and heard once it has its look, so it never pops up half done.
+    final dressed = style?.panel == true;
+    AndroidNotificationDetails make({required bool silent}) => AndroidNotificationDetails(
       silent: silent, // "Send silently": it is there, without a sound
       ch.id,
       ch.name,
       channelDescription: ch.description,
       importance: ch.importance,
+      sound: ch.sound,
+      vibrationPattern: ch.vibrationPattern,
       priority: shown == 'shown' ? Priority.defaultPriority : Priority.high,
-      color: const Color(0xFFC8553D),
+      color: Color(style?.panel == true ? style!.ink : 0xFFC8553D),
       category: AndroidNotificationCategory.message,
       styleInformation: InboxStyleInformation(lines, contentTitle: title, summaryText: lines.length > 1 ? '${lines.length} new messages' : null),
       subText: sub,
@@ -732,7 +745,38 @@ class Notifier {
         AndroidNotificationAction('read', 'Mark as read', showsUserInterface: false),
       ],
     );
-    await _plugin.show(_idFor(chat), title, line, NotificationDetails(android: details), payload: jsonEncode(payload));
+    Future<void> post(bool quiet) => _plugin.show(_idFor(chat), title, line, NotificationDetails(android: make(silent: quiet)), payload: jsonEncode(payload));
+    await post(silent || dressed);
+    if (!dressed) return;
+    final shades = avatarShades((look?['color'] as num?)?.toInt() ?? chat.length);
+    final ok = await BaatlyBubble.dress({
+      'alert': !silent,
+      'id': _idFor(chat),
+      'color': style!.ink,
+      'who': style.who,
+      'title': title,
+      'lines': lines,
+      if (!style.hideName) ...{'photo': look?['photo'], 'initials': look?['initials'] ?? '', 'shade1': shades.$1.toARGB32(), 'shade2': shades.$2.toARGB32()},
+    });
+    if (!ok && !silent) await post(false); // then the plain one, with its sound
+  }
+
+  /// For trying it on a phone without a server.
+  Future<void> showStyled(String chat, String title, String line, Map<String, Object?> look) => _show(chat, title, line, {'chat': chat, 'from': chat, 'msgId': 'x${line.hashCode}'}, look: look);
+
+  /// Android ties sound and vibration to a channel, and never changes one that exists: each pair has its own.
+  static AndroidNotificationChannel _channelFor(NotifStyle? st, {required bool quiet}) {
+    final base = quiet ? _quiet : _channel;
+    if (st == null || (st.sound == 0 && st.vibration == 0)) return base;
+    final s = NotifStyle.sounds[st.sound], v = NotifStyle.vibrations[st.vibration];
+    return AndroidNotificationChannel(
+      '${base.id}_s${st.sound}v${st.vibration}',
+      '${base.name}: ${s.$1} sound, ${v.$1.toLowerCase()} vibration',
+      description: 'Chats with this notification style',
+      importance: base.importance,
+      sound: s.$2.isEmpty ? null : RawResourceAndroidNotificationSound(s.$2),
+      vibrationPattern: v.$2 == null ? null : Int64List.fromList(v.$2!),
+    );
   }
 
   // ------------------------------------------------------------ chat bubbles
@@ -741,7 +785,7 @@ class Notifier {
   Map<String, Object?> _lookOf(Map<String, dynamic> local, String chat) {
     for (final c in (local['chats'] as List? ?? [])) {
       final m = (c as Map).cast<String, dynamic>();
-      if (m['peer'] == chat || m['gid'] == chat) return {'photo': m['photo'], 'initials': m['initials'], 'color': m['color'], 'name': m['name']};
+      if (m['peer'] == chat || m['gid'] == chat) return {'photo': m['photo'], 'initials': m['initials'], 'color': m['color'], 'name': m['name'], if (m['nst'] != null) 'style': m['nst']};
     }
     return const {};
   }
