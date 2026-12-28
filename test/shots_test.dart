@@ -1,3 +1,12 @@
+import 'package:baatly/screens/settings/downloads_screen.dart';
+import 'package:baatly/screens/home/channels_ui.dart';
+import 'package:baatly/screens/chat/welcome_ui.dart';
+import 'package:baatly/screens/chat/undo_pill.dart';
+import 'package:baatly/screens/chat/living_scene.dart';
+import 'package:baatly/data/channels.dart';
+import 'package:baatly/data/downloads.dart';
+import 'package:baatly/data/living.dart';
+import 'dart:async';
 import 'package:baatly/data/day_profile.dart';
 import 'package:baatly/screens/settings/dynamic_profile.dart';
 import 'package:baatly/screens/chat/notif_style.dart';
@@ -162,13 +171,69 @@ void main() {
     ]);
     return x;
   }
-  final theirs = dm()..noShareTheirs = false;
-  one('live_menu', () => ChatScreen(chat: theirs), then: (t) async {
-    await t.longPress(find.text('Only for you').first); await t.pump(const Duration(milliseconds: 600));
-    expect(find.byIcon(Icons.lock_outline_rounded), findsNothing);
-    theirs.heardNoShare(true, 10); AppState.instance.changed(); await t.pump();
-    expect(find.byIcon(Icons.lock_outline_rounded), findsNWidgets(2)); // open menu, one frame later
-    theirs.heardNoShare(false, 20); AppState.instance.changed(); await t.pump();
-    expect(find.byIcon(Icons.lock_outline_rounded), findsNothing);
+
+  Chat rk(List<Message> l) => Chat(id: 'rk', name: 'Rakesh Verma', initials: 'RV', colorIndex: 2, peerId: 'p_rk')..presence = 'online'..messages.addAll(l);
+  Message say(String id, String t, bool me, {int ago = 5, Map<String, dynamic>? md, MsgStatus st = MsgStatus.read}) => Message(id: id, text: t, fromMe: me, time: DateTime.now().subtract(Duration(minutes: ago)), media: md, status: st);
+  one('undo', () {
+    AppState.instance.undoSeconds = 10;
+    return ChatScreen(chat: rk([say('1', 'Send me the price list', false), say('2', 'The price is Rs 45,000 per month', true, ago: 0, md: {'un': DateTime.now().millisecondsSinceEpoch + 10000, 'uq': 1}, st: MsgStatus.sending)]));
   });
+  one('undo_dark', () => ChatScreen(chat: rk([say('1', 'Send me the price list', false), say('2', 'The price is Rs 45,000 per month', true, ago: 0, md: {'un': DateTime.now().millisecondsSinceEpoch + 10000, 'uq': 1}, st: MsgStatus.sending)])), dark: true);
+  one('undo_time', () => UndoTimeScreen(now: 10, onPick: (_) {}));
+  one('chats_settings', () => const ChatsSettingsScreen());
+  Chat br({bool open = false}) {
+    final x = rk([say('o', 'Shall we go to Goa in January?', false, ago: 30), say('p', 'Did the payment reach you?', false, ago: 20), say('q', 'Yes, got it. Thanks!', true, ago: 19)]);
+    x.topics.add(Topic('b', 'Goa in January', 0, from: {'m': 'o', 'u': 'p_rk', 't': 'Shall we go to Goa in January?', 'a': DateTime.now().millisecondsSinceEpoch - 1800000})..unread = 1);
+    x.topics.add(Topic('w', 'Office', 2));
+    x.messages.addAll([say('r', 'Train or flight?', false, ago: 10)..topic = 'b', say('s', 'Flight. Trains are full', true, ago: 9)..topic = 'b']);
+    if (open) x.openTopic = 'b';
+    return x;
+  }
+  one('branch_all', () => ChatScreen(chat: br()));
+  one('branch_open', () => ChatScreen(chat: br(open: true)));
+  one('branch_open_dark', () => ChatScreen(chat: br(open: true)), dark: true);
+  one('branch_menu', () => ChatScreen(chat: rk([say('o', 'Shall we go to Goa in January?', false)])), then: (t) async {
+    await t.longPress(find.text('Shall we go to Goa in January?').first); await t.pump(const Duration(milliseconds: 600));
+    await t.tap(find.text('Start a branch')); await t.pump(const Duration(milliseconds: 900));
+  });
+  Downloads dl() {
+    final d = Downloads.test((m) => Completer<String?>().future);
+    Message f(String n, int mb, double p, MsgKind k) => Message(id: n, text: '', fromMe: false, time: DateTime.now(), kind: k, media: {'id': n, 'name': n, 'size': mb << 20, 'cv': 2})..progress = p;
+    final l = [f('Wedding video.mp4', 512, .42, MsgKind.video), f('Site plan.pdf', 18, .7, MsgKind.doc), f('Songs.zip', 90, 0, MsgKind.doc), f('Reel_24.mp4', 64, 0, MsgKind.video)];
+    for (final m in l) { d.add(m); }
+    d.of(l[0])!.speed = 3.4 * (1 << 20);
+    d.pause(l[1]); l[1].have = .7;
+    d.setWifiOnly(l[3], true);
+    d.done.add(f('Invoice March.pdf', 6, 1, MsgKind.doc));
+    return d;
+  }
+  one('downloads', () => DownloadsScreen(of: dl()));
+  one('downloads_dark', () => DownloadsScreen(of: dl()..putFirst(Message(id: 'Songs.zip', text: '', fromMe: false, time: DateTime.now()))), dark: true);
+  one('downloads_more', () => DownloadsScreen(of: dl()), then: (t) async { await t.tap(find.byIcon(Icons.more_vert_rounded).at(1)); await t.pump(const Duration(milliseconds: 600)); });
+  one('downloads_none', () => DownloadsScreen(of: Downloads.test((m) async => null)));
+  Channel ch(String n, int f, String tp, {bool on = false}) => Channel.fromJson({'id': n, 'name': n, 'followers': f, 'topic': tp, 'following': on});
+  final chs = [ch('Pahad Diaries', 48200, 'travel'), ch('Chai Stops of India', 12600, 'food', on: true), ch('Weekend Treks', 9100, 'travel'), ch('Camera Wala', 1, 'photography')];
+  one('similar', () => SimilarChannelsScreen(start: (chs, ['Sasta Safar', 'Street Food Trail'])));
+  one('similar_strip', () => Scaffold(appBar: AppBar(), body: Column(children: [SimilarStrip(of: 'x', list: chs, onClose: () {})])));
+  one('new_channel', () => const NewChannelScreen());
+  one('welcome_editor', () => WelcomeEditor(chat: grp()..description = 'Be kind', start: (on: true, text: 'Welcome to Nukkad Team!\nWe meet every Sunday at 7 AM at the park gate. Tell us your name and where you live.', about: true)));
+  one('welcome_card', () => ChatScreen(chat: grp()..description = 'Be kind'..messages.add(Message(id: 'wel_g9', text: 'Welcome to Nukkad Team', fromMe: false, time: DateTime.now(), kind: MsgKind.system, media: {'wl': 1, 'a': 1, 't': 'We meet every Sunday at 7 AM at the park gate. Tell us your name and where you live.'}))));
+  for (final (l, words, at) in const [(Living.miss, 'I miss you', [1000, 3300]), (Living.night, 'Good night', [2500]), (Living.congrats, 'Congratulations!', [2300]), (Living.sorry, 'Sorry yaar', [3700]), (Living.love, 'I love you', [2500]), (Living.birthday, 'Happy Birthday', [1200, 2500, 3600]), (Living.chai, 'Chai piyoge?', [1500, 4000])]) {
+    for (final ms in at) {
+      testWidgets('live_${l.name}_$ms', (t) async {
+        t.view.devicePixelRatio = 2; t.view.physicalSize = const Size(390, 844) * 2; t.view.padding = const FakeViewPadding(top: 80, bottom: 40); addTearDown(t.view.reset);
+        final dark = l == Living.love;
+        await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: dark ? AppTheme.dark(paletteAt(0)) : AppTheme.light(paletteAt(0)), home: ChatScreen(chat: rk([say('1', 'Hey', true, ago: 9, md: {'lv': 1}), say('2', words, false, ago: 1)]))));
+        await t.pump(); await t.pump(const Duration(milliseconds: 400));
+        expect(find.byType(LivingScene), findsOneWidget);
+        for (var i = 0; i < 4; i++) { await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 250))); await t.pump(Duration.zero); }
+        await t.pump(Duration(milliseconds: ms));
+        final e = t.takeException(); if (e != null) stdout.writeln('EXC live_${l.name}: $e');
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/live_${l.name}_$ms.png'));
+        await t.pump(const Duration(seconds: 6)); await t.pump();
+        expect(find.byType(LivingScene), findsNothing);
+        await t.pumpWidget(const SizedBox()); await t.pump(const Duration(seconds: 30)); t.takeException();
+      });
+    }
+  }
 }

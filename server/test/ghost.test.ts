@@ -70,3 +70,21 @@ describe('slow mode', () => {
     expect((await say('sl-7', b)).status).toBe(200);
   });
 });
+
+describe('undo time', () => {
+  it('sends after so many ms, whatever the clock of the phone says, unless it is taken back', async () => {
+    const hold = (id: string, after: number) => call('POST', '/v1/scheduled', { id, after, path: '/v1/messages', body: { to: b.id, msgId: id, body: 'x' }, chat: 'k' }, a);
+    const heard: string[] = [];
+    const wa = await socket(a, heard);
+    await hold('un-go', 1500);
+    await hold('un-back', 1500);
+    expect((await call('DELETE', '/v1/scheduled/un-back', undefined, a)).existed).toBe(true);
+    expect(await got(b)).not.toContain('un-go');
+    await wait(3000);
+    const there = await got(b);
+    expect([there.includes('un-go'), there.includes('un-back')]).toEqual([true, false]);
+    expect(heard.some((x) => x.includes('sched_sent') && x.includes('un-go'))).toBe(true);
+    expect((await call('DELETE', '/v1/scheduled/un-go', undefined, a)).existed).toBe(false);
+    wa.close();
+  });
+});

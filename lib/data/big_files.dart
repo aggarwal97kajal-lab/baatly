@@ -158,6 +158,15 @@ class BigFiles {
 
   /// Downloads + decrypts a big file into [out]. What has arrived stays in [work] until it's
   /// complete, so a download that was paused, or lost its connection, goes on where it was.
+  /// Throws away what had arrived of [name].
+  static Future<void> forget(Directory work, String name) async {
+    try {
+      await for (final f in work.list()) {
+        if (f is File && f.uri.pathSegments.last.startsWith('$name.')) await f.delete();
+      }
+    } catch (_) {}
+  }
+
   static Future<void> download(Map<String, dynamic> md, File out, Directory work,
       {void Function(double)? onProgress, bool Function()? cancelled, Future<Stream<List<int>>> Function(int offset, int length)? open}) async {
     final id = md['id'] as String;

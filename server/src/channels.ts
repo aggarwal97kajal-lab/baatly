@@ -1,3 +1,4 @@
+import { isTopic, topicOf } from './topics';
 import { push } from './chat';
 import { limit } from './safety';
 import { enqueue } from './jobs';
@@ -5,7 +6,7 @@ import { Env, HttpError, json, now, randomId, readJson } from './util';
 
 type Me = { id: string; name: string; username: string | null };
 type Ctx = { req: Request; env: Env; url: URL; later?: (p: Promise<unknown>) => void };
-type Ch = { id: string; name: string; description: string; owner: string; followers: number; last_post: number; created_at: number };
+type Ch = { id: string; name: string; description: string; owner: string; followers: number; last_post: number; created_at: number; topic: string };
 
 const pub = (c: Ch, me: string, following: boolean) => ({
   id: c.id,
@@ -15,6 +16,7 @@ const pub = (c: Ch, me: string, following: boolean) => ({
   lastPost: c.last_post,
   mine: c.owner === me,
   following,
+  topic: c.topic || topicOf(c.name, c.description),
 });
 
 const PAGE = 30;
@@ -36,19 +38,65 @@ async function topChannels(env: Env, q: string, page: number): Promise<Ch[]> {
   return rows;
 }
 
+/** Channels without a topic get the one their name speaks of ('other' = looked at, nothing found). A few at a time. */
+async function sortChannels(env: Env) {
+  const r = await env.DB.prepare("SELECT id, name, description FROM channels WHERE topic = '' LIMIT 50").all<Ch>();
+  if (r.results.length) await env.DB.batch(r.results.map((x) => env.DB.prepare('UPDATE channels SET topic = ? WHERE id = ?').bind(topicOf(x.name, x.description) || 'other', x.id)));
+}
+
+/**
+ * Channels like the ones I follow, or like [of]: what their followers also follow counts most, then the same topic.
+ * Only public follows are looked at, never chats.
+ */
+async function similar(env: Env, me: string, of: string | null, topic: string | null) {
+  await sortChannels(env);
+  const mine = (await env.DB.prepare('SELECT c.id, c.name, c.topic FROM channel_followers f JOIN channels c ON c.id = f.channel_id WHERE f.user_id = ? ORDER BY f.at DESC LIMIT 100').bind(me).all<Ch>()).results;
+  const from = of ? (await env.DB.prepare('SELECT id, name, topic FROM channels WHERE id = ?').bind(of).all<Ch>()).results : mine.slice(0, 20);
+  const have = new Set([...mine.map((x) => x.id), ...(of ? [of] : [])]);
+  const score = new Map<string, number>();
+  const found = new Map<string, Ch>();
+  const ids = from.map((x) => x.id);
+  if (ids.length) {
+    const also = await env.DB.prepare(
+      `SELECT c.*, COUNT(DISTINCT b.user_id) AS n
+         FROM (SELECT DISTINCT user_id FROM channel_followers WHERE channel_id IN (${ids.map(() => '?').join(',')}) AND user_id != ? LIMIT 500) a
+         JOIN channel_followers b ON b.user_id = a.user_id JOIN channels c ON c.id = b.channel_id
+        GROUP BY c.id ORDER BY n DESC LIMIT 100`,
+    ).bind(...ids, me).all<Ch & { n: number }>();
+    for (const { n, ...x } of also.results) {
+      found.set(x.id, x);
+      score.set(x.id, 3 * Math.log2(1 + n));
+    }
+  }
+  const topics = isTopic(topic) ? [topic] : [...new Set(from.map((x) => x.topic))].filter(isTopic).slice(0, 8);
+  if (topics.length) {
+    const r = await env.DB.prepare(`SELECT * FROM channels WHERE topic IN (${topics.map(() => '?').join(',')}) ORDER BY followers DESC LIMIT 100`).bind(...topics).all<Ch>();
+    for (const x of r.results) found.set(x.id, x);
+  }
+  // Nothing followed yet: what most people follow.
+  if (!of && !isTopic(topic) && found.size < 10) for (const x of (await topChannels(env, '', 0))) if (!found.has(x.id)) found.set(x.id, x);
+  const at = (x: Ch) => (score.get(x.id) ?? 0) + (topics.includes(x.topic) ? 2 : 0) + Math.log10(1 + x.followers) + (x.last_post > now() - 14 * 86400_000 ? 0.5 : 0);
+  const list = [...found.values()]
+    .filter((x) => !have.has(x.id) && x.owner !== me && (!isTopic(topic) || x.topic === topic))
+    .sort((a, b) => at(b) - at(a))
+    .slice(0, of ? 12 : 40);
+  return { channels: list.map((x) => pub(x, me, false)), because: of ? [] : mine.slice(0, 2).map((x) => x.name) };
+}
+
 export async function channelRoute(c: Ctx, me: Me, m: string, p: string): Promise<Response | null> {
   const env = c.env;
   const t = now();
   const bg = (x: Promise<unknown>) => (c.later ? c.later(x) : x.catch(() => {}));
 
   if (m === 'POST' && p === '/v1/channels') {
-    const b = await readJson<{ name: string; description?: string }>(c.req);
+    const b = await readJson<{ name: string; description?: string; topic?: string }>(c.req);
     const name = String(b.name ?? '').trim().slice(0, 60);
     if (name.length < 2) throw new HttpError(400, 'BAD_NAME', 'Give your channel a name');
     await limit(env, 'channel', me.id, 5, 86400);
     const id = randomId(12);
+    const about = String(b.description ?? '').slice(0, 500);
     await env.DB.batch([
-      env.DB.prepare('INSERT INTO channels (id, name, description, owner, followers, created_at) VALUES (?,?,?,?,1,?)').bind(id, name, String(b.description ?? '').slice(0, 500), me.id, t),
+      env.DB.prepare('INSERT INTO channels (id, name, description, owner, followers, created_at, topic) VALUES (?,?,?,?,1,?,?)').bind(id, name, about, me.id, t, isTopic(b.topic) ? b.topic : topicOf(name, about)),
       env.DB.prepare('INSERT INTO channel_followers (channel_id, user_id, at) VALUES (?,?,?)').bind(id, me.id, t),
     ]);
     cache.clear();
@@ -76,6 +124,8 @@ export async function channelRoute(c: Ctx, me: Me, m: string, p: string): Promis
     const f = new Set(mine.results.map((x) => x.channel_id));
     return json({ channels: r.results.map((x) => pub(x, me.id, f.has(x.id))), more: found.length > PAGE });
   }
+
+  if (m === 'GET' && p === '/v1/channels/similar') return json(await similar(env, me.id, c.url.searchParams.get('of'), c.url.searchParams.get('topic')));
 
   const g = p.match(/^\/v1\/channels\/([\w-]+)(?:\/(follow|posts)(?:\/([\w-]+)(?:\/(react))?)?)?$/);
   if (!g) return null;

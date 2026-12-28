@@ -1,3 +1,4 @@
+import '../../data/downloads.dart';
 import '../../widgets/spoiler.dart';
 import '../../widgets/states.dart';
 import 'dart:async';
@@ -177,7 +178,9 @@ class DocContent extends StatelessWidget {
               ValueListenableBuilder<double?>(
                 valueListenable: m.transfer,
                 builder: (_, p, __) => Text(
-                    m.busy && p != null && size > 0
+                    m.waiting
+                        ? Downloads.instance.whyOf(m)
+                        : m.busy && p != null && size > 0
                         ? MediaFiles.part(size, p)
                         : m.busy
                             ? 'Preparing…'
@@ -191,7 +194,7 @@ class DocContent extends StatelessWidget {
             ]),
           ),
           const SizedBox(width: 6),
-          if (m.busy || (m.fromMe && m.media?['paused'] == true) || (!has && m.have != null))
+          if (m.waiting || m.busy || (m.fromMe && m.media?['paused'] == true) || (!has && m.have != null))
             TransferIcon(m: m, color: fg, size: 32)
           else if (!has)
             SizedBox(width: 32, child: Icon(Icons.download_rounded, color: fg)),
@@ -298,7 +301,7 @@ class _VoiceContentState extends State<VoiceContent> {
             width: 38,
             height: 38,
             decoration: BoxDecoration(color: widget.accent, shape: BoxShape.circle),
-            child: widget.m.busy || (widget.m.fromMe && widget.m.media?['paused'] == true)
+            child: widget.m.waiting || widget.m.busy || (widget.m.fromMe && widget.m.media?['paused'] == true)
                 ? Padding(padding: const EdgeInsets.all(7), child: TransferIcon(m: widget.m, size: 22, color: widget.m.fromMe ? context.bc.outBubble : context.onPrimary))
                 : Icon(_on ? Icons.pause_rounded : Icons.play_arrow_rounded, color: widget.m.fromMe ? context.bc.outBubble : context.onPrimary),
           ),
@@ -475,7 +478,7 @@ class VideoContent extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(12),
                 decoration: const BoxDecoration(color: Colors.black45, shape: BoxShape.circle),
-                child: m.busy || (m.fromMe && m.media?['paused'] == true) || (!has && m.have != null)
+                child: m.waiting || m.busy || (m.fromMe && m.media?['paused'] == true) || (!has && m.have != null)
                     ? TransferIcon(m: m, size: 26)
                     : Icon(has ? Icons.play_arrow_rounded : Icons.download_rounded, color: Colors.white, size: 30),
               ),
@@ -585,6 +588,8 @@ class TransferIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Not its turn yet: a tap takes it out of the queue.
+    if (m.waiting) return _ring(m.have ?? 0, Icons.schedule_rounded, () => Downloads.instance.pause(m));
     if (m.busy) {
       final big = m.resumable;
       return RepaintBoundary(

@@ -1,3 +1,4 @@
+import '../settings/downloads_screen.dart';
 import '../../widgets/dust.dart';
 import '../../widgets/states.dart';
 import '../../widgets/mini_bubble.dart';
@@ -120,6 +121,8 @@ class _ChatsTabState extends State<ChatsTab> {
                               await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BroadcastEditor()));
                             } else if (v == 'qr') {
                               await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QrScreen(scan: true)));
+                            } else if (v == 'down') {
+                              await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DownloadsScreen()));
                             } else if (v == 'settings') {
                               await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
                             } else if (v == 'list') {
@@ -132,6 +135,7 @@ class _ChatsTabState extends State<ChatsTab> {
                             PopupMenuItem(value: 'bc', child: Text('New broadcast')),
                             PopupMenuItem(value: 'list', child: Text('New list')),
                             PopupMenuItem(value: 'qr', child: Text('Scan QR code')),
+                            PopupMenuItem(value: 'down', child: Text('Downloads')),
                             PopupMenuItem(value: 'settings', child: Text('Settings')),
                           ],
                           child: const RoundIconChrome(icon: Icons.more_horiz_rounded),

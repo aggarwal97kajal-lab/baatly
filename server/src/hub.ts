@@ -171,10 +171,11 @@ export class UserHub extends DurableObject<Env> {
       return Response.json({ ok: true, existed });
     }
     if (req.method === 'POST') {
-      const b = (await req.json()) as { id?: string; at?: number; path?: string; body?: unknown; chat?: string; msgId?: string; when?: string; to?: string };
+      const b = (await req.json()) as { id?: string; at?: number; path?: string; body?: unknown; chat?: string; msgId?: string; when?: string; to?: string; after?: number };
       const tid = String(b.id ?? '').slice(0, 80);
-      const at = Number(b.at ?? 0);
       const t = Date.now();
+      // `after`: so many ms from now, whatever the phone's clock says (undo time).
+      const at = b.after === undefined ? Number(b.at ?? 0) : t + Math.min(60_000, Math.max(0, Number(b.after) || 0));
       if (prefix === 's:' && b.when === 'online') {
         if (!/^[\w-]{4,80}$/.test(tid) || b.path !== '/v1/messages') return Response.json({ error: 'BAD_PATH' }, { status: 400 });
         if ((await this.ctx.storage.list({ prefix: 'o:' })).size >= 100) return Response.json({ error: 'TOO_MANY' }, { status: 429 });

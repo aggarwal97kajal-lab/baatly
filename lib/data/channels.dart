@@ -9,6 +9,24 @@ import 'media.dart';
 import 'messenger.dart';
 import 'models.dart';
 
+/// What a channel can be about. The server knows the same ids (topics.ts).
+const channelTopics = {
+  'travel': 'Travel',
+  'food': 'Food',
+  'photography': 'Photography',
+  'news': 'News',
+  'sports': 'Sports',
+  'movies': 'Movies and TV',
+  'music': 'Music',
+  'tech': 'Tech',
+  'business': 'Business',
+  'education': 'Education',
+  'health': 'Health',
+  'comedy': 'Comedy',
+  'faith': 'Faith',
+  'style': 'Style',
+};
+
 class Channel {
   final String id;
   String name;
@@ -18,6 +36,8 @@ class Channel {
   String lastText;
   bool mine;
   bool following;
+  /// What it is about, see [channelTopics]. '' or 'other': not known.
+  String topic;
   Channel.fromJson(Map<String, dynamic> j)
       : id = j['id'] as String,
         name = j['name'] as String? ?? '',
@@ -26,7 +46,8 @@ class Channel {
         lastPost = (j['lastPost'] as num?) == null || (j['lastPost'] as num) == 0 ? null : DateTime.fromMillisecondsSinceEpoch((j['lastPost'] as num).toInt()),
         lastText = j['lastText'] as String? ?? '',
         mine = j['mine'] == true,
-        following = j['following'] == true;
+        following = j['following'] == true,
+        topic = j['topic'] as String? ?? '';
 }
 
 class ChannelPost {
@@ -113,6 +134,13 @@ class ChannelService extends ChangeNotifier {
     return ([for (final x in (d['channels'] as List? ?? [])) Channel.fromJson((x as Map).cast<String, dynamic>())], d['more'] == true);
   }
 
+  /// Channels like [of], or like the ones I follow, maybe about one [topic]; and two of mine that led to them.
+  Future<(List<Channel>, List<String>)> similar({String? of, String? topic}) async {
+    final q = [if (of != null) 'of=$of', if (topic != null) 'topic=$topic'].join('&');
+    final d = await Api.instance.request('GET', '/v1/channels/similar${q.isEmpty ? '' : '?$q'}');
+    return ([for (final x in (d['channels'] as List? ?? [])) Channel.fromJson((x as Map).cast<String, dynamic>())], [for (final x in (d['because'] as List? ?? [])) '$x']);
+  }
+
   static const pageSize = 50;
 
   /// The newest posts, or the ones older than [before].
@@ -124,8 +152,8 @@ class ChannelService extends ChangeNotifier {
     );
   }
 
-  Future<Channel> create(String name, String description) async {
-    final d = await Api.instance.request('POST', '/v1/channels', {'name': name, 'description': description});
+  Future<Channel> create(String name, String description, {String? topic}) async {
+    final d = await Api.instance.request('POST', '/v1/channels', {'name': name, 'description': description, if (topic != null) 'topic': topic});
     final c = Channel.fromJson((d['channel'] as Map).cast<String, dynamic>());
     await refresh();
     return c;

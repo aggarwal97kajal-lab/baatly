@@ -1,3 +1,4 @@
+import 'downloads_screen.dart';
 import '../../widgets/states.dart';
 import 'dart:convert';
 import 'dart:io';
@@ -219,6 +220,12 @@ class _StorageDataScreenState extends State<StorageDataScreen> {
       builder: (context, _) => Scaffold(
         appBar: AppBar(title: const Text('Storage and data')),
         body: ListView(children: [
+          ListTile(
+            leading: const Icon(Icons.download_rounded),
+            title: const Text('Downloads'),
+            subtitle: const Text('Pause, resume and choose what comes first'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DownloadsScreen())),
+          ),
           ListTile(
             leading: const Icon(Icons.folder_outlined),
             title: const Text('Manage storage'),

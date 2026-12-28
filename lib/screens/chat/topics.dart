@@ -1,3 +1,4 @@
+import 'branch_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/messenger.dart';
@@ -23,7 +24,7 @@ class TopicBar extends StatelessWidget {
     final open = chat.topicById(chat.openTopic);
     final can = Messenger.instance.canUseTopics(chat);
     final rest = open == null ? 0 : chat.unread - topics.fold<int>(0, (a, t) => a + t.unread);
-    Widget chip(String text, Color color, bool on, int unread, VoidCallback onTap, {VoidCallback? onLongPress}) => Padding(
+    Widget chip(String text, Color color, bool on, int unread, VoidCallback onTap, {VoidCallback? onLongPress, bool branch = false}) => Padding(
           padding: const EdgeInsets.only(right: 7),
           child: Semantics(
             button: true,
@@ -39,6 +40,7 @@ class TopicBar extends StatelessWidget {
                   constraints: const BoxConstraints(minWidth: 48, maxWidth: 220),
                   padding: const EdgeInsets.symmetric(horizontal: 15),
                   child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+                    if (branch) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(Icons.fork_right_rounded, size: 18, color: on ? Colors.white : bc.text)),
                     Flexible(
                       child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, letterSpacing: -0.2, fontWeight: FontWeight.w500, color: on ? (color == bc.text ? bc.bg : Colors.white) : bc.text)),
                     ),
@@ -67,7 +69,7 @@ class TopicBar extends StatelessWidget {
         children: [
           chip('All', bc.text, open == null, rest > 0 ? rest : 0, () => Messenger.instance.showTopic(chat, null)),
           for (final t in topics)
-            chip(t.name, topicColor(t.color), t == open, t.unread, () => Messenger.instance.showTopic(chat, t.id), onLongPress: can ? () => _options(context, t) : null),
+            chip(t.name, topicColor(t.color), t == open, t.unread, () => Messenger.instance.showTopic(chat, t.id), onLongPress: can ? () => _options(context, t) : null, branch: t.from != null),
           if (can)
             Semantics(
               button: true,
@@ -97,7 +99,7 @@ class TopicBar extends StatelessWidget {
           ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Rename'), onTap: () => Navigator.pop(sh, 'name')),
           ListTile(
             leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFE5392F)),
-            title: const Text('Delete topic', style: TextStyle(color: Color(0xFFE5392F))),
+            title: Text(t.from == null ? 'Delete topic' : 'Delete branch', style: const TextStyle(color: Color(0xFFE5392F))),
             subtitle: const Text('Its messages stay in the chat'),
             onTap: () => Navigator.pop(sh, 'del'),
           ),
@@ -116,7 +118,7 @@ class TopicBar extends StatelessWidget {
       context: context,
       builder: (d) => AlertDialog(
         title: Text('Delete "${t.name}"?'),
-        content: const Text('The topic goes for everyone in this chat. Its messages stay under All.'),
+        content: Text('The ${t.from == null ? 'topic' : 'branch'} goes for everyone in this chat. Its messages stay under All.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Delete', style: TextStyle(color: Color(0xFFE5392F)))),
@@ -145,17 +147,37 @@ Future<Topic?> newTopic(BuildContext context, Chat chat, {bool show = true}) asy
   return t;
 }
 
-Future<String?> _askName(BuildContext context, Chat chat, {String? start}) => showModalBottomSheet<String>(
+/// A new conversation that grows from [m]; the chat itself goes on as it was.
+Future<void> startBranch(BuildContext context, Chat chat, Message m) async {
+  if (chat.liveTopics.length >= Topic.max) {
+    _toast(context, 'A chat can have ${Topic.max} topics and branches. Delete one first.');
+    return;
+  }
+  final words = branchWords(m);
+  // Its first words, whole ones, are a good enough name to start with.
+  var name = '';
+  for (final w in words.split(RegExp(r'\s+'))) {
+    if (name.length + w.length + 1 > 24) break;
+    name = name.isEmpty ? w : '$name $w';
+  }
+  final picked = await _askName(context, chat, start: name, branch: true);
+  if (picked == null) return;
+  final t = Messenger.instance.createTopic(chat, picked, from: m, words: words);
+  Messenger.instance.showTopic(chat, t.id);
+}
+
+Future<String?> _askName(BuildContext context, Chat chat, {String? start, bool branch = false}) => showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _NameSheet(chat: chat, start: start),
+      builder: (_) => _NameSheet(chat: chat, start: start, branch: branch),
     );
 
 class _NameSheet extends StatefulWidget {
   final Chat chat;
   final String? start;
-  const _NameSheet({required this.chat, this.start});
+  final bool branch;
+  const _NameSheet({required this.chat, this.start, this.branch = false});
   @override
   State<_NameSheet> createState() => _NameSheetState();
 }
@@ -177,18 +199,19 @@ class _NameSheetState extends State<_NameSheet> {
   @override
   Widget build(BuildContext context) {
     final chat = widget.chat;
-    final fresh = widget.start == null;
+    final branch = widget.branch;
+    final fresh = widget.start == null || branch;
     return SafeArea(
       child: AnimatedPadding(
         duration: Mitti.fast,
         padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + MediaQuery.of(context).viewInsets.bottom),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(fresh ? (chat.isNotes ? 'New topic' : 'New topic with ${chat.isGroup ? chat.name : chat.name.split(' ').first}') : 'Rename topic',
+          Text(branch ? 'Start a branch' : fresh ? (chat.isNotes ? 'New topic' : 'New topic with ${chat.isGroup ? chat.name : chat.name.split(' ').first}') : 'Rename topic',
               maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, letterSpacing: -0.5, fontWeight: FontWeight.w600, color: context.bc.text)),
           if (!chat.isNotes)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text(chat.isGroup ? 'Everyone in the group will see this topic' : 'Both of you will see this topic', style: TextStyle(fontSize: 14.5, color: context.bc.muted)),
+              child: Text('${chat.isGroup ? 'Everyone in the group' : 'Both of you'} will see this ${branch ? 'branch' : 'topic'}', style: TextStyle(fontSize: 14.5, color: context.bc.muted)),
             ),
           const SizedBox(height: 16),
           TextField(
@@ -198,12 +221,12 @@ class _NameSheetState extends State<_NameSheet> {
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _done(),
-            decoration: const InputDecoration(labelText: 'Topic name', counterText: ''),
+            decoration: InputDecoration(labelText: branch ? 'Branch name' : 'Topic name', counterText: ''),
           ),
           const SizedBox(height: 16),
           ListenableBuilder(
             listenable: _c,
-            builder: (_, __) => FilledButton(onPressed: _c.text.trim().isEmpty ? null : _done, child: Text(fresh ? 'Create' : 'Save')),
+            builder: (_, __) => FilledButton(onPressed: _c.text.trim().isEmpty ? null : _done, child: Text(branch ? 'Start' : fresh ? 'Create' : 'Save')),
           ),
         ]),
       ),

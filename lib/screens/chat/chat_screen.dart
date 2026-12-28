@@ -1,3 +1,8 @@
+import 'welcome_ui.dart';
+import 'undo_pill.dart';
+import 'living_scene.dart';
+import 'branch_ui.dart';
+import '../../data/living.dart';
 import 'member_tags.dart';
 import '../../data/assistant.dart';
 import 'assistant_ui.dart';
@@ -91,7 +96,7 @@ class _ChatScreenState extends State<ChatScreen> {
   List<Message> get _selMsgs => chat.messages.where((m) => _sel.contains(m.id)).toList();
 
   bool _canEdit(Message m) =>
-      m.fromMe && !m.deleted && m.kind == MsgKind.text && m.media?['mr'] == null && m.media?['wo'] != true && DateTime.now().difference(m.time).inMinutes < 5;
+      m.fromMe && !m.deleted && m.kind == MsgKind.text && m.media?['mr'] == null && m.media?['wo'] != true && m.media?['un'] == null && DateTime.now().difference(m.time).inMinutes < 5;
 
   void _clearSel() {
     if (_sel.isNotEmpty) setState(() => _sel.clear());
@@ -148,6 +153,7 @@ class _ChatScreenState extends State<ChatScreen> {
           Messenger.instance.reminders.containsKey(m.id)
               ? MessageAction(Icons.notifications_off_outlined, 'Remove reminder', () => Messenger.instance.clearReminder(m))
               : MessageAction(Icons.notifications_none_rounded, 'Remind me', () => remindMe(context, chat, m)),
+        if (_inTopics(m) && m.media?['once'] != true && Messenger.instance.canUseTopics(chat)) MessageAction(Icons.fork_right_rounded, 'Start a branch', () => startBranch(context, chat, m)),
         if (chat.liveTopics.isNotEmpty && !sched && Messenger.instance.canUseTopics(chat)) MessageAction(Icons.label_outline_rounded, 'Move to topic', () => moveMessages(context, chat, [m])),
         if (chat.isNotes && m.kind == MsgKind.text)
           Assistant.isTask(m)
@@ -238,13 +244,14 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   /// What can be in a topic: sent messages, not calls or notices.
-  static bool _inTopics(Message m) => !m.deleted && m.kind != MsgKind.system && m.kind != MsgKind.call && m.media?['sched'] == null;
+  static bool _inTopics(Message m) => !m.deleted && m.kind != MsgKind.system && m.kind != MsgKind.call && m.media?['sched'] == null && m.media?['un'] == null;
 
-  /// All of the chat, or just the topic on screen.
-  Iterable<Message> get _shownMessages => chat.topicById(chat.openTopic) == null ? chat.messages : chat.messages.where((m) => m.topic == chat.openTopic);
+  /// All of the chat except its branches, or just the topic on screen.
+  Iterable<Message> get _shownMessages => chat.topicById(chat.openTopic) == null ? chat.messages.where((m) => !chat.inBranch(m)) : chat.messages.where((m) => m.topic == chat.openTopic);
 
   Widget _msgRow(Message m) {
-    return _SwipeToReply(
+    final branches = m.deleted ? const <Topic>[] : chat.branchesOf(m);
+    final row = _SwipeToReply(
       key: ValueKey('sw_${m.id}'),
       onReply: () {
         setState(() => _replyTo = m);
@@ -259,8 +266,75 @@ class _ChatScreenState extends State<ChatScreen> {
         onLongPress: (ctx) => _onLongPress(m, ctx),
         onTap: () => m.media?['sched'] != null ? scheduledOptions(context, chat, m) : _onTapMsg(m),
         onReply: (x) => setState(() => _replyTo = x),
+        onUndo: () => _undo(m),
       ),
     );
+    if (branches.isEmpty) return row;
+    return Column(crossAxisAlignment: m.fromMe ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+      row,
+      for (final t in branches)
+        BranchChip(topic: t, count: chat.messages.where((x) => x.topic == t.id && !x.deleted).length, onTap: () => Messenger.instance.showTopic(chat, t.id)),
+    ]);
+  }
+
+  /// Undo time: the message comes back into the typing box, as if it had never been sent.
+  Future<void> _undo(Message m) async {
+    final bool ok;
+    try {
+      ok = await Messenger.instance.undoSend(chat, m);
+    } catch (_) {
+      _toast("Couldn't take it back. Check your internet.");
+      return;
+    }
+    if (!mounted) return;
+    if (!ok) {
+      _toast('Too late, it has already gone out');
+      return;
+    }
+    if (m.kind == MsgKind.text && m.media?['mr'] == null) {
+      var text = '${m.media?['orig'] ?? m.text}';
+      final lines = m.text.split('\n');
+      Message? to;
+      if (lines.first.startsWith('↪ ')) {
+        final asked = lines.first.substring(2);
+        to = chat.messages.where((x) => x.text.split('\n').first == asked).lastOrNull;
+        if (m.media?['orig'] == null) text = lines.skip(1).join('\n');
+      }
+      final typed = _ctrl.text.trim();
+      _ctrl.text = typed.isEmpty ? text : '$text\n$typed';
+      _ctrl.selection = TextSelection.collapsed(offset: text.length);
+      setState(() {
+        _editing = null;
+        if (to != null) _replyTo = to;
+        if (m.media?['gq'] is Map) _quote = (m.media!['gq'] as Map).cast<String, dynamic>();
+      });
+      _watchLink();
+    }
+    _toast('Taken back. ${chat.isGroup ? 'Nobody' : '${chat.name.split(' ').first} never'} got it', duration: const Duration(seconds: 2));
+  }
+
+  // ------------------------------------------------------------------ living messages
+  Living? _scene;
+  int _sceneNo = 0;
+
+  /// The newest message asks for a scene that hasn't played yet.
+  void _lookForScene() {
+    if (!mounted || _scene != null || !AppState.instance.livingMessages || chat.isNotes || chat.isBroadcast || chat.request) return;
+    if (_recording || _sel.isNotEmpty || MediaQuery.maybeDisableAnimationsOf(context) == true || ModalRoute.of(context)?.isCurrent == false) return;
+    if (WidgetsBinding.instance.lifecycleState != null && WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+    if (_scroll.hasClients && _scroll.offset > 250) return; // reading something older
+    final hit = LivingMessages.next(_shownMessages, DateTime.now());
+    if (hit == null) return;
+    Messenger.instance.saveSoon();
+    // The bubble lands first.
+    Timer(const Duration(milliseconds: 350), () {
+      if (mounted && _scene == null) {
+        setState(() {
+          _scene = hit.$2;
+          _sceneNo++;
+        });
+      }
+    });
   }
 
   PreferredSizeWidget _selectionBar() {
@@ -924,6 +998,8 @@ class _ChatScreenState extends State<ChatScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) Messenger.instance.openChat(chat);
       if (mounted && _quote != null) _focus.requestFocus();
+      _lookForScene();
+      AppState.instance.addListener(_lookForScene);
     });
     AppState.instance.addListener(_autoTranslate);
     _autoTranslate();
@@ -983,6 +1059,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_secure) SecureScreen.release();
     _saveDraft();
     AppState.instance.removeListener(_autoTranslate);
+    AppState.instance.removeListener(_lookForScene);
     if (AppState.instance.activeChatId == chat.id) AppState.instance.activeChatId = null;
     Messenger.instance.closeChat(chat);
     _recTimer?.cancel();
@@ -1421,7 +1498,7 @@ class _ChatScreenState extends State<ChatScreen> {
               );
             }),
           Expanded(
-            child: ListenableBuilder(
+            child: Stack(fit: StackFit.expand, children: [ListenableBuilder(
               listenable: AppState.instance,
               builder: (context, _) {
                 if (chat.isNotes && _tab != 'all') return AssistantView(chat: chat, tab: _tab, bubble: _msgRow);
@@ -1450,6 +1527,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             : const SizedBox.shrink(),
                       );
                     }
+                    if (i == msgs.length + 1 && topic?.from != null) return BranchOrigin(chat: chat, topic: topic!, empty: msgs.isEmpty);
                     if (i == msgs.length + 1 && topic != null) {
                       return Padding(
                         padding: const EdgeInsets.fromLTRB(30, 18, 30, 12),
@@ -1487,6 +1565,23 @@ class _ChatScreenState extends State<ChatScreen> {
                     if (m.kind == MsgKind.call) {
                       return CallRecordBubble(m: m, onTap: () => CallService.instance.start(chat, video: m.media?['v'] == true));
                     }
+                    if (m.kind == MsgKind.system && m.media?['wl'] == 1) {
+                      return WelcomeCard(
+                        chat: chat,
+                        m: m,
+                        name: AppState.instance.name,
+                        onRules: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => GroupInfoScreen(chat: chat))),
+                        onHello: () {
+                          if (_ctrl.text.trim().isEmpty) {
+                            _ctrl.text = 'Hello everyone! 👋';
+                            _ctrl.selection = TextSelection.collapsed(offset: _ctrl.text.length);
+                          }
+                          setState(() {});
+                          _focus.requestFocus();
+                        },
+                        onClose: () => removeWelcome(chat, m),
+                      );
+                    }
                     if (m.kind == MsgKind.system) {
                       return GestureDetector(
                         onTap: m.text.contains('security code') && chat.peerId != null
@@ -1502,6 +1597,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 );
               },
             ),
+              if (_scene != null) LivingScene(key: ValueKey('scene_$_sceneNo'), scene: _scene!, onDone: () => mounted ? setState(() => _scene = null) : null),
+            ]),
           ),
           if (_recording && _recLocked)
             _RecordingBar(
@@ -1624,6 +1721,7 @@ class _ChatScreenState extends State<ChatScreen> {
             },
           ),
           _Composer(
+            hint: chat.topicById(chat.openTopic)?.from != null ? 'Message in this branch' : 'Message',
             onAttach: _attach,
             mic: _MicState(
               recording: _recording && !_recLocked,
@@ -1782,7 +1880,10 @@ class _Bubble extends StatefulWidget {
   final VoidCallback onTap;
   final bool selected, selecting;
   final void Function(Message m) onReply;
+  /// Undo time: null where nothing can be taken back (the copy above the menu).
+  final Future<void> Function()? onUndo;
   const _Bubble({
+    this.onUndo,
     super.key,
     required this.m,
     required this.chat,
@@ -2098,7 +2199,9 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
                   // While selecting, taps select instead of opening photos/links.
                   child: IgnorePointer(
                     ignoring: widget.selecting,
-                    child: m.error == null
+                    child: m.media?['un'] != null && !m.deleted && m.error == null && widget.onUndo != null
+                        ? Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [shown, UndoPill(key: ValueKey('un_${m.id}'), m: m, of: AppState.instance.undoSeconds, onUndo: widget.onUndo!)])
+                        : m.error == null
                         ? shown
                         : Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [shown, notSent(m)]),
                   ),
@@ -2128,7 +2231,9 @@ class _Composer extends StatelessWidget {
   final VoidCallback onFieldTap;
   final FocusNode focus;
   final bool emojiOpen;
+  final String hint;
   const _Composer({
+    required this.hint,
     required this.onCamera,
     required this.onEmoji,
     required this.onFieldTap,
@@ -2237,7 +2342,7 @@ class _Composer extends StatelessWidget {
                         decoration: InputDecoration(
                           filled: false,
                           isDense: true,
-                          hintText: 'Message',
+                          hintText: hint,
                           hintStyle: TextStyle(color: bc.muted),
                           border: InputBorder.none,
                           contentPadding: const EdgeInsets.symmetric(vertical: 13),

@@ -1,3 +1,4 @@
+import 'downloads.dart';
 import 'day_profile.dart';
 import 'assistant.dart';
 import '../screens/chat/ghost_send.dart' show slowLabel;
@@ -255,6 +256,8 @@ class Messenger {
     unawaited(Capsules.keepAll());
     _ensureNotes();
     unawaited(_syncScheduled());
+    unawaited(Downloads.instance.restore());
+    unawaited(_fetchWelcomes());
     unawaited(Assistant.catchUp());
     unawaited(DayProfile.instance.sync());
     // Keeps "My contacts" privacy and contact names up to date.
@@ -531,6 +534,7 @@ class Messenger {
     _s.removeListener(_scheduleSave);
     await _saveNow();
     SideLinks.instance.stop();
+    Downloads.instance.stop();
     _closeSocket();
     _retry?.cancel();
     _uid = null;
@@ -745,8 +749,11 @@ class Messenger {
           }
           if (ev['type'] == 'send_failed') {
             final m = _find(ev['msgId'] as String? ?? '');
-            if (m != null && m.fromMe && m.status == MsgStatus.sent) {
+            if (m != null && m.fromMe && (m.status == MsgStatus.sent || m.media?['uq'] == 1)) {
               m.status = MsgStatus.sending;
+              for (final k in const ['sched', 'wo', 'un', 'uq']) {
+                m.media?.remove(k);
+              }
               m.error = _whyNot('${ev['error']}');
               _s.changed();
             }
@@ -827,7 +834,7 @@ class Messenger {
         next = d['next'] as String?;
       }
       for (final c in _s.chats.where((c) => c.isReal).toList()) {
-        for (final m in c.messages.where((m) => m.fromMe && m.status == MsgStatus.sending && m.error == null && !m.busy && m.media?['paused'] != true).toList()) {
+        for (final m in c.messages.where((m) => m.fromMe && m.status == MsgStatus.sending && m.error == null && !m.busy && m.media?['paused'] != true && m.media?['uq'] != 1 && !_held.contains(m.id)).toList()) {
           // Files go in the background so text messages aren't stuck behind them.
           if (_fileKinds.contains(m.kind)) {
             unawaited(_deliver(c, m));
@@ -836,6 +843,8 @@ class Messenger {
           }
         }
       }
+      unawaited(_syncScheduled());
+      unawaited(_fetchWelcomes());
       await _retryRecalls();
       await _flushControls();
       await _flushReceipts();
@@ -1405,7 +1414,7 @@ class Messenger {
       if (kind == MsgKind.capsule) unawaited(Capsules.keep(chat, m));
       if (chat.archived && !_s.keepArchived) chat.archived = false;
       // Another topic of this chat is on screen: not seen yet.
-      final open = _s.activeChatId == chat.id && (chat.openTopic == null || chat.openTopic == m.topic);
+      final open = _s.activeChatId == chat.id && (chat.openTopic == null ? !chat.inBranch(m) : chat.openTopic == m.topic);
       if (!open && !replaced) {
         chat.unread++;
         chat.topicById(m.topic)?.unread++;
@@ -1721,10 +1730,17 @@ class Messenger {
     unawaited(_saveNow());
   }
 
-  Topic createTopic(Chat chat, String name) {
+  /// [from]: a branch that grows from that message.
+  Topic createTopic(Chat chat, String name, {Message? from, String words = ''}) {
     final used = {for (final t in chat.liveTopics) t.color};
     final color = List.generate(topicColors.length, (i) => i).firstWhere((i) => !used.contains(i), orElse: () => chat.topics.length % topicColors.length);
-    final t = Topic(_newId(), name, color, at: DateTime.now().millisecondsSinceEpoch);
+    // What disappears doesn't stay behind on the branch.
+    if (from?.expiresAt != null || chat.vanishKeep != null) words = '';
+    final t = Topic(_newId(), name, color,
+        at: DateTime.now().millisecondsSinceEpoch,
+        from: from == null
+            ? null
+            : {'m': from.id, 'u': from.fromMe ? _uid ?? '' : from.from ?? chat.peerId ?? '', 't': words.length > Topic.maxWords ? words.substring(0, Topic.maxWords) : words, 'a': from.time.millisecondsSinceEpoch});
     chat.topics.add(t);
     _afterTopic();
     // If this doesn't get through, the first message in it brings it along.
@@ -1744,7 +1760,7 @@ class Messenger {
     return true;
   }
 
-  Future<bool> renameTopic(Chat chat, Topic t, String name) => _changeTopic(chat, {'op': 'set', 'i': t.id, 'n': name, 'c': t.color, 'a': DateTime.now().millisecondsSinceEpoch});
+  Future<bool> renameTopic(Chat chat, Topic t, String name) => _changeTopic(chat, {'op': 'set', ...t.tag, 'n': name, 'a': DateTime.now().millisecondsSinceEpoch});
 
   Future<bool> deleteTopic(Chat chat, Topic t) => _changeTopic(chat, {'op': 'del', 'i': t.id});
 
@@ -1757,9 +1773,9 @@ class Messenger {
     final t = chat.topicById(id);
     if (t == null) {
       chat.openTopic = null;
-      chat.unread = 0;
+      chat.unread = chat.branchUnread;
       for (final x in chat.topics) {
-        x.unread = 0;
+        if (x.from == null) x.unread = 0;
       }
     } else {
       chat.unread = max(0, chat.unread - t.unread);
@@ -1847,19 +1863,26 @@ class Messenger {
       if (m.kind == MsgKind.capsule) unawaited(_sealCapsule(chat, m).then((_) {}, onError: (_) {}));
       return;
     }
+    if (_canHold(m)) {
+      (m.media ??= {})['un'] = DateTime.now().millisecondsSinceEpoch + _s.undoSeconds * 1000;
+      _s.changed();
+    }
     try {
       if (m.kind == MsgKind.capsule) await _sealCapsule(chat, m);
       if (m.kind != MsgKind.capsule && _fileKinds.contains(m.kind) && m.media?['id'] == null) {
         await _uploadMedia(m);
       }
       final ttl = m.expiresAt == null ? 0 : m.expiresAt!.difference(m.time).inSeconds;
-      final ok = await _sendPayload(chat, m.id, {
+      final md = {...?m.media}..removeWhere((k, _) => localKeys.contains(k) || Capsules.localKeys.contains(k));
+      final payload = {
         't': m.text,
         'ts': m.time.millisecondsSinceEpoch,
         if (ttl > 0) 'ttl': ttl,
         if (chat.topicById(m.topic) != null) 'tp': chat.topicById(m.topic)!.tag,
-        if (m.media != null) 'md': ({...m.media!}..removeWhere((k, _) => const {'as', 'tk', 'tt', 'dn', 'fd', 'orig', 'tr', 'tx', 'sched', 'paused', 'shown', 'started'}.contains(k) || Capsules.localKeys.contains(k))),
-      });
+        if (md.isNotEmpty) 'md': md,
+      };
+      if (await _hold(chat, m, payload)) return;
+      final ok = await _sendPayload(chat, m.id, payload);
       if (!ok) {
         // They have no key yet: their phone may still be setting BAATLY up. Not for ever, though.
         if (chat.left) {
@@ -1877,6 +1900,109 @@ class Messenger {
       // No connection: stays "sending" (clock icon) and goes out when it's back.
       if (_forGood(e)) _failed(m, (e as ApiException).message);
     }
+  }
+
+  /// Notes about a message for this phone only: they never travel.
+  static const localKeys = {'as', 'tk', 'tt', 'dn', 'fd', 'orig', 'tr', 'tx', 'sched', 'paused', 'shown', 'started', 'un', 'uq', 'lv'};
+
+  // ------------------------------------------------------------------ undo time
+  /// 'un' in a message: it goes out then, and can be taken back until then. 'uq': the server has it and sends it, even with BAATLY closed.
+  static const _holdable = {MsgKind.text, MsgKind.image, MsgKind.voice, MsgKind.video, MsgKind.doc, MsgKind.contact, MsgKind.location, MsgKind.poll, MsgKind.event};
+  final Set<String> _held = {}, _undone = {};
+  final _posting = <String, Future<void>>{};
+  /// In case somebody's key turns out to have changed.
+  final _heldSent = <String, (Map<String, dynamic>, Map<String, String?>)>{};
+
+  bool _canHold(Message m) =>
+      _s.undoSeconds > 0 &&
+      m.media?['un'] == null &&
+      !_held.contains(m.id) &&
+      m.status == MsgStatus.sending &&
+      _holdable.contains(m.kind) &&
+      m.media?['auto'] != true &&
+      m.media?['live'] != true &&
+      DateTime.now().difference(m.time).inSeconds.abs() < 3;
+
+  static int _until(Message m) => (m.media?['un'] as num?)?.toInt() ?? 0;
+
+  /// How long [m] can still be taken back. The last moment is too close to call.
+  static Duration undoLeft(Message m) {
+    final left = _until(m) - 400 - DateTime.now().millisecondsSinceEpoch;
+    return Duration(milliseconds: left.clamp(0, 60000));
+  }
+
+  /// Keeps [m] until its undo time is over. True: nothing left to do. False: send it now.
+  Future<bool> _hold(Chat chat, Message m, Map<String, dynamic> payload) async {
+    if (m.media?['un'] == null) return _undone.contains(m.id);
+    if (!_held.add(m.id)) return true;
+    int left() => _until(m) - DateTime.now().millisecondsSinceEpoch;
+    try {
+      if (left() > 900) {
+        try {
+          if (chat.peerId != null) await _freshKey(chat.peerId!);
+          final p = {...payload, 'ts': _until(m)};
+          final used = {for (final u in chat.groupId != null ? chat.members.where((u) => u != _uid) : [chat.peerId!]) u: _peers[u]?.key};
+          final r = await _seal(chat, m.id, p);
+          if (_undone.contains(m.id)) return true;
+          if (r != null && left() > 500) {
+            final post = Api.instance.request('POST', '/v1/scheduled', {'id': m.id, 'after': left(), 'path': r.$1, 'body': r.$2, 'chat': chat.id});
+            _posting[m.id] = post.then((_) {}, onError: (_) {});
+            await post;
+            if (_undone.contains(m.id)) return true;
+            m.media?['uq'] = 1;
+            _heldSent[m.id] = (p, used..removeWhere((_, k) => k == null));
+            unawaited(_saveNow());
+            // It says so when it has gone out; ask if that got lost.
+            Timer(Duration(milliseconds: max(0, left()) + 4000), () => unawaited(_syncScheduled()));
+            return true;
+          }
+        } catch (_) {
+          // No connection: it waits here instead.
+        } finally {
+          _posting.remove(m.id);
+        }
+      }
+      if (_undone.contains(m.id)) return true;
+      if (left() > 0) await Future<void>.delayed(Duration(milliseconds: left()));
+      if (_undone.contains(m.id)) return true;
+      m.media?.remove('un');
+      if (m.media?.isEmpty == true) m.media = null;
+      _s.changed();
+      return false;
+    } finally {
+      _held.remove(m.id);
+    }
+  }
+
+  /// Takes [m] back before it goes out. False: too late. Throws without a connection.
+  Future<bool> undoSend(Chat chat, Message m) async {
+    if (m.media?['un'] == null) return false;
+    _undone.add(m.id);
+    final asked = _posting.containsKey(m.id) || m.media?['uq'] == 1;
+    if (m.busy) _cancel.add(m.id);
+    try {
+      await _posting[m.id];
+      final r = await Api.instance.request('DELETE', '/v1/scheduled/${m.id}');
+      if (asked && r['existed'] != true) {
+        // Either it went out this moment, or the server never got it.
+        if (m.media?['uq'] == 1) {
+          _undone.remove(m.id);
+          unawaited(_syncScheduled());
+          return false;
+        }
+      }
+    } catch (_) {
+      // Never left this phone: gone is gone. Otherwise nobody knows, so it stays.
+      if (asked) {
+        _undone.remove(m.id);
+        rethrow;
+      }
+    }
+    chat.messages.removeWhere((x) => x.id == m.id);
+    _heldSent.remove(m.id);
+    _s.changed();
+    await _saveNow();
+    return true;
   }
 
   /// Encrypts [payload] for the chat (each group member separately) and sends it.
@@ -2045,16 +2171,25 @@ class Messenger {
       final i = c.messages.indexWhere((m) => m.id == msgId);
       if (i < 0) continue;
       var m = c.messages.removeAt(i);
+      final was = m.status;
+      if (m.media?['uq'] == 1) {
+        final un = _until(m);
+        m = Message.fromJson({...m.toJson(), 'at': un, if (m.expiresAt != null) 'x': un + m.expiresAt!.difference(m.time).inMilliseconds});
+        final sent = _heldSent.remove(msgId);
+        if (sent != null) unawaited(_fixKey(c, msgId, sent.$1, sent.$2));
+      }
       if (m.media?['wo'] == true) {
         // It is from the moment it went out, for both of us.
         final now = DateTime.now();
         m = Message(id: m.id, text: m.text, fromMe: true, time: now, media: m.media, expiresAt: c.disappear > 0 ? now.add(Duration(seconds: c.disappear)) : null)..topic = m.topic;
       }
-      m.media?.remove('sched');
-      m.media?.remove('wo');
+      for (final k in const ['sched', 'wo', 'un', 'uq']) {
+        m.media?.remove(k);
+      }
       if (m.media?.isEmpty == true) m.media = null;
-      m.status = MsgStatus.sent;
+      m.status = was.index > MsgStatus.sent.index ? was : MsgStatus.sent;
       c.messages.add(m);
+      c.messages.sort((a, b) => a.time.compareTo(b.time));
       _s.changed();
       unawaited(_saveNow());
     }
@@ -2062,7 +2197,7 @@ class Messenger {
 
   /// After being offline: anything the server no longer holds was sent.
   Future<void> _syncScheduled() async {
-    final mine = [for (final c in _s.chats) for (final m in c.messages) if (m.fromMe && m.media?['sched'] != null) m];
+    final mine = [for (final c in _s.chats) for (final m in c.messages) if (m.fromMe && (m.media?['sched'] != null || (m.media?['uq'] == 1 && undoLeft(m) == Duration.zero))) m];
     if (mine.isEmpty) return;
     try {
       final d = await Api.instance.request('GET', '/v1/scheduled');
@@ -2419,6 +2554,15 @@ class Messenger {
       if (!o.fromMe || o.deleted || o.media == null || identical(o, m)) continue;
       files.removeWhere((id) => o.media!['id'] == id || (o.media!['files'] as List? ?? const []).contains(id));
       if (o.media!['cid'] == capsule) capsule = null;
+    }
+    // Still in its undo time: they never have to hear of it.
+    if (m.media?['un'] != null) {
+      var gone = false;
+      try {
+        gone = await undoSend(chat, m);
+      } catch (_) {}
+      if (gone) return;
+      m = chat.messages.firstWhere((x) => x.id == m.id, orElse: () => m); // it has just gone out
     }
     if (m.busy) _cancel.add(m.id);
     if (ScreenShare.instance.isMine(m)) unawaited(ScreenShare.instance.stop());
@@ -2850,10 +2994,52 @@ class Messenger {
         kind: MsgKind.system,
       ));
     }
+    if (const {'added', 'joined'}.contains(ev['action']) && targets.contains(_uid)) {
+      chat.welcomeDue = true;
+      unawaited(_fetchWelcomes());
+    }
     _s.changed();
     await _saveNow();
     return true;
   }
+
+  // ------------------------------------------------------------------ welcome message
+  /// What the admins say to somebody new. Only my phone gets it, once.
+  Future<void> _fetchWelcomes() async {
+    for (final c in _s.chats.where((c) => c.welcomeDue && c.groupId != null).toList()) {
+      try {
+        final d = await Api.instance.request('GET', '/v1/groups/${c.groupId}/welcome');
+        if (!c.welcomeDue) continue; // another call was faster
+        final text = '${d['message'] ?? ''}'.trim();
+        if (d['due'] == true && text.isNotEmpty) {
+          c.messages.removeWhere((m) => m.id == 'wel_${c.groupId}');
+          c.messages.add(Message(
+            id: 'wel_${c.groupId}',
+            text: 'Welcome to ${c.name}',
+            fromMe: false,
+            time: DateTime.now(),
+            kind: MsgKind.system,
+            media: {'wl': 1, 't': text, if (d['about'] == true) 'a': 1},
+          ));
+        }
+        c.welcomeDue = false;
+        _s.changed();
+        await _saveNow();
+        if (d['due'] == true) await Api.instance.request('DELETE', '/v1/groups/${c.groupId}/welcome');
+      } on ApiException catch (e) {
+        if (_forGood(e)) c.welcomeDue = false;
+      } catch (_) {}
+    }
+  }
+
+  /// For admins: what new members see now.
+  Future<({bool on, String text, bool about})> welcomeOf(Chat chat) async {
+    final d = await Api.instance.request('GET', '/v1/groups/${chat.groupId}/welcome');
+    return (on: d['on'] == true, text: '${d['message'] ?? ''}', about: d['about'] != false);
+  }
+
+  Future<void> setWelcome(Chat chat, {required bool on, required String text, required bool about}) =>
+      Api.instance.request('PUT', '/v1/groups/${chat.groupId}/welcome', {'on': on, 'text': text, 'about': about});
 
   Future<Chat> createGroup(String name, List<String> memberIds) async {
     final d = await Api.instance.request('POST', '/v1/groups', {'name': name, 'members': memberIds});
@@ -2907,9 +3093,10 @@ class Messenger {
 
   Future<Chat> joinByLink(String code) async {
     final d = await Api.instance.request('POST', '/v1/join/$code', {});
-    final chat = _upsertGroup((d['group'] as Map).cast<String, dynamic>());
+    final chat = _upsertGroup((d['group'] as Map).cast<String, dynamic>())..welcomeDue = true;
     _s.changed();
     await _saveNow();
+    unawaited(_fetchWelcomes());
     return chat;
   }
 
@@ -3246,8 +3433,26 @@ class Messenger {
     await downloadMedia(m);
   }
 
-  /// Downloads + decrypts a received file to this phone.
+  /// A received file on this phone. Bigger ones wait for their turn, see [Downloads].
   Future<String?> downloadMedia(Message m) async {
+    if (m.mediaPath != null && File(m.mediaPath!).existsSync()) return m.mediaPath;
+    final size = (m.media?['size'] as num?)?.toInt() ?? 0;
+    if (m.fromMe || m.media?['id'] == null || m.media?['once'] == true || size < Downloads.small || !_s.chats.any((c) => c.messages.contains(m))) return fetchMedia(m);
+    return Downloads.instance.add(m);
+  }
+
+  /// What had arrived of [m] is no longer wanted.
+  Future<void> forgetHalf(Message m) async {
+    m.have = null;
+    m.stopped = false;
+    _s.changed();
+    if (!safeId(m.id)) return;
+    final ext = MediaFiles.ext('${m.media?['name'] ?? 'file'}');
+    await BigFiles.forget(await MediaFiles.partial(), '${m.id}${ext.isEmpty ? '' : '.$ext'}');
+  }
+
+  /// Downloads + decrypts a received file to this phone, now.
+  Future<String?> fetchMedia(Message m) async {
     final md = m.media;
     if (m.mediaPath != null && File(m.mediaPath!).existsSync()) return m.mediaPath;
     if (md == null || md['id'] == null || m.busy || !safeId(m.id)) return null;
@@ -3349,7 +3554,7 @@ class Messenger {
   void openChat(Chat chat) {
     if (!chat.isReal || chat.isNotes || chat.isBroadcast) return;
     unawaited(Notifier.instance.clear(chat.groupId ?? chat.peerId!));
-    if (chat.openTopic == null) chat.unread = 0;
+    if (chat.openTopic == null) chat.unread = chat.branchUnread;
     markRead(chat);
     if (chat.groupId != null) {
       unawaited(_groupChat(chat.groupId!, refresh: true).then((_) => _s.changed()));
@@ -3365,7 +3570,7 @@ class Messenger {
     stopTyping();
     if (chat.openTopic == null) {
       for (final t in chat.topics) {
-        t.unread = 0;
+        if (t.from == null) t.unread = 0;
       }
     }
     chat.openTopic = null;
@@ -3374,7 +3579,7 @@ class Messenger {
 
   void markRead(Chat chat) {
     if (!_s.readReceipts || chat.isBroadcast || chat.isNotes || chat.request) return;
-    final unread = [for (final m in chat.messages) if (!m.fromMe && !m.readSent && (chat.openTopic == null || m.topic == chat.openTopic) && m.kind != MsgKind.system && m.kind != MsgKind.call) m];
+    final unread = [for (final m in chat.messages) if (!m.fromMe && !m.readSent && (chat.openTopic == null ? !chat.inBranch(m) : m.topic == chat.openTopic) && m.kind != MsgKind.system && m.kind != MsgKind.call) m];
     if (unread.isEmpty) return;
     for (final m in unread) {
       m.readSent = true;
