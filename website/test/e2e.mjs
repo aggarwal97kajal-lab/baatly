@@ -20,6 +20,17 @@ const { group } = await me.call('POST', '/v1/groups', { name: 'Nukkad Team', mem
 
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+// This computer's clock is more than three days slow, as on the first real one it ran on.
+const OFF = 82 * 3600_000 + 47 * 60_000;
+await ctx.addInitScript((off) => {
+  const D = Date;
+  window.Date = class extends D {
+    constructor(...a) {
+      a.length ? super(...a) : super(D.now() - off);
+    }
+    static now = () => D.now() - off;
+  };
+}, OFF);
 const page = await ctx.newPage();
 const errors = [];
 page.on('console', (m) => /error|warning/.test(m.type()) && !/40[14]|Failed to load resource/.test(m.text()) && errors.push(m.text()));
@@ -86,6 +97,8 @@ try {
   await page.keyboard.press('Enter');
   const m1 = await rakesh.next('msg');
   assert.equal(m1.plain.t, 'Haan, 10 minute mein bhejta hoon');
+  assert.ok(Math.abs(m1.plain.ts - Date.now()) < 5000, 'the real time, not the one of this computer');
+  assert.match(await page.locator('.msgs > .m').last().textContent(), /10 minute mein bhejta/, 'it is the newest in the chat');
   const copy = await me.next('self', (e) => e.plain.k === 'out');
   assert.deepEqual([copy.plain.u, copy.plain.id, copy.plain.p.t], [rakesh.id, m1.msgId, m1.plain.t]);
   await rakesh.call('POST', '/v1/receipts', { to: me.id, msgIds: [m1.msgId], status: 'read' });

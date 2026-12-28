@@ -48,13 +48,13 @@ const why = (e) => (e instanceof core.ApiError ? e.message : 'Something went wro
 const clock = (at) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const dayStart = (at) => new Date(at).setHours(0, 0, 0, 0);
 function dayName(at) {
-  const n = Math.round((dayStart(Date.now()) - dayStart(at)) / 86400_000);
+  const n = Math.round((dayStart(core.now()) - dayStart(at)) / 86400_000);
   if (n <= 0) return 'Today';
   if (n === 1) return 'Yesterday';
   if (n < 7) return new Date(at).toLocaleDateString([], { weekday: 'long' });
   return new Date(at).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
 }
-const shortDay = (at) => (dayStart(at) === dayStart(Date.now()) ? clock(at) : dayName(at).length < 10 ? dayName(at) : new Date(at).toLocaleDateString());
+const shortDay = (at) => (dayStart(at) === dayStart(core.now()) ? clock(at) : dayName(at).length < 10 ? dayName(at) : new Date(at).toLocaleDateString());
 const size = (n) => (n > 1e9 ? `${(n / 1073741824).toFixed(2)} GB` : n > 1e6 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const secs = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -336,7 +336,7 @@ function render() {
     document.title = n ? `(${n}) BAATLY Web` : 'BAATLY Web';
   });
 }
-const muted = (c) => c.mute && (c.mute === true || c.mute === -1 || c.mute > Date.now());
+const muted = (c) => c.mute && (c.mute === true || c.mute === -1 || c.mute > core.now());
 
 function build() {
   rows.clear();
