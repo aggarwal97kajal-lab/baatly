@@ -29,6 +29,10 @@ void main() async {
       await w(4);
     }
     const all = NotifStyle(color: 3, who: 'd', vibration: 1, sound: 2);
+    await say('1a plain, first', 'u7', 'First', 'Nothing before me', look(null, 5));
+    await say('1b plain, second', 'u8', 'Second', 'One before me', look(null, 5));
+    await n.clear('u7');
+    await n.clear('u8');
     await say('1 panel+bell+heartbeat', 'u1', 'Shivani', 'Reached safely!', look(all));
     await say('2 again same chat', 'u1', 'Shivani', 'Wrong message, sorry', look(all));
     await say('3 again same chat', 'u1', 'Shivani', 'Call me at 8', look(all));
