@@ -253,6 +253,25 @@ class _ExploreChannelsScreenState extends State<ExploreChannelsScreen> {
 /// What a channel is like, in one line.
 String _about(Channel c) => '${c.followers == 1 ? '1 follower' : '${_count(c.followers)} followers'}${channelTopics[c.topic] == null ? (c.description.isEmpty ? '' : ' · ${c.description}') : ' · ${channelTopics[c.topic]}'}';
 
+class _TopicChip extends StatelessWidget {
+  final String name;
+  final bool on;
+  final VoidCallback onTap;
+  const _TopicChip(this.name, {required this.on, required this.onTap});
+  @override
+  Widget build(BuildContext context) => ChoiceChip(
+        label: Text(name),
+        labelStyle: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: on ? context.bc.bg : context.bc.text),
+        showCheckmark: false,
+        selectedColor: context.bc.text,
+        color: WidgetStatePropertyAll(on ? context.bc.text : context.bc.raised),
+        side: BorderSide.none,
+        shape: const StadiumBorder(),
+        selected: on,
+        onSelected: (_) => onTap(),
+      );
+}
+
 class _FollowButton extends StatelessWidget {
   final Channel c;
   final VoidCallback onTap;
@@ -420,15 +439,10 @@ class _SimilarChannelsScreenState extends State<SimilarChannelsScreen> {
               for (final (id, name) in [(null, widget.of == null ? 'For you' : 'Like this one'), for (final e in channelTopics.entries) (e.key, e.value)])
                 Padding(
                   padding: const EdgeInsets.only(right: 7),
-                  child: ChoiceChip(
-                    label: Text(name),
-                    showCheckmark: false,
-                    selected: _topic == id,
-                    onSelected: (_) {
-                      _topic = id;
-                      _load();
-                    },
-                  ),
+                  child: _TopicChip(name, on: _topic == id, onTap: () {
+                    _topic = id;
+                    _load();
+                  }),
                 ),
             ],
           ),
@@ -515,7 +529,7 @@ class _NewChannelScreenState extends State<NewChannelScreen> {
         const SizedBox(height: 10),
         Wrap(spacing: 7, runSpacing: 2, children: [
           for (final e in channelTopics.entries)
-            ChoiceChip(label: Text(e.value), showCheckmark: false, selected: _topic == e.key, onSelected: (on) => setState(() => _topic = on ? e.key : null)),
+            _TopicChip(e.value, on: _topic == e.key, onTap: () => setState(() => _topic = _topic == e.key ? null : e.key)),
         ]),
         const SizedBox(height: 20),
         FilledButton(onPressed: _busy || _name.text.trim().length < 2 ? null : _create, child: Text(_busy ? 'Creating…' : 'Create channel')),

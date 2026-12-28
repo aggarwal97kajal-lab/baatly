@@ -11,12 +11,12 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('Living messages: the whole message, in English and Hinglish', () {
     const yes = {
-      'I miss you': Living.miss, 'I miss youuu ❤️': Living.miss, 'Good night': Living.night, 'Good night jaan 😘': Living.night, 'Shubh ratri': Living.night,
-      'Congratulations!!': Living.congrats, 'Bahut bahut badhai ho': null, 'Badhai ho 🎉': Living.congrats, 'Sorry': Living.sorry, 'Sorry yaar': Living.sorry, 'Maaf karna': Living.sorry,
+      'I miss you': Living.miss, 'I miss youuu ❤️': Living.miss, 'Love you 👨‍👩‍👧': Living.love, 'Good night': Living.night, 'Good night jaan 😘': Living.night, 'Shubh ratri': Living.night,
+      'Congratulations!!': Living.congrats, 'Bahut bahut badhai ho': Living.congrats, 'Badhai ho 🎉': Living.congrats, 'Sorry': Living.sorry, 'Sorry yaar': Living.sorry, 'Maaf karna': Living.sorry,
       'I love you': Living.love, 'Love you too': Living.love, 'Happy Birthday': Living.birthday, 'Janamdin mubarak bhai': Living.birthday, 'Chai piyoge?': Living.chai,
       'शुभ रात्रि': Living.night, 'चाय पियोगे?': Living.chai,
     };
-    yes.forEach((t, l) => l == null ? null : expect(LivingMessages.of(t), l, reason: t));
+    yes.forEach((t, l) => expect(LivingMessages.of(t), l, reason: t));
     for (final t in ['Sorry, I am in a meeting', 'Good night, call me tomorrow', 'I miss you at work, bro said no', 'love', 'happy', '', '❤️', 'no sorry', 'Kal chai piyoge kya']) {
       expect(LivingMessages.of(t), null, reason: t);
     }
@@ -44,7 +44,8 @@ void main() {
     c.messages[1].topic = 'g';
     c.topicById('g')!.unread = 1;
     final back = Chat.fromJson(jsonDecode(jsonEncode(c.toJson())) as Map<String, dynamic>);
-    expect(([for (final m in back.messages) back.inBranch(m)], back.branchUnread, back.branchesOf(back.messages.first).length), ([false, true], 1, 1));
+    expect([for (final m in back.messages) back.inBranch(m)], [false, true]);
+    expect((back.branchUnread, back.branchesOf(back.messages.first).length), (1, 1));
     // Reading the chat doesn't read the branch.
     AppState.instance.chats.add(back);
     AppState.instance.readReceipts = true;
@@ -83,11 +84,13 @@ void main() {
     run['c']!.complete('/c');
     await settle();
     expect(await got[2], '/c');
-    expect((going(), d.done.length), (['a', 'b'], 1));
+    expect(going(), ['a', 'b']);
+    expect(d.done.length, 1);
     d.pause(l[0]);
     await settle();
     expect(await got[0], null);
-    expect((going(), d.why(d.of(l[0])!)), (['b', 'd'], 'Paused'));
+    expect(going(), ['b', 'd']);
+    expect(d.why(d.of(l[0])!), 'Paused');
     d.remove(l[1]);
     await settle();
     expect(await got[1], null);

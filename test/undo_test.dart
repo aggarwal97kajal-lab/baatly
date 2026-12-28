@@ -40,6 +40,7 @@ void main() {
       if (p == '/v1/scheduled' && r.method == 'GET') out = {'items': [for (final k in kept.keys) {'id': k}]};
       if (p.startsWith('/v1/scheduled/') && r.method == 'DELETE') out = {'ok': true, 'existed': kept.remove(p.split('/').last) != null};
       r.response
+        ..persistentConnection = false
         ..headers.contentType = ContentType.json
         ..write(jsonEncode(out));
       await r.response.close();

@@ -226,7 +226,7 @@ void main() {
         await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: dark ? AppTheme.dark(paletteAt(0)) : AppTheme.light(paletteAt(0)), home: ChatScreen(chat: rk([say('1', 'Hey', true, ago: 9, md: {'lv': 1}), say('2', words, false, ago: 1)]))));
         await t.pump(); await t.pump(const Duration(milliseconds: 400));
         expect(find.byType(LivingScene), findsOneWidget);
-        for (var i = 0; i < 4; i++) { await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 250))); await t.pump(Duration.zero); }
+        for (var i = 0; i < 14; i++) { await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150))); await t.pump(Duration.zero); }
         await t.pump(Duration(milliseconds: ms));
         final e = t.takeException(); if (e != null) stdout.writeln('EXC live_${l.name}: $e');
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/live_${l.name}_$ms.png'));
