@@ -1,7 +1,7 @@
 import { dayShown } from './day';
 import { log } from './log';
 import { deleteOwnMedia } from './media';
-import { notify, pushConfigured } from './fcm';
+import { notify, phonesChanged, pushConfigured } from './fcm';
 import { enqueue } from './jobs';
 import { cleanPrivacy, faceFor, photoViewers, presenceFor, privacyOf, publicView, publicViews, shownName, waiting } from './privacy';
 import { blocked, limit } from './safety';
@@ -10,7 +10,7 @@ import { Env, HttpError, fromB64url, json, now, randomId, readJson } from './uti
 type Me = { id: string; phone: string; name: string; username: string | null; about: string };
 type Ctx = { req: Request; env: Env; url: URL; later?: (p: Promise<unknown>) => void; gate?: Gate };
 /** May this message go to `to`? The sender's hub remembers the answer, so sending doesn't wait for the database. */
-export type Gate = (to: string) => Promise<{ exists: boolean; blocked: boolean }>;
+export type Gate = (to: string, free?: boolean) => Promise<{ exists: boolean; blocked: boolean; title: string; ask: boolean }>;
 
 const MAX_BODY = 64 * 1024;
 
@@ -46,8 +46,13 @@ export function messageId(raw: unknown): string {
   return id;
 }
 
+/** Under which name messages go out is asked again. */
+export const gatesReset = (env: Env, userId: string) =>
+  hub(env, userId).fetch('https://hub/gate-reset', { method: 'POST', body: JSON.stringify({ other: '*' }) }).then(() => {}, () => {});
+
 /** Tell people who have this user saved that their photo/name/about changed. */
 export async function profileChanged(env: Env, userId: string, also: string[] = []) {
+  await gatesReset(env, userId);
   const r = await env.DB.prepare('SELECT user_id FROM user_contacts WHERE contact_id = ?1 UNION SELECT person_id FROM identity_people WHERE user_id = ?1 LIMIT 1000').bind(userId).all<{ user_id: string }>();
   const ids = [...new Set([...r.results.map((x) => x.user_id), ...also])];
   await enqueue(env, [{ t: 'live', users: ids, event: { type: 'profile', user: userId } }]);
@@ -67,16 +72,32 @@ export async function queueSend(env: Env, me: Me, path: string, b: unknown) {
 }
 
 /** Store an event for `to` and push it live if they are connected. */
-export async function deliver(env: Env, to: string, event: Record<string, unknown>, only?: 'phone') {
+export async function deliver(env: Env, to: string, event: Record<string, unknown>, only?: 'phone', note?: Note) {
   const id = randomId();
   const ev = { ...event, id, at: now() };
   // Store (for offline phones) and push live at the same time. The phone
   // de-duplicates if it gets the same event both ways.
   const [, live] = await Promise.all([
     env.DB.prepare('INSERT INTO inbox (id, to_user, event, created_at) VALUES (?,?,?,?)').bind(id, to, JSON.stringify(ev), ev.at).run(),
-    hubPush(env, to, ev, only),
+    note ? tellHub(env, to, { ev, note }) : hubPush(env, to, ev, only),
   ]);
   return { ...ev, live };
+}
+
+/** What a notification says. */
+export type Note = { title: string; body: string; data: Record<string, string> };
+
+/** Gives a message to its receiver's hub, which wakes the phone if nobody is there. `live`: it was passed on already. */
+export async function tellHub(env: Env, to: string, x: { ev: { id: string; at: number }; note?: Note; live?: number }): Promise<number> {
+  try {
+    const r = await hub(env, to).fetch('https://hub/msg', { method: 'POST', body: JSON.stringify({ to, ...x }) });
+    return ((await r.json()) as { live: number }).live ?? 0;
+  } catch (e) {
+    log.error('push failed', { err: e });
+    // The queue does it then.
+    if (x.note) await enqueue(env, [{ t: 'notify', body: x.note.body, data: x.note.data, to: [{ user: to, title: x.note.title, ev: x.ev.id }] }], ACK_MS).catch(() => {});
+    return 0;
+  }
 }
 
 /** The same for many people: stored together in one go, then pushed live. */
@@ -210,6 +231,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
   const ac = p.match(/^\/v1\/users\/([\w-]+)\/accept$/);
   if (m === 'POST' && ac) {
     await env.DB.prepare('INSERT INTO dm_requests (user_id, from_id, ok, created_at) SELECT ?1, id, 1, ?3 FROM users WHERE id = ?2 ON CONFLICT(user_id, from_id) DO UPDATE SET ok = 1').bind(me.id, ac[1], now()).run();
+    await hub(env, ac[1]).fetch('https://hub/gate-reset', { method: 'POST', body: JSON.stringify({ other: me.id }) }).catch(() => {});
     return json({ ok: true });
   }
 
@@ -328,6 +350,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     } else {
       await env.DB.prepare('DELETE FROM mutes WHERE user_id = ? AND peer_id = ?').bind(me.id, peer).run();
     }
+    await phonesChanged(env, me.id);
     return json({ ok: true });
   }
 
@@ -389,34 +412,18 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     // These checks run together to keep sending fast.
     let exists = false;
     let isBlocked = false;
-    if (to !== me.id && c.gate) ({ exists, blocked: isBlocked } = await c.gate(to));
-    else [exists, isBlocked] = await Promise.all([to === me.id ? false : userExists(env, to), blocked(env, me.id, to), limit(env, 'msg', me.id, 120, 60)]);
+    let title: string;
+    let ask: boolean;
+    if (to !== me.id && c.gate) ({ exists, blocked: isBlocked, title, ask } = await c.gate(to));
+    else {
+      [exists, isBlocked, title, ask] = await Promise.all([to === me.id ? false : userExists(env, to), blocked(env, me.id, to), shownName(env, me, to), waiting(env, to, me.id), limit(env, 'msg', me.id, 120, 60)]);
+    }
     if (!exists) throw new HttpError(404, 'USER_NOT_FOUND');
     // Blocked: pretend it was sent (like WhatsApp: one tick, never delivered).
     if (isBlocked) return json({ ok: true, at: now() });
-    const ev = await deliver(env, to, { type: 'msg', from: me.id, msgId, body, ...(b.silent ? { silent: true } : {}) });
-    if (!b.silent && pushConfigured(env)) {
-      const job = (async () => {
-        const [title, ask] = await Promise.all([shownName(env, me, to), waiting(env, to, me.id)]);
-        await enqueue(
-          env,
-          [
-            {
-              t: 'notify',
-              body: ask ? 'Message request' : 'New message',
-              // FCM data is limited to 4 KB; big ones (photos with previews) just say "New message".
-              data: { type: 'msg', chat: me.id, from: me.id, msgId, body: body.length < 3000 ? body : '', ...(ask ? { req: '1' } : {}) },
-              to: [{ user: to, title, ev: ev.id }],
-              ...(ev.live ? {} : { sure: true }),
-            },
-          ],
-          ev.live ? ACK_MS : 0,
-        );
-      })().catch((e) => log.error('notify failed', { err: e }));
-      // Reply first; the push notification goes out right after.
-      if (c.later) c.later(job);
-      else await job;
-    }
+    // FCM data is limited to 4 KB; big ones (photos with previews) just say "New message".
+    const note = b.silent || !pushConfigured(env) ? undefined : { title, body: ask ? 'Message request' : 'New message', data: { type: 'msg', chat: me.id, from: me.id, msgId, body: body.length < 3000 ? body : '', ...(ask ? { req: '1' } : {}) } as Record<string, string> };
+    const ev = await deliver(env, to, { type: 'msg', from: me.id, msgId, body, ...(b.silent ? { silent: true } : {}) }, undefined, note);
     return json({ ok: true, at: ev.at });
   }
 
@@ -470,7 +477,8 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     const b = await readJson<{ to: string; msgIds: string[]; status: string; group?: string }>(c.req);
     const status = b.status === 'read' ? 'read' : 'delivered';
     const ids = (Array.isArray(b.msgIds) ? b.msgIds : []).map(String).slice(0, 500);
-    if (!ids.length || !(await userExists(env, String(b.to ?? '')))) return json({ ok: true });
+    const to = String(b.to ?? '');
+    if (!ids.length || !(c.gate ? (await c.gate(to, true)).exists : await userExists(env, to))) return json({ ok: true });
     await deliver(env, b.to, { type: 'receipt', from: me.id, msgIds: ids, status, at: Date.now(), ...(b.group ? { group: String(b.group) } : {}) });
     return json({ ok: true });
   }
@@ -549,6 +557,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     )
       .bind(token, me.id, sessionId, now())
       .run();
+    await phonesChanged(env, me.id);
     return json({ ok: true, configured: pushConfigured(env) });
   }
 

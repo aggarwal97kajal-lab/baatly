@@ -729,12 +729,7 @@ class _StatusViewerState extends State<StatusViewer> with TickerProviderStateMix
                                 const Icon(Icons.visibility_outlined, size: 21, color: Colors.white),
                                 const SizedBox(width: 8),
                                 Text('${slide.viewCount} ${slide.viewCount == 1 ? 'view' : 'views'}', style: const TextStyle(color: Colors.white)),
-                                if (slide.likes > 0) ...[
-                                  const SizedBox(width: 22),
-                                  const Icon(Icons.favorite_rounded, size: 20, color: _heart),
-                                  const SizedBox(width: 8),
-                                  Text('${slide.likes} ${slide.likes == 1 ? 'like' : 'likes'}', style: const TextStyle(color: Colors.white)),
-                                ],
+                                // The likes are in there, with who gave them.
                               ]),
                             ),
                           ),

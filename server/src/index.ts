@@ -561,6 +561,13 @@ async function route(c: Ctx): Promise<Response> {
     const want = await deliveredKey(c.env, to, from, msgId, group);
     if (!want || b64url(want) !== String(b.dt ?? '')) throw new HttpError(403, 'WRONG_PROOF');
     await deliver(c.env, from, { type: 'receipt', from: to, msgIds: [msgId], status: 'delivered', ...(group ? { group } : {}) });
+    // How long they waited for their two ticks, for our own statistics.
+    c.later?.(
+      c.env.DB.prepare("SELECT created_at FROM inbox WHERE to_user = ? AND json_extract(event, '$.msgId') = ? LIMIT 1").bind(to, msgId).first<{ created_at: number }>().then(
+        (x) => x && record(c.env, c.later!, 'TICK two', now() - x.created_at, 200),
+        () => {},
+      ),
+    );
     return json({ ok: true });
   }
   if (p === '/v1/web/link' || p === '/v1/web/claim') {

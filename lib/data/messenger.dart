@@ -1668,7 +1668,8 @@ class Messenger {
 
   Future<void> _receipt(String to, List<String> ids, String status, {String? group}) async {
     try {
-      await Api.instance.request('POST', '/v1/receipts', {'to': to, 'msgIds': ids, 'status': status, if (group != null) 'group': group});
+      // Over the open connection, like a message: a request of its own takes most of a second.
+      await _post('/v1/receipts', {'to': to, 'msgIds': ids, 'status': status, if (group != null) 'group': group});
     } catch (e) {
       if (!_forGood(e)) _keepReceipt(to, ids, status, group);
     }
