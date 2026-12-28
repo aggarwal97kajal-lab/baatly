@@ -122,6 +122,11 @@ void main() {
   final c = AppState.instance.chats;
   void one(String n, Widget Function() w, {bool dark = false, int palette = 0, Size size = const Size(390, 844), Future<void> Function(WidgetTester t)? then}) =>
       testWidgets(n, (t) => shot(t, n, w(), dark: dark, palette: palette, size: size, then: then == null ? null : () => then(t)));
+  one('ns_settings', () => const NotificationsScreen());
+  one('ns_all', () { AppState.instance.notifAll = const NotifStyle(color: 3, who: 'd', vibration: 1, sound: 2); return const NotifStyleScreen(chat: null); });
+  one('ns_all_dark', () => const NotifStyleScreen(chat: null), dark: true);
+  one('ns_one', () => NotifStyleScreen(chat: AppState.instance.chats[1]));
+
 
   Chat who(String n, {bool req = false}) => Chat(id: n, name: n, initials: Messenger.initialsOf(n), colorIndex: 3, about: 'Logos and brands', peerId: 'p_$n', phone: '')
     ..username = 'riya.designs'

@@ -857,6 +857,9 @@ class Notifier {
     if (!silent && buzz != null) await BaatlyBubble.buzz(channel: ch.id, vibration: buzz);
   }
 
+  /// For trying it on a phone without a server.
+  Future<void> showStyled(String chat, String title, String line, Map<String, Object?> look) => _show(chat, title, line, {'chat': chat, 'from': chat, 'msgId': 'x${line.hashCode}'}, look: look);
+
   /// Shows what a style looks and sounds like. Null: it can be heard. Otherwise why the phone stays quiet.
   Future<String?> tryStyle(Chat c, NotifStyle st) async {
     final id = 'try_${c.id}';
