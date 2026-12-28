@@ -718,7 +718,9 @@ class Notifier {
       return;
     }
     final ch = _channelFor(style, quiet: shown == 'shown');
-    final details = AndroidNotificationDetails(
+    // With a panel: posted without a sound, and heard once it has its look, so it never pops up half done.
+    final dressed = style?.panel == true;
+    AndroidNotificationDetails make({required bool silent}) => AndroidNotificationDetails(
       silent: silent, // "Send silently": it is there, without a sound
       ch.id,
       ch.name,
@@ -743,10 +745,12 @@ class Notifier {
         AndroidNotificationAction('read', 'Mark as read', showsUserInterface: false),
       ],
     );
-    await _plugin.show(_idFor(chat), title, line, NotificationDetails(android: details), payload: jsonEncode(payload));
-    if (style?.panel != true) return;
+    Future<void> post(bool quiet) => _plugin.show(_idFor(chat), title, line, NotificationDetails(android: make(silent: quiet)), payload: jsonEncode(payload));
+    await post(silent || dressed);
+    if (!dressed) return;
     final shades = avatarShades((look?['color'] as num?)?.toInt() ?? chat.length);
-    await BaatlyBubble.dress({
+    final ok = await BaatlyBubble.dress({
+      'alert': !silent,
       'id': _idFor(chat),
       'color': style!.ink,
       'who': style.who,
@@ -754,6 +758,7 @@ class Notifier {
       'lines': lines,
       if (!style.hideName) ...{'photo': look?['photo'], 'initials': look?['initials'] ?? '', 'shade1': shades.$1.toARGB32(), 'shade2': shades.$2.toARGB32()},
     });
+    if (!ok && !silent) await post(false); // then the plain one, with its sound
   }
 
   /// For trying it on a phone without a server.

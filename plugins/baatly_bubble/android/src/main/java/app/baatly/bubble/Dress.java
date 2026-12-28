@@ -64,15 +64,18 @@ final class Dress {
         String last = lines == null || lines.isEmpty() ? "" : lines.get(lines.size() - 1);
         RemoteViews small = views(ctx, R.layout.bb_small, c, color, face, title, last);
         RemoteViews big = views(ctx, R.layout.bb_big, c, color, face, title, lines == null ? "" : String.join("\n", lines));
-        RemoteViews pop = views(ctx, R.layout.bb_big, c, color, face, title, last);
-        pop.setInt(R.id.bb_text, "setMaxLines", 2);
         Notification.Builder b = Notification.Builder.recoverBuilder(ctx, n);
         b.setStyle(new Notification.DecoratedCustomViewStyle());
         b.setCustomContentView(small);
         b.setCustomBigContentView(big);
-        b.setCustomHeadsUpContentView(pop);
+        b.setCustomHeadsUpContentView(small); // Android gives it no more height than the small one
         b.setColor(color);
-        b.setOnlyAlertOnce(true); // it has sounded already
+        if (c.argument("alert") == Boolean.TRUE) {
+            // The plain one was posted without a sound: this is the one that pops up.
+            b.setGroup(null);
+            b.setGroupAlertBehavior(Notification.GROUP_ALERT_ALL);
+            b.setOnlyAlertOnce(false);
+        }
         Notification out = b.build();
         // What the plugin keeps in there (the buttons' data).
         Bundle x = new Bundle(n.extras);
