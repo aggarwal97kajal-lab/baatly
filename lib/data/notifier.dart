@@ -84,6 +84,7 @@ class Notifier {
       onDidReceiveBackgroundNotificationResponse: notificationActionBackground,
     );
     await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(_channel);
+    unawaited(_oldChannels().then((_) {}, onError: (_) {}));
     unawaited(BaatlyBubble.listen(history: _bubbleHistory, reply: _bubbleReply, read: _bubbleRead, ticks: _bubbleTicks));
     try {
       final launch = await _plugin.getNotificationAppLaunchDetails();
@@ -121,6 +122,14 @@ class Notifier {
   /// BAATLY came back to the front.
   Future<void> resumed() async {
     if (_init) await _takeBubble();
+  }
+
+  /// The channels styles had before (build 181 and older).
+  Future<void> _oldChannels() async {
+    final a = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    for (final c in await a?.getNotificationChannels() ?? const <AndroidNotificationChannel>[]) {
+      if (RegExp(r'^messages(_bubble)?_s\dv\d$').hasMatch(c.id)) await a!.deleteNotificationChannel(c.id);
+    }
   }
 
   static int _idFor(String chat) => chat.hashCode & 0x7fffffff;
@@ -402,6 +411,7 @@ class Notifier {
     // Like WhatsApp: the message reached this phone = double tick for the sender,
     // even if BAATLY isn't open.
     final mid = data['msgId'] as String? ?? '';
+    if (data['type'] == 'gone') return _gone(acct, data['chat'] as String? ?? '', '${data['from'] ?? ''}', mid);
     if (data['type'] == 'msg' && data['from'] is String && mid.isNotEmpty && !mid.startsWith('test-')) {
       try {
         await _as(acct, 'POST', '/v1/receipts', {'to': data['from'], 'msgIds': [mid], 'status': 'delivered', if (data['group'] != null) 'group': data['group']});
@@ -539,7 +549,7 @@ class Notifier {
       final body = await _bodyOf(null, data);
       if (uid != null) {
         final local = await _localData(uid);
-        look = _lookOf(local, chat);
+        look = await _lookOf(local, chat);
         for (final c in (local['chats'] as List? ?? [])) {
           final m = (c as Map).cast<String, dynamic>();
           if ((m['peer'] == chat || m['gid'] == chat) && m['lk'] == true) {
@@ -651,7 +661,7 @@ class Notifier {
         }
         final peers = (local['peers'] as Map?)?.cast<String, dynamic>() ?? {};
         final peer = (peers[from] as Map?)?.cast<String, dynamic>();
-        look = locked ? null : _lookOf(local, chat);
+        look = locked ? null : await _lookOf(local, chat);
         if (locked) {
           title = 'BAATLY';
           text = 'New message';
@@ -690,7 +700,81 @@ class Notifier {
         actions: false, sub: label, silent: silent, look: look, request: data['req'] == '1', bubble: look == null || data['req'] == '1' ? null : (line: line, who: who, preview: true, look: look, raw: whole));
   }
 
-  Future<void> _show(String chat, String title, String line, Map<String, dynamic> payload, {bool actions = true, bool request = false, bool silent = false, String? sub, Map<String, Object?>? look, ({String line, String who, bool preview, Map<String, Object?> look, Map<String, Object?>? raw})? bubble}) async {
+  // One notification at a time: a deletion can come while its message is still being shown.
+  static Future<void> _turn = Future.value();
+  static Future<void> _oneByOne(Future<void> Function() f) {
+    final r = _turn.timeout(const Duration(seconds: 15), onTimeout: () {}).then((_) => f());
+    _turn = r.then((_) {}, onError: (_) {});
+    return r;
+  }
+
+  Future<bool> _inTray(String chat) async {
+    try {
+      final there = await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.getActiveNotifications();
+      return there == null || there.any((n) => n.id == _idFor(chat));
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> _forget(SharedPreferences prefs, String chat) => Future.wait([for (final k in const ['lines', 'who', 'ids', 'how']) prefs.remove('notif_${k}_$chat')]);
+
+  /// The lines in a chat's notification, each with "who sent it|its id".
+  static List<({String line, String of})> _rows(SharedPreferences prefs, String chat) {
+    final lines = prefs.getStringList('notif_lines_$chat') ?? const <String>[], of = prefs.getStringList('notif_who_$chat') ?? const <String>[];
+    final off = lines.length - of.length; // from before each line knew its message
+    return [for (var i = 0; i < lines.length; i++) (line: lines[i], of: i < off ? '' : of[i - off])];
+  }
+
+  static Future<void> _keepRows(SharedPreferences prefs, String chat, List<({String line, String of})> rows) =>
+      Future.wait([prefs.setStringList('notif_lines_$chat', [for (final r in rows) r.line]), prefs.setStringList('notif_who_$chat', [for (final r in rows) r.of])]);
+
+  /// Deleted for everyone: out of the notification, and out of the bubble. The other messages stay.
+  Future<void> _gone(String? acct, String chat, String from, String id) async {
+    if (chat.isEmpty || from.isEmpty || id.isEmpty) return;
+    await init();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final of = '$from|$id';
+    // It may still be on its way here, or being shown.
+    await prefs.setStringList('notif_gone', [...(prefs.getStringList('notif_gone') ?? const <String>[]).reversed.take(200).toList().reversed, of]);
+    for (final (key, bub) in [(chat, chat), if (acct != null) ('acct_${acct}_$chat', 'acct:$acct:$chat')]) {
+      await _oneByOne(() async {
+        await prefs.reload();
+        final log = prefs.getStringList('notif_bub_$bub');
+        if (log != null) {
+          await prefs.setStringList('notif_bub_$bub', [
+            for (final e in log)
+              switch ((jsonDecode(e) as Map).cast<String, dynamic>()) {
+                final m when m['id'] == id && m['f'] == from => jsonEncode(goneMessage(m)),
+                _ => e,
+              },
+          ]);
+        }
+        await BaatlyBubble.gone(bub, id);
+        final rows = _rows(prefs, key);
+        if (!rows.any((r) => r.of == of)) return;
+        rows.removeWhere((r) => r.of == of);
+        final ids = [...?prefs.getStringList('notif_ids_$key')]..remove(id);
+        final how = prefs.getString('notif_how_$key');
+        if (rows.isEmpty || how == null || !await _inTray(key)) {
+          await _forget(prefs, key);
+          try {
+            await _plugin.cancel(_idFor(key));
+          } catch (_) {}
+          await _noEmptyGroup();
+          return;
+        }
+        await _keepRows(prefs, key, rows);
+        await prefs.setStringList('notif_ids_$key', ids);
+        final h = (jsonDecode(how) as Map).cast<String, dynamic>();
+        (h['payload'] as Map)['msgIds'] = ids;
+        await _post(key, h, [for (final r in rows) r.line], silent: true);
+      });
+    }
+  }
+
+  Future<void> _show(String chat, String title, String line, Map<String, dynamic> payload, {bool actions = true, bool request = false, bool silent = false, String? sub, Map<String, Object?>? look, ({String line, String who, bool preview, Map<String, Object?> look, Map<String, Object?>? raw})? bubble}) => _oneByOne(() async {
     await init();
     final style = request ? null : NotifStyle.fromJson(look?['style']);
     if (style?.hideName == true) {
@@ -702,28 +786,58 @@ class Notifier {
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
-    final key = 'notif_lines_$chat';
+    final of = '${payload['from'] ?? ''}|${payload['msgId'] ?? ''}';
+    if (prefs.getStringList('notif_gone')?.contains(of) == true) return; // deleted for everyone before it could be shown
     // Marked as read, or swiped away: what was in it doesn't come back with the next message.
-    try {
-      final there = await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.getActiveNotifications();
-      if (there != null && !there.any((n) => n.id == _idFor(chat))) await Future.wait([prefs.remove(key), prefs.remove('notif_ids_$chat')]);
-    } catch (_) {}
-    final lines = <String>[...(prefs.getStringList(key) ?? const <String>[]), line];
-    while (lines.length > 6) {
-      lines.removeAt(0);
-    }
-    if (style?.hideName == true) lines.removeWhere((x) => x != line); // from before it was hidden
-    await prefs.setStringList(key, lines);
+    if (!await _inTray(chat)) await _forget(prefs, chat);
+    var rows = [..._rows(prefs, chat), (line: line, of: of)];
+    if (rows.length > 6) rows = rows.sublist(rows.length - 6);
+    if (style?.hideName == true) rows.removeWhere((x) => x.line != line); // from before it was hidden
+    await _keepRows(prefs, chat, rows);
     final ids = <String>[...(prefs.getStringList('notif_ids_$chat') ?? const <String>[]), payload['msgId'] as String? ?? ''];
     await prefs.setStringList('notif_ids_$chat', ids.where((x) => x.isNotEmpty).toList());
     payload['msgIds'] = ids;
-    final shown = bubble == null || prefs.getBool('bubbles') == false ? 'no' : await _bubble(prefs, title, line, payload, bubble);
+    final shown = bubble == null || prefs.getBool('bubbles') == false ? 'no' : await _bubble(prefs, title, line, payload, bubble!);
     if (shown == 'open') {
       // They are looking at it right now: no notification, and it counts as read.
       await _bubbleRead(jsonEncode(payload));
       return;
     }
-    final ch = _channelFor(style, quiet: shown == 'shown');
+    final how = <String, dynamic>{'title': title, 'sub': sub, 'actions': actions, 'request': request, 'quiet': shown == 'shown', 'look': look, 'payload': payload};
+    await prefs.setString('notif_how_$chat', jsonEncode(how)); // to show it again without a message that was deleted
+    await _post(chat, how, [for (final r in rows) r.line], silent: silent);
+  });
+
+  // Android 16 groups an app's notifications by itself, and by mistake makes the second chat's silent.
+  // There BAATLY has a group of its own. (Fixed in Android 17.)
+  static const _groupKey = 'chats', _groupId = 0x6261a7;
+  static bool? _own;
+  static Future<bool> _ownGroup() async => _own ??= await BaatlyBubble.sdk() == 36;
+
+  Future<void> _groupHead() => _plugin.show(
+        _groupId,
+        'BAATLY',
+        'New messages',
+        NotificationDetails(android: AndroidNotificationDetails(_channel.id, _channel.name, channelDescription: _channel.description, importance: Importance.high, groupKey: _groupKey, setAsGroupSummary: true, silent: true, groupAlertBehavior: GroupAlertBehavior.children)),
+      );
+
+  /// The last chat is gone: the group's own line too.
+  Future<void> _noEmptyGroup() async {
+    try {
+      if (!await _ownGroup()) return;
+      final there = await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.getActiveNotifications() ?? const <ActiveNotification>[];
+      if (there.any((n) => n.id == _groupId) && !there.any((n) => n.id != _groupId && n.groupKey == _groupKey)) await _plugin.cancel(_groupId);
+    } catch (_) {}
+  }
+
+  /// Puts a chat's notification in the tray. [silent]: it is there, without a sound.
+  Future<void> _post(String chat, Map<String, dynamic> how, List<String> lines, {required bool silent}) async {
+    final title = how['title'] as String, line = lines.last, quiet = how['quiet'] == true;
+    final look = (how['look'] as Map?)?.cast<String, Object?>();
+    final style = how['request'] == true ? null : NotifStyle.fromJson(look?['style']);
+    final ch = _channelFor(style, quiet: quiet);
+    final buzz = NotifStyle.vibrations[style?.vibration ?? 0].$2;
+    final group = await _ownGroup() ? _groupKey : null;
     // With a panel: posted without a sound, and heard once it has its look, so it never pops up half done.
     final dressed = style?.panel == true;
     AndroidNotificationDetails make({required bool silent}) => AndroidNotificationDetails(
@@ -733,15 +847,16 @@ class Notifier {
       channelDescription: ch.description,
       importance: ch.importance,
       sound: ch.sound,
-      vibrationPattern: ch.vibrationPattern,
-      priority: shown == 'shown' ? Priority.defaultPriority : Priority.high,
+      enableVibration: ch.enableVibration,
+      groupKey: group,
+      priority: quiet ? Priority.defaultPriority : Priority.high,
       color: Color(style?.panel == true ? style!.ink : 0xFFC8553D),
       category: AndroidNotificationCategory.message,
       styleInformation: InboxStyleInformation(lines, contentTitle: title, summaryText: lines.length > 1 ? '${lines.length} new messages' : null),
-      subText: sub,
-      actions: request
+      subText: how['sub'] as String?,
+      actions: how['request'] == true
           ? const [] // nothing goes back to them before I accept
-          : !actions
+          : how['actions'] != true
           ? const [
               AndroidNotificationAction('reply', 'Reply', inputs: [AndroidNotificationActionInput(label: 'Message')], showsUserInterface: false, cancelNotification: false),
               AndroidNotificationAction('switch', 'Switch account', showsUserInterface: true),
@@ -751,49 +866,66 @@ class Notifier {
         AndroidNotificationAction('read', 'Mark as read', showsUserInterface: false),
       ],
     );
-    Future<void> post(bool quiet) => _plugin.show(_idFor(chat), title, line, NotificationDetails(android: make(silent: quiet)), payload: jsonEncode(payload));
+    Future<void> post(bool quiet) => _plugin.show(_idFor(chat), title, line, NotificationDetails(android: make(silent: quiet)), payload: jsonEncode(how['payload']));
     await post(silent || dressed);
-    if (!dressed) return;
-    final shades = avatarShades((look?['color'] as num?)?.toInt() ?? chat.length);
-    final ok = await BaatlyBubble.dress({
-      'alert': !silent,
-      'id': _idFor(chat),
-      'color': style!.ink,
-      'who': style.who,
-      'title': title,
-      'lines': lines,
-      if (!style.hideName) ...{'photo': look?['photo'], 'initials': look?['initials'] ?? '', 'shade1': shades.$1.toARGB32(), 'shade2': shades.$2.toARGB32()},
-    });
-    if (!ok && !silent) await post(false); // then the plain one, with its sound
+    if (dressed) {
+      final shades = avatarShades((look?['color'] as num?)?.toInt() ?? chat.length);
+      final ok = await BaatlyBubble.dress({
+        'alert': !silent,
+        'group': group,
+        'id': _idFor(chat),
+        'color': style!.ink,
+        'who': style.who,
+        'title': title,
+        'lines': lines,
+        if (!style.hideName) ...{'photo': look?['photo'], 'initials': look?['initials'] ?? '', 'shade1': shades.$1.toARGB32(), 'shade2': shades.$2.toARGB32()},
+      });
+      if (!ok && !silent) await post(false); // then the plain one, with its sound
+    }
+    if (group != null) await _groupHead();
+    if (!silent && buzz != null) await BaatlyBubble.buzz(channel: ch.id, vibration: buzz);
   }
 
   /// For trying it on a phone without a server.
   Future<void> showStyled(String chat, String title, String line, Map<String, Object?> look) => _show(chat, title, line, {'chat': chat, 'from': chat, 'msgId': 'x${line.hashCode}'}, look: look);
 
-  /// Android ties sound and vibration to a channel, and never changes one that exists: each pair has its own.
+  /// Shows what a style looks and sounds like. Null: it can be heard. Otherwise why the phone stays quiet.
+  Future<String?> tryStyle(Chat c, NotifStyle st) async {
+    final id = 'try_${c.id}';
+    await clear(id, bubble: false);
+    await _show(id, c.name, 'Reached safely!', {'chat': c.groupId ?? c.peerId ?? '', 'from': '', 'msgId': ''}, actions: false, request: false, look: {'photo': c.photo, 'initials': c.initials, 'color': c.colorIndex, 'name': c.name, 'style': st.toJson()});
+    return BaatlyBubble.heard(_channelFor(st, quiet: false).id);
+  }
+
+  Future<void> openStyleSettings(NotifStyle st) => BaatlyBubble.channelSettings(_channelFor(st, quiet: false).id);
+
+  /// Android ties the sound to a channel, and never changes one that exists: each sound has its own.
+  /// The phone plays it (Android 17 lets no app play sounds in the background). A chosen vibration comes from
+  /// BAATLY itself: phones often replace a channel's pattern with their own.
   static AndroidNotificationChannel _channelFor(NotifStyle? st, {required bool quiet}) {
     final base = quiet ? _quiet : _channel;
     if (st == null || (st.sound == 0 && st.vibration == 0)) return base;
-    final s = NotifStyle.sounds[st.sound], v = NotifStyle.vibrations[st.vibration];
+    final s = NotifStyle.sounds[st.sound], own = st.vibration != 0;
     return AndroidNotificationChannel(
-      '${base.id}_s${st.sound}v${st.vibration}',
-      '${base.name}: ${s.$1} sound, ${v.$1.toLowerCase()} vibration',
+      '${base.id}_sound${st.sound}${own ? '_own' : ''}',
+      '${base.name}: ${s.$1.toLowerCase()} sound${own ? ', own vibration' : ''}',
       description: 'Chats with this notification style',
       importance: base.importance,
       sound: s.$2.isEmpty ? null : RawResourceAndroidNotificationSound(s.$2),
-      vibrationPattern: v.$2 == null ? null : Int64List.fromList(v.$2!),
+      enableVibration: !own,
     );
   }
 
   // ------------------------------------------------------------ chat bubbles
 
   /// Name, photo and colours of a chat as saved on this phone.
-  Map<String, Object?> _lookOf(Map<String, dynamic> local, String chat) {
+  static Future<Map<String, Object?>> _lookOf(Map<String, dynamic> local, String chat) async {
+    final all = NotifStyle.decode((await SharedPreferences.getInstance()).getString('notif_style_all'))?.toJson();
     for (final c in (local['chats'] as List? ?? [])) {
       final m = (c as Map).cast<String, dynamic>();
-      if (m['peer'] == chat || m['gid'] == chat) return {'photo': m['photo'], 'initials': m['initials'], 'color': m['color'], 'name': m['name'], if (m['nst'] != null) 'style': m['nst']};
+      if (m['peer'] == chat || m['gid'] == chat) return {'photo': m['photo'], 'initials': m['initials'], 'color': m['color'], 'name': m['name'], if ((m['nst'] ?? all) != null) 'style': m['nst'] ?? all};
     }
-    return const {};
+    return {if (all != null) 'style': all};
   }
 
   /// Newest messages that came while BAATLY was closed; the chats file doesn't have them yet.
@@ -899,7 +1031,7 @@ class Notifier {
         group = m['gid'] != null;
       }
       return bubbleDays([
-        for (final j in await Future.wait(bubbleMessages(saved, pushed).map(_withSticker)))
+        for (final j in await Future.wait(bubbleMessages(saved, pushed, gone: {...?prefs.getStringList('notif_gone')}, peer: group ? '' : chat).map(_withSticker)))
           bubbleLine(j,
               who: !group || j['me'] == true ? '' : '${(peers[j['f']] as Map?)?['name'] ?? j['who'] ?? ''}',
               whoId: '${j['f'] ?? ''}',
@@ -1013,11 +1145,12 @@ class Notifier {
     try {
       // What was in it first: Android may stop us as soon as the notification is gone.
       final prefs = await SharedPreferences.getInstance();
-      await Future.wait([prefs.remove('notif_lines_$chat'), prefs.remove('notif_ids_$chat')]);
+      await _forget(prefs, chat);
     } catch (_) {}
     try {
       await _plugin.cancel(_idFor(chat));
     } catch (_) {}
+    await _noEmptyGroup();
     try {
       final prefs = await SharedPreferences.getInstance();
       if (!bubble) return;

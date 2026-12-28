@@ -89,6 +89,26 @@ public class BaatlyBubblePlugin implements FlutterPlugin, MethodChannel.MethodCa
             case "dress":
                 Dress.later(app, c, r, 25);
                 break;
+            case "buzz":
+                Dress.own(app, c);
+                r.success(null);
+                break;
+            case "sdk":
+                r.success(android.os.Build.VERSION.SDK_INT);
+                break;
+            case "heard":
+                r.success(Dress.quiet(app, (String) c.arguments));
+                break;
+            case "channel":
+                try {
+                    app.startActivity(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID, (String) c.arguments).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Exception ignored) {}
+                r.success(null);
+                break;
+            case "gone":
+                if (Bubbles.exists()) Bubbles.get(app).gone(c.argument("key"), c.argument("id"));
+                r.success(null);
+                break;
             case "tryOut":
                 Dress.tryOut(app, c);
                 r.success(null);

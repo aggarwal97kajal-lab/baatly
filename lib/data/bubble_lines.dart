@@ -241,8 +241,12 @@ Map<String, int> bubbleTicks(List<Map<String, dynamic>> msgs, List<dynamic> rece
   return out;
 }
 
+/// What stays of a message that was deleted for everyone.
+Map<String, dynamic> goneMessage(Map<String, dynamic> m) =>
+    {'id': m['id'], 'at': m['at'] ?? m['ts'], 'f': m['f'], 'who': m['who'], 'me': false, 'dl': true}..removeWhere((_, v) => v == null);
+
 /// The messages of one chat: what the chats file has ([saved]) and what came since ([pushed]), oldest first.
-List<Map<String, dynamic>> bubbleMessages(List<dynamic> saved, List<Map<String, dynamic>> pushed, {int most = 30}) {
+List<Map<String, dynamic>> bubbleMessages(List<dynamic> saved, List<Map<String, dynamic>> pushed, {int most = 30, Set<String> gone = const {}, String peer = ''}) {
   final out = <String, Map<String, dynamic>>{};
   for (final x in saved) {
     final j = Map<String, dynamic>.of((x as Map).cast<String, dynamic>());
@@ -260,6 +264,13 @@ List<Map<String, dynamic>> bubbleMessages(List<dynamic> saved, List<Map<String, 
     final e = '${(rx as Map)['e'] ?? ''}';
     e.isEmpty ? all.remove('${j['f']}') : all['${j['f']}'] = e;
     m['rx'] = all;
+  }
+  // Deleted for everyone while BAATLY was closed: its own file doesn't know yet.
+  // [gone]: "who sent it|its id", so nobody can hide someone else's message.
+  if (gone.isNotEmpty) {
+    for (final e in out.entries.toList()) {
+      if (e.value['me'] != true && gone.contains('${e.value['f'] ?? peer}|${e.key}')) out[e.key] = goneMessage(e.value);
+    }
   }
   int at(Map<String, dynamic> j) => ((j['at'] ?? j['ts']) as num?)?.toInt() ?? 0;
   final all = [for (final j in out.values) if (!emptyMessage(j)) j]..sort((a, b) => at(a).compareTo(at(b)));

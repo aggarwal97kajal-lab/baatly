@@ -262,6 +262,20 @@ class Panel extends LinearLayout {
         }
     }
 
+    /** Deleted for everyone while this is open. */
+    void gone(String id) {
+        for (int i = 0; i < list.getChildCount(); i++) {
+            Object t = list.getChildAt(i).getTag();
+            if (!(t instanceof Chat.Line) || !((Chat.Line) t).id.equals(id) || ((Chat.Line) t).mine) continue;
+            if (voice.busy()) voice.stop();
+            Chat.Line l = (Chat.Line) t;
+            l.gone();
+            list.removeViewAt(i);
+            list.addView(drawn(chat, l), i);
+            return;
+        }
+    }
+
     private static Map<String, Object> args(Chat c) {
         Map<String, Object> a = new HashMap<>();
         a.put("payload", c.payload);

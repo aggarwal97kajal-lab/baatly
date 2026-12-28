@@ -54,6 +54,21 @@ class BaatlyBubble {
   /// Plays a notification sound ('' = the phone's own) and/or a vibration pattern once.
   static Future<void> tryOut({String? sound, List<int>? vibration}) => _call<void>('tryOut', {'sound': sound, 'vibration': vibration});
 
+  /// A notification's own vibration. Not on silent, not in Do Not Disturb.
+  static Future<void> buzz({required String channel, required List<int> vibration}) => _call<void>('buzz', {'channel': channel, 'vibration': vibration});
+
+  /// Null when a notification on [channel] can be heard. Otherwise why not: 'off', 'silent', 'dnd', 'volume' or 'muted'.
+  static Future<String?> heard(String channel) => _call<String>('heard', channel);
+
+  /// Android's version as a number: 36 is Android 16.
+  static Future<int> sdk() async => await _call<int>('sdk') ?? 0;
+
+  /// The phone's own settings of [channel].
+  static Future<void> channelSettings(String channel) => _call<void>('channel', channel);
+
+  /// A message in the bubble of [key] was deleted for everyone.
+  static Future<void> gone(String key, String id) => _call<void>('gone', {'key': key, 'id': id});
+
   /// The chat to open in the app, after "open" or "call" in a bubble.
   static Future<({String chat, bool call})?> takeOpen() async {
     final m = await _call<Map<Object?, Object?>>('takeOpen');

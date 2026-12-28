@@ -1,6 +1,7 @@
 package app.baatly.bubble;
 
 import android.app.Notification;
+import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -13,6 +14,7 @@ import android.graphics.Paint;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
@@ -43,9 +45,23 @@ final class Dress {
         int id = ((Number) c.argument("id")).intValue();
         try {
             for (StatusBarNotification s : nm.getActiveNotifications()) {
-                if (s.getId() != id || s.getTag() != null) continue;
-                nm.notify(id, dress(ctx, c, s.getNotification()));
-                r.success(true);
+                if (s.getId() != id || s.getTag() != null || !isNew(s.getNotification(), c.argument("lines"))) continue;
+                Notification n = dress(ctx, c, s.getNotification());
+                if (c.argument("alert") != Boolean.TRUE) {
+                    nm.notify(id, n);
+                    r.success(true);
+                    return;
+                }
+                // As a new one: some phones stay quiet when one that is there already changes.
+                nm.cancel(id);
+                H.postDelayed(() -> {
+                    try {
+                        nm.notify(id, n);
+                        r.success(true);
+                    } catch (Exception e) {
+                        r.success(false);
+                    }
+                }, 60);
                 return;
             }
         } catch (Exception e) {
@@ -54,6 +70,14 @@ final class Dress {
         }
         if (left <= 0) r.success(false);
         else H.postDelayed(() -> later(ctx, c, r, left - 1), 40);
+    }
+
+    /** The one just posted, not the one that was there before: that has its look already, or other lines. */
+    private static boolean isNew(Notification n, List<String> lines) {
+        CharSequence[] has = n.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+        if (has == null || lines == null || has.length != lines.size()) return false;
+        for (int i = 0; i < has.length; i++) if (!has[i].toString().equals(lines.get(i))) return false;
+        return true;
     }
 
     private static Notification dress(Context ctx, MethodCall c, Notification n) {
@@ -72,11 +96,13 @@ final class Dress {
         b.setColor(color);
         if (c.argument("alert") == Boolean.TRUE) {
             // The plain one was posted without a sound: this is the one that pops up.
-            b.setGroup(null);
+            b.setGroup(c.argument("group"));
             b.setGroupAlertBehavior(Notification.GROUP_ALERT_ALL);
             b.setOnlyAlertOnce(false);
         }
         Notification out = b.build();
+        // Android 16 marks what was posted silently, and keeps it silent for good: the mark goes when it may be heard.
+        if (c.argument("alert") == Boolean.TRUE) out.flags &= ~(1 << 17); // FLAG_SILENT
         // What the plugin keeps in there (the buttons' data).
         Bundle x = new Bundle(n.extras);
         for (String k : new String[] {Notification.EXTRA_TEMPLATE, Notification.EXTRA_TEXT_LINES, "android.support.v4.app.extra.COMPAT_TEMPLATE", "androidx.core.app.extra.COMPAT_TEMPLATE"}) x.remove(k);
@@ -156,25 +182,71 @@ final class Dress {
     /** In the designer: hear the sound, feel the vibration. */
     static void tryOut(Context ctx, MethodCall c) {
         String sound = c.argument("sound");
-        if (sound != null) {
-            if (player != null) player.release();
-            player = null;
-            try {
-                MediaPlayer m = new MediaPlayer();
-                m.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-                m.setDataSource(ctx, sound.isEmpty() ? android.provider.Settings.System.DEFAULT_NOTIFICATION_URI : Uri.parse("android.resource://" + ctx.getPackageName() + "/raw/" + sound));
-                m.setOnCompletionListener(MediaPlayer::release);
-                m.prepare();
-                m.start();
-            } catch (Exception ignored) {}
-        }
+        if (sound != null) play(ctx, sound);
         List<Number> vib = c.argument("vibration");
-        if (vib != null) {
-            long[] w = new long[vib.size()];
-            for (int i = 0; i < w.length; i++) w[i] = vib.get(i).longValue();
-            Vibrator v = ctx.getSystemService(Vibrator.class);
-            if (v != null) v.vibrate(VibrationEffect.createWaveform(w, -1));
+        if (vib != null) buzz(ctx, waves(vib));
+    }
+
+    /** Why a notification on this channel makes no sound. Null: it does. */
+    static String quiet(Context ctx, String id) {
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+        AudioManager am = ctx.getSystemService(AudioManager.class);
+        NotificationChannel ch = nm.getNotificationChannel(id);
+        if (!nm.areNotificationsEnabled() || ch != null && ch.getImportance() < NotificationManager.IMPORTANCE_DEFAULT) return "off";
+        if (am.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) return "silent";
+        if (nm.getCurrentInterruptionFilter() > NotificationManager.INTERRUPTION_FILTER_ALL) return "dnd";
+        if (am.getStreamVolume(AudioManager.STREAM_NOTIFICATION) == 0) return "volume";
+        return ch != null && ch.getSound() == null ? "muted" : null;
+    }
+
+    private static long last;
+
+    /** A chat's own vibration, for a notification that was just posted. It keeps to what the phone is set to. */
+    static void own(Context ctx, MethodCall c) {
+        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+        NotificationChannel ch = nm.getNotificationChannel(c.argument("channel"));
+        if (!nm.areNotificationsEnabled() || nm.getCurrentInterruptionFilter() > NotificationManager.INTERRUPTION_FILTER_ALL) return;
+        if (ch != null && ch.getImportance() < NotificationManager.IMPORTANCE_DEFAULT) return;
+        if (ctx.getSystemService(AudioManager.class).getRingerMode() == AudioManager.RINGER_MODE_SILENT) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - last < 1200) return; // several at once: felt once
+        last = now;
+        buzz(ctx, waves(c.argument("vibration")));
+    }
+
+    private static long[] waves(List<Number> vib) {
+        long[] w = new long[vib.size()];
+        for (int i = 0; i < w.length; i++) w[i] = vib.get(i).longValue();
+        return w;
+    }
+
+    private static void play(Context ctx, String sound) {
+        MediaPlayer old = player;
+        player = null;
+        if (old != null) old.release();
+        MediaPlayer m = new MediaPlayer();
+        try {
+            m.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            m.setDataSource(ctx, sound == null || sound.isEmpty() ? android.provider.Settings.System.DEFAULT_NOTIFICATION_URI : Uri.parse("android.resource://" + ctx.getPackageName() + "/raw/" + sound));
+            m.setOnCompletionListener(x -> {
+                if (player == x) player = null;
+                x.release();
+            });
+            m.prepare();
+            m.start();
+            player = m;
+        } catch (Exception e) {
+            m.release();
         }
+    }
+
+    private static void buzz(Context ctx, long[] w) {
+        Vibrator v = ctx.getSystemService(Vibrator.class);
+        if (v == null || !v.hasVibrator()) return;
+        VibrationEffect e = VibrationEffect.createWaveform(w, -1);
+        // Said to be a notification: only then does Android allow it while BAATLY is closed.
+        if (android.os.Build.VERSION.SDK_INT >= 33) v.vibrate(e, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_NOTIFICATION));
+        else v.vibrate(e, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build());
     }
 
     private Dress() {}

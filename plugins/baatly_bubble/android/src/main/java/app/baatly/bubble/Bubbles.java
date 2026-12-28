@@ -158,6 +158,15 @@ class Bubbles {
         return null;
     }
 
+    /** Deleted for everyone. */
+    void gone(String key, String id) {
+        Chat c = find(key);
+        if (c == null) return;
+        for (Chat.Line l : c.lines) if (l.id.equals(id) && !l.mine) l.gone();
+        dropNote();
+        if (panel != null && panel.chat == c) panel.gone(id);
+    }
+
     void remove(String key) {
         Chat c = find(key);
         if (c == null) return;

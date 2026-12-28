@@ -455,6 +455,23 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
         .run();
       waiting += r.meta.changes ?? 0;
     }
+    // Their notification has it already: BAATLY takes it out of there, also while it is closed.
+    if (pushConfigured(env)) {
+      const data = { type: 'gone', chat: b.group ? String(b.group) : me.id, from: me.id, msgId, ...(b.group ? { group: String(b.group) } : {}) };
+      const others = to.filter((u) => u !== me.id);
+      const job = (async () => {
+        // Too many for one go: the queue, piece by piece.
+        if (others.length > 20) return enqueue(env, [{ t: 'notify', body: '', data, to: others.map((user) => ({ user, title: '' })) }]);
+        await Promise.all(
+          others.map(async (u) => {
+            if (!b.group && (await blocked(env, me.id, u))) return;
+            await tellHub(env, u, { ev: { id: '', at: now() }, live: 0, note: { title: '', body: '', data } });
+          }),
+        );
+      })().catch((err) => log.warn('deletion not told', { err }));
+      if (c.later) c.later(job);
+      else await job;
+    }
     const files = await deleteOwnMedia(env, me.id, (Array.isArray(b.media) ? b.media : []).map(String).slice(0, 50));
     if (b.capsule) await env.DB.prepare('DELETE FROM capsules WHERE id = ? AND owner_id = ?').bind(String(b.capsule), me.id).run();
     return json({ ok: true, waiting, files });
