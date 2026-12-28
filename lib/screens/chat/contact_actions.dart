@@ -29,8 +29,8 @@ Future<void> shareContactCard(BuildContext context, Chat chat) async {
 }
 
 /// Opens the person in the phone's Contacts app (or offers to save them).
-Future<void> viewInAddressBook(BuildContext context, Chat chat) async {
-  final phone = chat.phone;
+Future<void> viewInAddressBook(BuildContext context, Chat chat, {String? phone}) async {
+  phone ??= chat.phone;
   if (phone == null) return;
   final c = await findPhoneContact(phone);
   try {

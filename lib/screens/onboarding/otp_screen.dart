@@ -22,7 +22,10 @@ class OtpScreen extends StatefulWidget {
   final String countryCode;
   final String number;
   final OtpRequest? request;
-  const OtpScreen({super.key, required this.phone, required this.countryCode, required this.number, this.request});
+  /// Not for logging in: what to do with the code. The screen closes with true when that worked.
+  final Future<void> Function(String requestId, String code)? onCode;
+  final Future<OtpRequest> Function()? again;
+  const OtpScreen({super.key, required this.phone, required this.countryCode, required this.number, this.request, this.onCode, this.again});
   @override
   State<OtpScreen> createState() => _OtpScreenState();
 }
@@ -91,7 +94,7 @@ class _OtpScreenState extends State<OtpScreen> with SingleTickerProviderStateMix
   Future<void> _resend() async {
     if (!kHasBackend) return _startTimer();
     try {
-      final r = await Api.instance.sendOtp(widget.countryCode, widget.number);
+      final r = await (widget.again?.call() ?? Api.instance.sendOtp(widget.countryCode, widget.number));
       _listenSms();
       setState(() {
         _req = r;
@@ -120,6 +123,12 @@ class _OtpScreenState extends State<OtpScreen> with SingleTickerProviderStateMix
         s.phone = widget.phone;
         await _celebrate();
         _go(const ProfileSetupScreen());
+        return;
+      }
+      if (widget.onCode != null) {
+        await widget.onCode!(_req!.requestId, _ctrl.text);
+        await _celebrate();
+        if (mounted) Navigator.of(context).pop(true);
         return;
       }
       final AuthResult r;

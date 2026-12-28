@@ -120,7 +120,7 @@ class ContactContent extends StatelessWidget {
         final chat = Messenger.instance.chatWithUser(uid, name, phone, null);
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatScreen(chat: chat)));
       } else {
-        final text = Uri.encodeComponent("Let's chat on BAATLY! Download: https://baatly-api.pitaragames.workers.dev/get");
+        final text = Uri.encodeComponent("Let's chat on BAATLY! Download: https://baatly-api.baatly.workers.dev/get");
         await launchUrl(Uri.parse('sms:$phone?body=$text'), mode: LaunchMode.externalApplication);
       }
     }

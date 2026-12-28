@@ -15,6 +15,7 @@ import {
 } from '@simplewebauthn/server';
 import type { AuthenticationResponseJSON, AuthenticatorTransportFuture, RegistrationResponseJSON } from '@simplewebauthn/server';
 
+import { numberRoute } from './number';
 import { publicPage } from './pages';
 import { checkOtp, otpBy, sendOtp } from './otp';
 import {
@@ -103,7 +104,11 @@ async function requireUser(c: Ctx): Promise<{ user: User; sessionId: string }> {
 // --------------------------------------------------------------- OTP
 async function otpSend(c: Ctx) {
   const body = await readJson<{ countryCode: string; number: string }>(c.req);
-  const phone = normalisePhone(body.countryCode, body.number);
+  return otpStart(c, normalisePhone(body.countryCode, body.number), null);
+}
+
+/** `forUser`: the code is to change this person's number, not to log in. */
+async function otpStart(c: Ctx, phone: string, forUser: string | null) {
   const ip = clientIp(c.req);
   const t = now();
   const perPhone = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM otp_requests WHERE phone = ? AND created_at > ?')
@@ -125,20 +130,25 @@ async function otpSend(c: Ctx) {
     throw e;
   });
   const requestId = randomId();
-  await c.env.DB.prepare('INSERT INTO otp_requests (id, phone, ip, provider_ref, created_at) VALUES (?,?,?,?,?)')
-    .bind(requestId, phone, ip, ref, t)
+  await c.env.DB.prepare('INSERT INTO otp_requests (id, phone, ip, provider_ref, created_at, for_user) VALUES (?,?,?,?,?,?)')
+    .bind(requestId, phone, ip, ref, t, forUser)
     .run();
   return json({ requestId, phone, resendAfterSeconds: 30, demo: ref === 'demo' });
 }
 
 async function otpVerify(c: Ctx) {
   const body = await readJson<{ requestId: string; code: string; device?: string }>(c.req);
-  const code = String(body.code ?? '').replace(/\D/g, '');
+  return signIn(c, await otpFinish(c, String(body.requestId ?? ''), String(body.code ?? ''), null), body.device ?? '');
+}
+
+/** Checks the code. Returns the number it was sent to. */
+async function otpFinish(c: Ctx, requestId: string, typed: string, forUser: string | null): Promise<string> {
+  const code = typed.replace(/\D/g, '');
   if (code.length < 4 || code.length > 8) throw new HttpError(400, 'INVALID_CODE');
   const r = await c.env.DB.prepare('SELECT * FROM otp_requests WHERE id = ?')
-    .bind(String(body.requestId ?? ''))
-    .first<{ id: string; phone: string; provider_ref: string; attempts: number; verified: number; created_at: number }>();
-  if (!r || r.verified) throw new HttpError(400, 'INVALID_REQUEST');
+    .bind(requestId)
+    .first<{ for_user: string | null; id: string; phone: string; provider_ref: string; attempts: number; verified: number; created_at: number }>();
+  if (!r || r.verified || (r.for_user ?? null) !== forUser) throw new HttpError(400, 'INVALID_REQUEST');
   if (now() - r.created_at > OTP_TTL_MS) throw new HttpError(400, 'OTP_EXPIRED', 'Code expired. Request a new one.');
   // Checked and counted in one step, so guesses sent at the same moment can't slip through.
   const counted = await c.env.DB.prepare('UPDATE otp_requests SET attempts = attempts + 1 WHERE id = ? AND attempts < ? RETURNING attempts').bind(r.id, OTP_MAX_ATTEMPTS).first();
@@ -148,7 +158,7 @@ async function otpVerify(c: Ctx) {
   if (result === 'expired') throw new HttpError(400, 'OTP_EXPIRED', 'Code expired. Request a new one.');
   if (result !== 'ok') throw new HttpError(400, 'WRONG_OTP', 'Incorrect code');
   await c.env.DB.prepare('UPDATE otp_requests SET verified = 1 WHERE id = ?').bind(r.id).run();
-  return signIn(c, r.phone, body.device ?? '');
+  return r.phone;
 }
 
 async function truecallerLogin(c: Ctx) {
@@ -540,6 +550,11 @@ async function route(c: Ctx): Promise<Response> {
     const { user } = await requireUser(c);
     return twoStepRoute(c, user.id, m);
   }
+  if (p === '/v1/me/number' || p === '/v1/me/number/send') {
+    const { user } = await requireUser(c);
+    const r = await numberRoute(c, user, m, p, { start: otpStart, finish: otpFinish });
+    if (r) return r;
+  }
   if (m === 'POST' && p === '/v1/auth/passkey/register/options') return passkeyRegisterOptions(c);
   if (m === 'POST' && p === '/v1/auth/passkey/register/verify') return passkeyRegisterVerify(c);
   if (m === 'POST' && p === '/v1/auth/passkey/login/options') return passkeyLoginOptions(c);
@@ -561,7 +576,7 @@ async function route(c: Ctx): Promise<Response> {
   if (m === 'GET' && cl) {
     const v = c.url.searchParams.get('v') === '1' ? '1' : '0';
     const deep = `baatly://call/${cl[1]}?v=${v}`;
-    const intent = `intent://call/${cl[1]}?v=${v}#Intent;scheme=baatly;package=app.baatly.baatly;S.browser_fallback_url=${encodeURIComponent('https://baatly-api.pitaragames.workers.dev/get')};end`;
+    const intent = `intent://call/${cl[1]}?v=${v}#Intent;scheme=baatly;package=app.baatly.baatly;S.browser_fallback_url=${encodeURIComponent('https://baatly-api.baatly.workers.dev/get')};end`;
     const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Join BAATLY ${v === '1' ? 'video' : 'voice'} call</title>
 <style>body{margin:0;font-family:system-ui,sans-serif;background:#181210;color:#f3e9e4;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}
 .b{display:inline-block;margin:10px;padding:14px 28px;border-radius:28px;background:#e06a4e;color:#fff;text-decoration:none;font-weight:700}.l{color:#bda;}</style></head>
@@ -574,7 +589,7 @@ async function route(c: Ctx): Promise<Response> {
   const ul = p.match(/^\/u\/([\w-]{6,64})$/);
   if (m === 'GET' && ul) {
     const deep = `baatly://u/${ul[1]}`;
-    const intent = `intent://u/${ul[1]}#Intent;scheme=baatly;package=app.baatly.baatly;S.browser_fallback_url=${encodeURIComponent('https://baatly-api.pitaragames.workers.dev/get')};end`;
+    const intent = `intent://u/${ul[1]}#Intent;scheme=baatly;package=app.baatly.baatly;S.browser_fallback_url=${encodeURIComponent('https://baatly-api.baatly.workers.dev/get')};end`;
     const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chat on BAATLY</title>
 <style>body{margin:0;font-family:system-ui,sans-serif;background:#181210;color:#f3e9e4;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}
 .b{display:inline-block;margin:10px;padding:14px 28px;border-radius:28px;background:#e06a4e;color:#fff;text-decoration:none;font-weight:700}.l{color:#bda;}</style></head>
@@ -587,7 +602,7 @@ async function route(c: Ctx): Promise<Response> {
   const jl = p.match(/^\/j\/([\w-]{8,64})$/);
   if (m === 'GET' && jl) {
     const deep = `baatly://j/${jl[1]}`;
-    const intent = `intent://j/${jl[1]}#Intent;scheme=baatly;package=app.baatly.baatly;S.browser_fallback_url=${encodeURIComponent('https://baatly-api.pitaragames.workers.dev/get')};end`;
+    const intent = `intent://j/${jl[1]}#Intent;scheme=baatly;package=app.baatly.baatly;S.browser_fallback_url=${encodeURIComponent('https://baatly-api.baatly.workers.dev/get')};end`;
     const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Join a group on BAATLY</title>
 <style>body{margin:0;font-family:system-ui,sans-serif;background:#181210;color:#f3e9e4;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}
 .b{display:inline-block;margin:10px;padding:14px 28px;border-radius:28px;background:#e06a4e;color:#fff;text-decoration:none;font-weight:700}.l{color:#bda;}</style></head>

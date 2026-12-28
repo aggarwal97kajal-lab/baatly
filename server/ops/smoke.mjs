@@ -1,5 +1,5 @@
 // Is the live server healthy? Run after every deploy; a failure rolls the deploy back.
-const base = process.argv[2] ?? 'https://baatly-api.pitaragames.workers.dev';
+const base = process.argv[2] ?? 'https://baatly-api.baatly.workers.dev';
 const want = process.argv[3] ?? '';
 const get = (p, h = {}) => fetch(base + p, { headers: h, signal: AbortSignal.timeout(15_000) });
 
