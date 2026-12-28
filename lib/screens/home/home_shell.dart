@@ -1,3 +1,4 @@
+import '../chat/group_links.dart';
 import '../settings/bubbles_screen.dart';
 import '../../widgets/common.dart';
 import 'dart:ui' show ImageFilter;
@@ -204,6 +205,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _lastLink = key;
       if (u.host == 'u') {
         if (mounted) openUserFromQr(context, u.pathSegments.first);
+        return;
+      }
+      if (u.host == 'j') {
+        if (mounted) unawaited(openInvite(context, u.pathSegments.first));
         return;
       }
       if (u.host != 'call') return;

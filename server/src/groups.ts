@@ -19,7 +19,7 @@ async function memberIds(env: Env, gid: string) {
   return r.results.map((x) => x.user_id);
 }
 
-type Member = { group_id: string; id: string; role: string; name: string; phone: string; username: string | null; photo_ver: number; x25519: string | null; identity: string | null; as_name: string | null; as_ver: number | null };
+type Member = { group_id: string; id: string; role: string; tag: string | null; tag_color: number; name: string; phone: string; username: string | null; photo_ver: number; x25519: string | null; identity: string | null; as_name: string | null; as_ver: number | null };
 
 /** Several groups with their members, in a few queries however many groups there are. */
 async function infos(env: Env, gids: string[], viewer: string) {
@@ -30,7 +30,7 @@ async function infos(env: Env, gids: string[], viewer: string) {
     const [g, m] = await env.DB.batch([
       env.DB.prepare(`SELECT id, name, about, photo_ver, created_by, created_at, edit_info, send_messages, slow, community_id FROM groups WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids),
       env.DB.prepare(
-        `SELECT gm.group_id, gm.user_id AS id, gm.role, gm.identity, u.name, u.phone, u.username, u.photo_ver, k.x25519, i.name AS as_name, i.photo_ver AS as_ver
+        `SELECT gm.group_id, gm.user_id AS id, gm.role, gm.tag, gm.tag_color, gm.identity, u.name, u.phone, u.username, u.photo_ver, k.x25519, i.name AS as_name, i.photo_ver AS as_ver
            FROM group_members gm JOIN users u ON u.id = gm.user_id
            LEFT JOIN user_keys k ON k.user_id = gm.user_id
            LEFT JOIN identities i ON i.user_id = gm.user_id AND i.kind = gm.identity
@@ -187,7 +187,10 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     const add = (await addable(env, [...new Set((b.add ?? []).map(String))], me.id)).filter((u) => !current.has(u));
     if (current.size + add.length > MAX_MEMBERS) throw new HttpError(400, 'TOO_MANY_MEMBERS', `Groups can have up to ${MAX_MEMBERS} members.`);
     if (add.length) {
-      await env.DB.batch(add.map((u) => env.DB.prepare('INSERT OR IGNORE INTO group_members (group_id, user_id, role, added_at) VALUES (?,?,?,?)').bind(gid, u, 'member', t)));
+      await env.DB.batch(add.flatMap((u) => [
+        env.DB.prepare('INSERT OR IGNORE INTO group_members (group_id, user_id, role, added_at) VALUES (?,?,?,?)').bind(gid, u, 'member', t),
+        env.DB.prepare('DELETE FROM group_removed WHERE group_id = ? AND user_id = ?').bind(gid, u),
+      ]));
       bg(groupEvent(env, gid, { action: 'added', actor: me.id, targets: add }));
       bg(addToAnnouncements(env, gid, add, me.id));
     }
@@ -199,7 +202,8 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     const target = mm[1];
     const leaving = target === me.id;
     if (!leaving && !admin) throw new HttpError(403, 'ADMIN_ONLY', 'Only group admins can remove members.');
-    await env.DB.prepare('DELETE FROM group_members WHERE group_id = ? AND user_id = ?').bind(gid, target).run();
+    const gone = await env.DB.prepare('DELETE FROM group_members WHERE group_id = ? AND user_id = ?').bind(gid, target).run();
+    if (!leaving && gone.meta.changes) await env.DB.prepare('INSERT OR IGNORE INTO group_removed (group_id, user_id) VALUES (?,?)').bind(gid, target).run();
     // Keep at least one admin.
     const left = await env.DB.prepare("SELECT user_id, role FROM group_members WHERE group_id = ? ORDER BY added_at").bind(gid).all<{ user_id: string; role: string }>();
     if (left.results.length && !left.results.some((x) => x.role === 'admin')) {
@@ -207,6 +211,50 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     }
     bg(groupEvent(env, gid, { action: leaving ? 'left' : 'removed', actor: me.id, targets: [target] }, [target]));
     return json({ ok: true });
+  }
+
+  // "Founder", "CA": shown next to their name in this group.
+  const tg = rest.match(/^\/members\/([\w-]+)\/tag$/);
+  if (m === 'PUT' && tg) {
+    if (!admin) throw new HttpError(403, 'ADMIN_ONLY', 'Only group admins can give tags.');
+    const b = await readJson<{ tag?: string; color?: number }>(c.req);
+    const tag = String(b.tag ?? '').replace(/\s+/g, ' ').trim().slice(0, 20);
+    const color = Math.max(0, Math.min(9, Math.floor(Number(b.color) || 0)));
+    const r = await env.DB.prepare('UPDATE group_members SET tag = ?, tag_color = ? WHERE group_id = ? AND user_id = ?').bind(tag || null, color, gid, tg[1]).run();
+    if (!r.meta.changes) throw new HttpError(404, 'NOT_A_MEMBER');
+    bg(groupEvent(env, gid, { action: 'tag', actor: me.id, targets: [tg[1]] }));
+    return json({ group: await info(env, gid, me.id) });
+  }
+
+  if (rest === '/links' || rest.startsWith('/links/')) {
+    if (!admin) throw new HttpError(403, 'ADMIN_ONLY', 'Only group admins can use invite links.');
+    if (m === 'POST' && rest === '/links') {
+      const b = await readJson<{ seconds?: number; max?: number }>(c.req);
+      const seconds = Math.floor(Number(b.seconds) || 0);
+      const max = Math.floor(Number(b.max) || 0);
+      if (seconds < 0 || seconds > 366 * 86400 || max < 0 || max > MAX_MEMBERS) throw new HttpError(400, 'BAD_LINK');
+      await limit(env, 'glink', me.id, 30, 3600);
+      const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM group_links WHERE group_id = ? AND off = 0 AND (expires_at IS NULL OR expires_at > ?)').bind(gid, t).first<{ n: number }>();
+      if ((n?.n ?? 0) >= 20) throw new HttpError(400, 'TOO_MANY_LINKS', 'This group has 20 links already. Turn one off first.');
+      await env.DB.prepare('INSERT INTO group_links (code, group_id, by_user, created_at, expires_at, max_uses) VALUES (?,?,?,?,?,?)')
+        .bind(randomId(12), gid, me.id, t, seconds ? t + seconds * 1000 : null, max || null)
+        .run();
+      return json({ links: await linksOf(env, gid) });
+    }
+    if (m === 'GET' && rest === '/links') return json({ links: await linksOf(env, gid) });
+    const one = rest.match(/^\/links\/([\w-]+)$/);
+    if (m === 'DELETE' && one) {
+      // First it stops working; once it has, it leaves the list.
+      const off = await env.DB.prepare('UPDATE group_links SET off = 1 WHERE code = ? AND group_id = ? AND off = 0 AND (expires_at IS NULL OR expires_at > ?) AND (max_uses IS NULL OR uses < max_uses)').bind(one[1], gid, t).run();
+      if (!off.meta.changes) {
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM group_link_joins WHERE code IN (SELECT code FROM group_links WHERE code = ? AND group_id = ?)').bind(one[1], gid),
+          env.DB.prepare('DELETE FROM group_links WHERE code = ? AND group_id = ?').bind(one[1], gid),
+        ]);
+      }
+      return json({ links: await linksOf(env, gid) });
+    }
+    return null;
   }
 
   const am = rest.match(/^\/admins\/([\w-]+)$/);
@@ -302,6 +350,63 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
   return null;
 }
 
+
+async function linksOf(env: Env, gid: string) {
+  const [l, j] = await env.DB.batch([
+    env.DB.prepare('SELECT code, created_at, expires_at, max_uses, uses, off FROM group_links WHERE group_id = ? ORDER BY created_at DESC LIMIT 50').bind(gid),
+    env.DB.prepare('SELECT x.code, x.user_id, x.at FROM group_link_joins x JOIN group_links l ON l.code = x.code WHERE l.group_id = ? ORDER BY x.at DESC LIMIT 1000').bind(gid),
+  ]);
+  const joins = j.results as { code: string; user_id: string; at: number }[];
+  return (l.results as { code: string }[]).map((x) => ({ ...x, joined: joins.filter((y) => y.code === x.code).map((y) => ({ id: y.user_id, at: y.at })) }));
+}
+
+/** Someone opened an invite link: what group it is, and joining it. */
+export async function joinRoute(c: Ctx, me: Me, m: string, code: string): Promise<Response | null> {
+  const env = c.env;
+  const t = now();
+  await limit(env, 'gjoin', me.id, 40, 600);
+  const dead = () => new HttpError(410, 'LINK_OVER', 'This link is no longer active. Ask an admin of the group for a new one.');
+  const l = await env.DB.prepare(
+    `SELECT l.group_id, l.off, l.expires_at, l.max_uses, l.uses, g.name, g.about, g.photo, (SELECT COUNT(*) FROM group_members WHERE group_id = g.id) AS members,
+            EXISTS(SELECT 1 FROM group_members WHERE group_id = g.id AND user_id = ?) AS mine, EXISTS(SELECT 1 FROM group_removed WHERE group_id = g.id AND user_id = ?) AS removed
+       FROM group_links l JOIN groups g ON g.id = l.group_id WHERE l.code = ?`,
+  )
+    .bind(me.id, me.id, code)
+    .first<{ group_id: string; off: number; expires_at: number | null; max_uses: number | null; uses: number; name: string; about: string; photo: string | null; members: number; mine: number; removed: number }>();
+  if (!l) throw dead();
+  const gid = l.group_id;
+  if (!l.mine) {
+    if (l.off || (l.expires_at && l.expires_at <= t) || (l.max_uses && l.uses >= l.max_uses) || !l.members) throw dead();
+    if (l.removed) throw new HttpError(403, 'REMOVED', "You can't join because an admin removed you from this group.");
+    if (l.members >= MAX_MEMBERS) throw new HttpError(400, 'TOO_MANY_MEMBERS', 'This group is full.');
+  }
+  if (m === 'GET') return json({ group: { id: gid, name: l.name, about: l.about, members: l.members, photo: l.photo, joined: !!l.mine } });
+  if (m !== 'POST') return null;
+  if (!l.mine) {
+    // Takes a place in one step, so two people can't both get the last one.
+    const place = await env.DB.prepare(
+      'UPDATE group_links SET uses = uses + 1 WHERE code = ?1 AND off = 0 AND (expires_at IS NULL OR expires_at > ?2) AND (max_uses IS NULL OR uses < max_uses) RETURNING code',
+    )
+      .bind(code, t)
+      .first();
+    if (!place) throw dead();
+    const r = await env.DB.prepare(
+      `INSERT OR IGNORE INTO group_members (group_id, user_id, role, added_at) SELECT ?1, ?2, 'member', ?3 WHERE (SELECT COUNT(*) FROM group_members WHERE group_id = ?1) < ?4`,
+    )
+      .bind(gid, me.id, t, MAX_MEMBERS)
+      .run();
+    if (r.meta.changes) {
+      await env.DB.prepare('INSERT OR REPLACE INTO group_link_joins (code, user_id, at) VALUES (?,?,?)').bind(code, me.id, t).run();
+      const tell = Promise.all([groupEvent(env, gid, { action: 'joined', actor: me.id, targets: [me.id] }), addToAnnouncements(env, gid, [me.id], me.id)]);
+      c.later ? c.later(tell) : await tell;
+    } else {
+      await env.DB.prepare('UPDATE group_links SET uses = uses - 1 WHERE code = ?').bind(code).run();
+    }
+  }
+  const g = await info(env, gid, me.id);
+  if (!(await membership(env, gid, me.id))) throw new HttpError(400, 'TOO_MANY_MEMBERS', 'This group is full.');
+  return json({ group: g });
+}
 
 const MAX_COMMUNITY_GROUPS = 20;
 

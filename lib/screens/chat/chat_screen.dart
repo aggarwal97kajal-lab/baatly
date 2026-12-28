@@ -1,3 +1,4 @@
+import 'member_tags.dart';
 import '../../data/assistant.dart';
 import 'assistant_ui.dart';
 import 'ghost_send.dart';
@@ -128,12 +129,13 @@ class _ChatScreenState extends State<ChatScreen> {
         }),
         if (_canEdit(m)) MessageAction(Icons.edit_outlined, 'Edit', () => _startEdit(m)),
         if (m.text.trim().isNotEmpty)
-          MessageAction(Icons.content_copy_rounded, 'Copy', () async {
+          MessageAction(Icons.content_copy_rounded, 'Copy', locked: chat.noShare, () async {
+            if (sharingIsOff(context, chat)) return;
             await Clipboard.setData(ClipboardData(text: m.text));
             _toast('Message copied');
           }),
         if (chat.isRealGroup && !m.fromMe && m.from != null) MessageAction(Icons.person_outline_rounded, 'Reply privately', () => _replyPrivately(m)),
-        if (m.media?['once'] != true) MessageAction(Icons.shortcut_rounded, 'Forward', () => picked(_forwardSelected)),
+        if (m.media?['once'] != true) MessageAction(Icons.shortcut_rounded, 'Forward', locked: chat.noShare, () => sharingIsOff(context, chat) ? null : picked(_forwardSelected)),
         if (m.kind == MsgKind.text && m.text.trim().isNotEmpty)
           m.media?['tr'] != null
               ? MessageAction(Icons.translate_rounded, 'Hide translation', () {
@@ -223,6 +225,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _forwardSelected() async {
+    if (sharingIsOff(context, chat)) return;
     final all = _selMsgs.where((m) => !m.deleted).toList();
     final ms = all.where((m) => m.media?['once'] != true).toList();
     _clearSel();
@@ -296,6 +299,7 @@ class _ChatScreenState extends State<ChatScreen> {
         if (ms.any((m) => !m.deleted)) IconButton(tooltip: 'Forward', onPressed: _forwardSelected, icon: const Icon(Icons.shortcut_rounded)),
         PopupMenuButton<String>(
           onSelected: (v) async {
+            if (const {'copy', 'sticker'}.contains(v) && sharingIsOff(context, chat)) return;
             switch (v) {
               case 'copy':
                 await Clipboard.setData(ClipboardData(text: ms.map((m) => m.text).where((t) => t.isNotEmpty).join('\n')));
@@ -1124,7 +1128,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _themed(BuildContext context) {
     final vanish = chat.vanishKeep != null;
-    _holdShots(vanish);
+    _holdShots(vanish || chat.noShare);
     // Jamun (purple), always dark, so it is obvious the mode is on.
     if (vanish) return Theme(data: AppTheme.dark(paletteAt(3)), child: Builder(builder: _build));
     final tp = chat.themePalette;
@@ -1963,7 +1967,7 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
             child: Text(t, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c)),
           );
       content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        if (sender != null) label(Messenger.instance.nameIn(widget.chat, sender), Mitti.avatarColors[sender.length % Mitti.avatarColors.length]),
+        if (sender != null) TaggedName(chat: widget.chat, id: sender, name: label(Messenger.instance.nameIn(widget.chat, sender), Mitti.avatarColors[sender.length % Mitti.avatarColors.length])),
         if (topic != null) label(topic.name, me ? fg.withOpacity(0.88) : topicInk(topic.color, context.isDark)),
         content,
       ]);

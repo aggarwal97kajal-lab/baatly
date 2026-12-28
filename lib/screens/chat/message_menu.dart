@@ -13,7 +13,9 @@ class MessageAction {
   final String label;
   final VoidCallback onTap;
   final bool danger;
-  const MessageAction(this.icon, this.label, this.onTap, {this.danger = false});
+  /// Greyed out with a lock; [onTap] says why.
+  final bool locked;
+  const MessageAction(this.icon, this.label, this.onTap, {this.danger = false, this.locked = false});
 }
 
 /// Holding a message: everything else goes soft, the message stays, with
@@ -141,7 +143,7 @@ Future<void> showMessageMenu(
                       itemCount: actions.length,
                       itemBuilder: (_, i) {
                         final a = actions[i];
-                        final c = a.danger ? const Color(0xFFFF6B5E) : bc.text;
+                        final c = a.danger ? const Color(0xFFFF6B5E) : a.locked ? bc.text.withOpacity(0.38) : bc.text;
                         return InkWell(
                           onTap: () => Navigator.pop(page, a.onTap),
                           child: Container(
@@ -149,7 +151,7 @@ Future<void> showMessageMenu(
                             decoration: i == 0 ? null : BoxDecoration(border: Border(top: BorderSide(color: bc.text.withOpacity(0.09), width: 0.8))),
                             child: Row(children: [
                               Expanded(child: Text(a.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, color: c))),
-                              Icon(a.icon, size: 21, color: c),
+                              Icon(a.locked ? Icons.lock_outline_rounded : a.icon, size: 21, color: c),
                             ]),
                           ),
                         );

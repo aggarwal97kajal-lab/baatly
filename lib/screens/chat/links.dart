@@ -1,3 +1,4 @@
+import 'group_links.dart';
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -34,6 +35,8 @@ String _trimEnd(String s) {
 
 Future<void> openLink(BuildContext context, String raw) async {
   final s = raw.trim();
+  final invite = inviteCode(s.toLowerCase().startsWith('http') || s.startsWith('baatly:') ? s : 'https://$s');
+  if (invite != null) return openInvite(context, invite);
   Uri uri;
   if (s.contains('@') && !s.contains('/') && !s.startsWith('http')) {
     uri = Uri(scheme: 'mailto', path: s);

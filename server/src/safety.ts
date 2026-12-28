@@ -50,6 +50,8 @@ const OLD: [string, number][] = [
   ['DELETE FROM challenges WHERE expires_at < ?', 0],
   ['DELETE FROM pin_tickets WHERE expires_at < ?', 0],
   ['DELETE FROM mutes WHERE until < ?', 0],
+  ['DELETE FROM group_link_joins WHERE code IN (SELECT code FROM group_links WHERE expires_at < ?)', 60],
+  ['DELETE FROM group_links WHERE expires_at < ?', 60],
 ];
 
 export async function cleanOld(env: Env) {

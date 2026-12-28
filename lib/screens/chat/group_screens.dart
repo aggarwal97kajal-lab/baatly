@@ -1,3 +1,5 @@
+import 'member_tags.dart';
+import 'group_links.dart';
 import 'ghost_send.dart';
 import '../../widgets/scroll_blur.dart';
 import '../settings/identities_screen.dart';
@@ -126,6 +128,11 @@ class GroupInfoScreen extends StatelessWidget {
           } on ApiException catch (e) {
             if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
           }
+        }
+
+        Future<void> giveTag(String u) async {
+          final t = await editTag(context, chat, u);
+          if (t != null) await run(() => ms.setTag(chat, u, t.$1, t.$2));
         }
 
         return WithScroll(builder: (context, scroll) => Scaffold(
@@ -303,10 +310,17 @@ class GroupInfoScreen extends StatelessWidget {
                   if (add.isNotEmpty) await run(() => ms.addMembers(chat, add));
                 },
               ),
+            if (iAmAdmin && !chat.left)
+              ListTile(
+                leading: CircleAvatar(backgroundColor: bc.raised, child: Icon(Icons.link_rounded, color: context.primary)),
+                title: const Text('Invite links', style: TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text('Choose how long they work and how many can join', style: TextStyle(color: bc.muted)),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => InviteLinksScreen(chat: chat))),
+              ),
             for (final u in members)
               ListTile(
                 leading: Avatar(initials: Messenger.initialsOf(ms.nameIn(chat, u)), colorIndex: u.length % 7, photo: u == me ? AppState.instance.myPhoto : ms.photoIn(chat, u), size: 42),
-                title: Text(u == me ? 'You' : ms.nameIn(chat, u), style: const TextStyle(fontWeight: FontWeight.w600)),
+                title: TaggedName(chat: chat, id: u, name: Text(u == me ? 'You' : ms.nameIn(chat, u), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
                 subtitle: u == me || ms.usernameOf(u).isEmpty ? null : Text('@${ms.usernameOf(u)}', style: TextStyle(color: bc.muted)),
                 trailing: chat.admins.contains(u)
                     ? Container(
@@ -316,7 +330,7 @@ class GroupInfoScreen extends StatelessWidget {
                       )
                     : null,
                 onTap: u == me
-                    ? null
+                    ? (iAmAdmin && !chat.left ? () => giveTag(u) : null)
                     : () => showModalBottomSheet<void>(
                           context: context,
                           showDragHandle: true,
@@ -332,6 +346,14 @@ class GroupInfoScreen extends StatelessWidget {
                                 },
                               ),
                               if (iAmAdmin && !chat.left) ...[
+                                ListTile(
+                                  leading: const Icon(Icons.sell_outlined),
+                                  title: Text(chat.tags[u] == null ? 'Give a tag' : 'Change tag'),
+                                  onTap: () {
+                                    Navigator.pop(sheet);
+                                    giveTag(u);
+                                  },
+                                ),
                                 ListTile(
                                   leading: const Icon(Icons.admin_panel_settings_outlined),
                                   title: Text(chat.admins.contains(u) ? 'Dismiss as admin' : 'Make group admin'),

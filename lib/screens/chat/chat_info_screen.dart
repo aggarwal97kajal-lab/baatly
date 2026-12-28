@@ -309,6 +309,28 @@ class ChatInfoScreen extends StatelessWidget {
                   if (r != null) s.toggle(() => chat.disappear = r);
                 },
               ),
+              if (chat.isReal && chat.peerId != null && !chat.isNotes && !chat.request)
+                SwitchListTile(
+                  secondary: Icon(Icons.block_rounded, color: bc.text),
+                  title: const Text('Stop sharing'),
+                  subtitle: Text(chat.noShareTheirs
+                      ? '${chat.name.split(' ').first} turned it on. Only they can turn it off.'
+                      : chat.noShareMine
+                          ? 'Forward, copy, save and screenshots are off for both of you'
+                          : 'No one can forward, copy or save from this chat'),
+                  value: chat.noShare,
+                  onChanged: (v) async {
+                    if (!chat.noShareMine && chat.noShareTheirs) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Only ${chat.name} can turn this off')));
+                      return;
+                    }
+                    var ok = false;
+                    try {
+                      ok = await Messenger.instance.setNoShare(chat, v);
+                    } catch (_) {}
+                    if (!ok && context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't change it. Check your internet.")));
+                  },
+                ),
               ListTile(
                 leading: Icon(Icons.lock_outline_rounded, color: bc.text),
                 title: const Text('Encryption'),

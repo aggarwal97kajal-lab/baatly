@@ -1,3 +1,4 @@
+import '../../data/secure_screen.dart';
 import '../../widgets/dust.dart';
 import '../home/status_editor.dart';
 import 'dart:io';
@@ -89,6 +90,7 @@ class _ChatPhotoScreenState extends State<ChatPhotoScreen> {
   }
 
   Future<void> _save() async {
+    if (sharingIsOff(context, widget.chat)) return;
     try {
       if (!await Gal.hasAccess()) await Gal.requestAccess();
       await Gal.putImage(_path, album: 'BAATLY');
@@ -101,10 +103,12 @@ class _ChatPhotoScreenState extends State<ChatPhotoScreen> {
   void _forward() => forwardMessage(context, _m);
 
   void _toStatus() {
+    if (sharingIsOff(context, widget.chat)) return;
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => PhotoStatusScreen(paths: [_path])));
   }
 
   Future<void> _share() async {
+    if (sharingIsOff(context, widget.chat)) return;
     try {
       await SharePlus.instance.share(ShareParams(files: [XFile(_path)]));
     } catch (_) {
@@ -185,6 +189,7 @@ class _ChatPhotoScreenState extends State<ChatPhotoScreen> {
       ],
     );
     if (!mounted) return;
+    if (const {'gallery', 'setas', 'web'}.contains(v) && sharingIsOff(context, widget.chat)) return;
     switch (v) {
       case 'all':
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatMediaScreen(chat: widget.chat)));
@@ -251,7 +256,7 @@ class _ChatPhotoScreenState extends State<ChatPhotoScreen> {
   @override
   Widget build(BuildContext context) {
     const white = Colors.white;
-    return Scaffold(
+    return NoShots(on: widget.chat.noShare, child: Scaffold(
       backgroundColor: Colors.black,
       body: Stack(children: [
         GestureDetector(
@@ -356,6 +361,6 @@ class _ChatPhotoScreenState extends State<ChatPhotoScreen> {
           ),
         ),
       ]),
-    );
+    ));
   }
 }

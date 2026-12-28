@@ -34,7 +34,7 @@ import { signOutSockets, chatRoute, profileChanged } from './chat';
 import { pushConfigured } from './fcm';
 import { deleteUserStatuses, expireStatuses, statusRoute } from './status';
 import { expireMedia, mediaConfigured, mediaRoute } from './media';
-import { groupEvent, groupRoute } from './groups';
+import { groupEvent, groupRoute, joinRoute } from './groups';
 import { birthdayRoute } from './birthdays';
 import { callRoute } from './calls';
 import { groupCallRoute } from './gcalls';
@@ -469,6 +469,8 @@ async function deleteAccount(c: Ctx) {
     c.env.DB.prepare('DELETE FROM blocks WHERE user_id = ? OR blocked_id = ?').bind(user.id, user.id),
     c.env.DB.prepare('DELETE FROM challenges WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM mutes WHERE user_id = ?').bind(user.id),
+    c.env.DB.prepare('DELETE FROM group_link_joins WHERE user_id = ?').bind(user.id),
+    c.env.DB.prepare('DELETE FROM group_removed WHERE user_id = ?').bind(user.id),
     c.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
   ]);
   await signOutSockets(c.env, user.id, {});
@@ -578,6 +580,19 @@ async function route(c: Ctx): Promise<Response> {
 <script>setTimeout(function(){location.href=${JSON.stringify(deep)}},300)</script></body></html>`;
     return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
   }
+  // Invite link of a group. Nothing about the group is shown here: only BAATLY asks for that, logged in.
+  const jl = p.match(/^\/j\/([\w-]{8,64})$/);
+  if (m === 'GET' && jl) {
+    const deep = `baatly://j/${jl[1]}`;
+    const intent = `intent://j/${jl[1]}#Intent;scheme=baatly;package=app.baatly.baatly;S.browser_fallback_url=${encodeURIComponent('https://baatly-api.pitaragames.workers.dev/get')};end`;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Join a group on BAATLY</title>
+<style>body{margin:0;font-family:system-ui,sans-serif;background:#181210;color:#f3e9e4;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}
+.b{display:inline-block;margin:10px;padding:14px 28px;border-radius:28px;background:#e06a4e;color:#fff;text-decoration:none;font-weight:700}.l{color:#bda;}</style></head>
+<body><div><div style="font-size:54px">💬</div><h2>Join a group on BAATLY</h2>
+<a class="b" href="${intent}">Open group</a><p style="opacity:.7">Don't have BAATLY? <a class="l" href="/get">Download</a></p></div>
+<script>setTimeout(function(){location.href=${JSON.stringify(deep)}},300)</script></body></html>`;
+    return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }
   if (m === 'GET') {
     const html = publicPage(p);
     if (html) return html;
@@ -633,6 +648,12 @@ async function route(c: Ctx): Promise<Response> {
   if (/^\/v1\/me\/identities(\/|$)/.test(p)) {
     const { user } = await requireUser(c);
     const r = await identityRoute(c, user, m, p);
+    if (r) return r;
+  }
+  const jn = p.match(/^\/v1\/join\/([\w-]{8,64})$/);
+  if (jn) {
+    const { user } = await requireUser(c);
+    const r = await joinRoute(c, user, m, jn[1]);
     if (r) return r;
   }
   if (/^\/v1\/groups(\/|$)/.test(p)) {

@@ -1,3 +1,4 @@
+import 'chat_tools.dart';
 import '../../widgets/states.dart';
 import 'package:gal/gal.dart';
 import 'package:file_picker/file_picker.dart';
@@ -389,7 +390,7 @@ class CapsuleViewScreen extends StatelessWidget {
     final here = items.where((x) => x['p'] != null).toList();
     return Scaffold(
       appBar: AppBar(title: Text(title), actions: [
-        if (here.length > 1) IconButton(tooltip: 'Save all', icon: const Icon(Icons.download_rounded), onPressed: () => _saveAll(context, here, title)),
+        if (here.length > 1) IconButton(tooltip: 'Save all', icon: const Icon(Icons.download_rounded), onPressed: () => sharingIsOff(context, chatOf(m)) ? null : _saveAll(context, here, title)),
       ]),
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.all(16), children: [
@@ -431,7 +432,7 @@ class CapsuleViewScreen extends StatelessWidget {
                         tooltip: 'Save to gallery',
                         style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
                         icon: const Icon(Icons.download_rounded, size: 20),
-                        onPressed: () => _saveAll(context, [x], title),
+                        onPressed: () => sharingIsOff(context, chatOf(m)) ? null : _saveAll(context, [x], title),
                       ),
                     ),
                   ]),
@@ -459,7 +460,7 @@ class CapsuleViewScreen extends StatelessWidget {
                 fg: bc.text,
                 accent: context.primary,
               )),
-                IconButton(tooltip: 'Save voice note', icon: const Icon(Icons.download_rounded), onPressed: () => _saveAll(context, [x], title)),
+                IconButton(tooltip: 'Save voice note', icon: const Icon(Icons.download_rounded), onPressed: () => sharingIsOff(context, chatOf(m)) ? null : _saveAll(context, [x], title)),
               ]),
             ),
           if (lost > 0)
