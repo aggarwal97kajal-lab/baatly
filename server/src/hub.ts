@@ -115,6 +115,11 @@ export class UserHub extends DurableObject<Env> {
       this.ctx.waitUntil(this.run(key));
       return Response.json({ ok: true });
     }
+    if (url.pathname === '/shelf') {
+      if (req.method === 'GET') return Response.json((await this.ctx.storage.get('shelf')) ?? null);
+      await this.ctx.storage.put('shelf', await req.json());
+      return Response.json({ ok: true });
+    }
     if (url.pathname === '/jobs') {
       const b = (await req.json()) as { jobs: Job[]; delayMs: number };
       await this.jobs.add(b.jobs, b.delayMs);

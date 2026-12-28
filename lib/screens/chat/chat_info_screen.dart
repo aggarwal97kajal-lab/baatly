@@ -1,3 +1,4 @@
+import '../home/status_tab.dart';
 import 'notif_style.dart';
 import '../../widgets/scroll_blur.dart';
 import 'dart:io';
@@ -86,6 +87,9 @@ class ChatInfoScreen extends StatelessWidget {
       builder: (context, _) {
         return WithScroll(builder: (context, scroll) {
         final cover = chat.peerId == null || chat.isGroup || chat.isNotes ? null : Messenger.instance.coverOf(chat.peerId!);
+        // With a story, their photo is round with the ring around it, also without a cover.
+        final story = chat.isGroup || chat.isNotes ? null : statusOf(chat.peerId);
+        final round = cover != null || story != null;
         return Scaffold(
         backgroundColor: bc.bg,
         extendBodyBehindAppBar: true,
@@ -93,8 +97,8 @@ class ChatInfoScreen extends StatelessWidget {
           preferredSize: const Size.fromHeight(kToolbarHeight),
           child: OnScroll(c: scroll, builder: (context, at, _) {
           // When the photo is nearly gone, and when the name has gone under the bar.
-          final d = ease01((at - (cover != null ? 130 : heroH * 0.47)) / 70);
-          final title = ease01((at - (cover != null ? 320 : heroH - 150)) / 50);
+          final d = ease01((at - (round ? 130 : heroH * 0.47)) / 70);
+          final title = ease01((at - (round ? 320 : heroH - 150)) / 50);
           return AppBar(
           backgroundColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,
@@ -136,7 +140,7 @@ class ChatInfoScreen extends StatelessWidget {
           controller: scroll,
           padding: EdgeInsets.zero,
           children: [
-            if (cover != null) CoverHero(chat: chat, cover: cover, scroll: scroll) else
+            if (round) CoverHero(chat: chat, cover: cover, story: story, scroll: scroll) else
             GestureDetector(
               onTap: chat.photo == null ? null : () => PhotoViewerScreen.open(context, chat.photo, chat.name),
               child: SizedBox(
@@ -428,9 +432,34 @@ class ChatInfoScreen extends StatelessWidget {
 /// Cover on top, the round photo half over it, name below.
 class CoverHero extends StatelessWidget {
   final Chat chat;
-  final String cover;
+  /// Null: their photo, out of focus, is behind it.
+  final String? cover;
+  final StatusItem? story;
   final ScrollController scroll;
-  const CoverHero({super.key, required this.chat, required this.cover, required this.scroll});
+  const CoverHero({super.key, required this.chat, required this.cover, this.story, required this.scroll});
+
+  /// The photo or the story: with both, they choose.
+  Future<void> _open(BuildContext context) async {
+    void photo() => PhotoViewerScreen.open(context, chat.photo, chat.name);
+    if (story == null) return chat.photo == null ? null : photo();
+    final what = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (s) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (chat.photo != null) ListTile(leading: const Icon(Icons.account_circle_outlined), title: const Text('View profile picture'), onTap: () => Navigator.pop(s, 'photo')),
+          ListTile(leading: const Icon(Icons.donut_large_rounded), title: const Text('View story'), onTap: () => Navigator.pop(s, 'story')),
+          const SizedBox(height: 10),
+        ]),
+      ),
+    );
+    if (!context.mounted) return;
+    if (what == 'photo') photo();
+    // Asked again: it may have ended while the choice was open.
+    final now = statusOf(chat.peerId);
+    if (what == 'story' && now != null) await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => StatusViewer(item: now)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final bc = context.bc;
@@ -444,9 +473,9 @@ class CoverHero extends StatelessWidget {
             top: 0,
             height: 290,
             child: GestureDetector(
-              onTap: () => PhotoViewerScreen.open(context, cover, chat.name),
-              child: MeltingPhoto(c: scroll, over: 235, lag: 0.45, image: FileImage(File(cover)), child: Stack(fit: StackFit.expand, children: [
-                Image.file(File(cover), fit: BoxFit.cover, cacheWidth: 1080, errorBuilder: (_, __, ___) => ColoredBox(color: bc.raised)),
+              onTap: cover == null ? null : () => PhotoViewerScreen.open(context, cover, chat.name),
+              child: MeltingPhoto(c: scroll, over: 235, lag: 0.45, image: cover == null ? null : FileImage(File(cover!)), child: Stack(fit: StackFit.expand, children: [
+                if (cover == null) PersonBackdrop(photo: chat.photo, colorIndex: chat.colorIndex, initials: '', blurred: true) else Image.file(File(cover!), fit: BoxFit.cover, cacheWidth: 1080, errorBuilder: (_, __, ___) => ColoredBox(color: bc.raised)),
                 const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x80000000), Color(0x00000000)], stops: [0, 0.45]))),
               ])),
             ),
@@ -457,11 +486,15 @@ class CoverHero extends StatelessWidget {
             bottom: 0,
             child: Center(
               child: GestureDetector(
-                onTap: chat.photo == null ? null : () => PhotoViewerScreen.open(context, chat.photo, chat.name),
+                onTap: chat.photo == null && story == null ? null : () => _open(context),
                 child: SoftAway(c: scroll, from: 90, to: 290, scaleTo: 0.68, child: Container(
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(color: bc.bg, shape: BoxShape.circle),
-                  child: Avatar(initials: chat.initials, colorIndex: chat.colorIndex, photo: chat.photo, size: 132),
+                  child: Semantics(
+                    button: true,
+                    label: story == null ? 'Profile picture' : 'Profile picture, has a story',
+                    child: story == null ? Avatar(initials: chat.initials, colorIndex: chat.colorIndex, photo: chat.photo, size: 132) : statusRing(story!, Avatar(initials: chat.initials, colorIndex: chat.colorIndex, photo: chat.photo, size: 126)),
+                  ),
                 )),
               ),
             ),

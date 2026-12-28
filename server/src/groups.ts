@@ -329,7 +329,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
               return { user: x.to, title: name, ev: x.id, body: `${sender}: New message`, data: { sender, body: body.length < 3000 ? body : '' } };
             });
           const job = { t: 'notify' as const, body: 'New message', data: { type: 'msg', chat: gid, group: gid, from: me.id, msgId } };
-          await enqueue(env, [{ ...job, to: to(sent.filter((x) => !x.live)) }]);
+          await enqueue(env, [{ ...job, sure: true, to: to(sent.filter((x) => !x.live)) }]);
           await enqueue(env, [{ ...job, to: to(sent.filter((x) => x.live)) }], ACK_MS);
         })(),
       );

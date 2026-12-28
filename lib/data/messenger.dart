@@ -472,10 +472,30 @@ class Messenger {
   }
 
   /// Replies sent from a notification while the app was closed.
+  /// Read from their notification while BAATLY was closed.
+  final _readOutside = <String>{};
+
   Future<void> _mergeNotificationReplies() async {
     try {
       final p = await SharedPreferences.getInstance();
       await p.reload();
+      final read = p.getStringList('notif_read') ?? const <String>[];
+      if (read.isNotEmpty) {
+        // "Mark as read" on a notification. What isn't here yet is still on its way.
+        _readOutside.addAll(read);
+        await p.remove('notif_read');
+        for (final c in _s.chats) {
+          if (c.unread == 0) continue;
+          for (final m in c.messages.where((m) => !m.fromMe && !m.readSent && _readOutside.remove(m.id)).toList()) {
+            m.readSent = true;
+            if (c.unread > 0) c.unread--;
+            final t = c.topicById(m.topic);
+            if (t != null && t.unread > 0) t.unread--;
+          }
+        }
+        _s.changed();
+        unawaited(_saveNow());
+      }
       final out = p.getStringList('notif_outbox') ?? [];
       if (out.isEmpty) return;
       final keep = <String>[];
@@ -578,13 +598,14 @@ class Messenger {
   }
 
   void resume() {
-    unawaited(_mergeNotificationReplies());
+    final merged = _mergeNotificationReplies();
     if (_uid == null) {
+      unawaited(merged);
       unawaited(start());
       return;
     }
     _paused = false;
-    unawaited(_connect());
+    unawaited(merged.then((_) => _connect()));
     unawaited(SideLinks.instance.start());
     unawaited(Capsules.keepAll());
     StatusService.instance.refreshSoon();
@@ -1439,7 +1460,9 @@ class Messenger {
       if (chat.archived && !_s.keepArchived) chat.archived = false;
       // Another topic of this chat is on screen: not seen yet.
       final open = _s.activeChatId == chat.id && (chat.openTopic == null ? !chat.inBranch(m) : chat.openTopic == m.topic);
-      if (!open && !replaced) {
+      final before = _readOutside.remove(msgId);
+      if (before) m.readSent = true;
+      if (!open && !replaced && !before) {
         chat.unread++;
         chat.topicById(m.topic)?.unread++;
       }
@@ -1447,6 +1470,8 @@ class Messenger {
       // The ticks first: saving takes a moment in a phone with many messages. The server keeps this one until it is saved.
       if (failed) {
         // No receipt: it hasn't been read.
+      } else if (before) {
+        // They know already.
       } else if (open && _s.readReceipts && !chat.request) {
         m.readSent = true;
         unawaited(_receipt(from, [msgId], 'read', group: gid));

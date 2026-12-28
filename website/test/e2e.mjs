@@ -139,6 +139,11 @@ try {
   await page.getByLabel('React 👍').click();
   assert.equal((await rakesh.next('msg', (e) => e.plain.rx)).plain.rx.e, '👍');
   await theirs.hover();
+  await theirs.getByRole('button', { name: 'Reply' }).click();
+  await page.locator('.over', { hasText: 'Theek hai' }).waitFor();
+  await shot('15-reply');
+  await page.getByLabel('No reply').click();
+  await theirs.hover();
   await theirs.getByLabel('Message options').click();
   await page.getByRole('menuitem', { name: 'Reply' }).click();
   await page.locator('textarea').fill('Pakka');

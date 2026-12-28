@@ -95,9 +95,10 @@ export async function userExists(env: Env, id: string) {
 
 /**
  * A socket can look alive while the phone is gone. If the message went out live, the
- * notification waits 3 s and is skipped when the phone has confirmed it by then.
+ * notification waits a moment and is skipped when the phone has confirmed it by then. Not
+ * long: two ticks have to be there within a second.
  */
-export const ACK_MS = 3000;
+export const ACK_MS = 600;
 
 /** Accepts numbers as saved in a phone book and returns E.164, or null. */
 function e164(raw: string): string | null {
@@ -406,6 +407,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
               // FCM data is limited to 4 KB; big ones (photos with previews) just say "New message".
               data: { type: 'msg', chat: me.id, from: me.id, msgId, body: body.length < 3000 ? body : '', ...(ask ? { req: '1' } : {}) },
               to: [{ user: to, title, ev: ev.id }],
+              ...(ev.live ? {} : { sure: true }),
             },
           ],
           ev.live ? ACK_MS : 0,

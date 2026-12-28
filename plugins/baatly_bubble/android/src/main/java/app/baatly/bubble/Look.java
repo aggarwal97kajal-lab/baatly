@@ -208,7 +208,7 @@ class Look {
             box.addView(meta, p);
         }
 
-        LinearLayout row = stack(false);
+        LinearLayout row = new SwipeRow(all.ctx, all.dp);
         LinearLayout.LayoutParams b = at(WRAP, WRAP, 0, 0, 0, 0);
         b.gravity = me ? Gravity.END : Gravity.START;
         row.addView(box, b);
