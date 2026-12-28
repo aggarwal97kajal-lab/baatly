@@ -1,3 +1,4 @@
+import 'change_number.dart';
 import 'downloads_screen.dart';
 import '../../widgets/states.dart';
 import 'dart:convert';
@@ -869,6 +870,12 @@ class AccountScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Account')),
       body: ListView(children: [
         ListTile(leading: const Icon(Icons.phone_outlined), title: const Text('Phone number'), subtitle: Text(s.phone.isEmpty ? '—' : s.phone)),
+        ListTile(
+          leading: const Icon(Icons.sim_card_outlined),
+          title: const Text('Change number'),
+          subtitle: const Text('Keep your chats and groups'),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChangeNumberScreen())),
+        ),
         if (s.username.isNotEmpty) ListTile(leading: const Icon(Icons.alternate_email_rounded), title: const Text('Username'), subtitle: Text('@${s.username}')),
         ListTile(
           leading: const Icon(Icons.password_rounded),

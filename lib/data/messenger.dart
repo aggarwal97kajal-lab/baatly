@@ -40,6 +40,9 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'status_service.dart';
 import 'channels.dart';
 
+/// Who hears of my new number.
+enum NumberNews { contacts, chats, nobody }
+
 /// Someone we chat with: their public key is cached so we can encrypt.
 class Peer {
   final String id;
@@ -889,6 +892,8 @@ class Messenger {
         ok = false;
       case 'group':
         ok = await _onGroupEvent(ev);
+      case 'number':
+        ok = await _onNumber(ev);
       case 'call':
         CallService.instance.onEvent(ev);
         ok = false;
@@ -2973,6 +2978,7 @@ class Messenger {
       'joined' => '$names joined using an invite link',
       'removed' => '${_who(actor)} removed $names',
       'left' => '$names left',
+      'number' => actor == _uid ? null : '${_who(actor)} changed their phone number',
       'renamed' => '${_who(actor)} changed the group name to "${ev['name']}"',
       'about' => '${_who(actor)} changed the group description',
       'photo' => "${_who(actor)} changed this group's icon",
@@ -3003,6 +3009,39 @@ class Messenger {
     }
     _s.changed();
     await _saveNow();
+    return true;
+  }
+
+  // ------------------------------------------------------------------ change number
+  /// The code was typed: from now on the account has the new number.
+  Future<void> changeNumber(String requestId, String code, NumberNews who) async {
+    final tell = switch (who) {
+      NumberNews.nobody => <String>{},
+      NumberNews.contacts => {for (final p in _peers.values) if (ContactBook.instance.names.containsKey(p.phone)) p.id},
+      NumberNews.chats => {for (final c in _s.chats) if (c.peerId != null && !c.isNotes && !c.request && c.messages.any((m) => m.kind != MsgKind.system)) c.peerId!},
+    };
+    final d = await Api.instance.request('POST', '/v1/me/number', {'requestId': requestId, 'code': code, 'tell': tell.toList()});
+    _s.toggle(() => _s.phone = d['phone'] as String); // saved too
+    // The server knows me by the old number on this connection.
+    _closeSocket();
+    unawaited(_connect());
+  }
+
+  Future<bool> _onNumber(Map<String, dynamic> ev) async {
+    final id = ev['user'] as String? ?? '', phone = ev['phone'] as String? ?? '';
+    final chat = _s.chats.where((c) => c.peerId == id && !c.isNotes).firstOrNull;
+    if (chat == null) return true;
+    chat.messages.add(Message(
+      id: 'sys_${ev['id'] ?? _newId()}',
+      text: phone.isEmpty ? '${chat.name} changed their phone number' : '${chat.name} has a new number',
+      fromMe: false,
+      time: DateTime.fromMillisecondsSinceEpoch(ev['at'] as int? ?? DateTime.now().millisecondsSinceEpoch),
+      kind: MsgKind.system,
+      media: {'nn': phone},
+    ));
+    _s.changed();
+    await _saveNow();
+    unawaited(_peer(id, refresh: true).then((_) {}, onError: (_) {}));
     return true;
   }
 

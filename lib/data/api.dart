@@ -451,6 +451,21 @@ class Api {
     return OtpRequest(d['requestId'] as String, d['phone'] as String, d['demo'] == true);
   }
 
+  /// Change number: the code goes to the new one.
+  Future<OtpRequest> sendNumberCode(String countryCode, String number, {String? pin}) async {
+    final d = await _call('POST', '/v1/me/number/send', {'countryCode': countryCode, 'number': number, if (pin != null) 'pin': pin});
+    return OtpRequest(d['requestId'] as String, d['phone'] as String, d['demo'] == true);
+  }
+
+  /// Fingerprint or screen lock before something that can't be taken back. A phone without a lock has nothing to ask.
+  Future<void> confirmMe(String reason) async {
+    try {
+      await _askFingerprint(reason);
+    } on ApiException catch (e) {
+      if (e.code != 'NO_LOCK') rethrow;
+    }
+  }
+
   Future<AuthResult> verifyOtp(String requestId, String code) async =>
       _pinOrSession(await _call('POST', '/v1/auth/otp/verify', {'requestId': requestId, 'code': code, 'device': _device}));
 

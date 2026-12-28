@@ -1,3 +1,4 @@
+import '../settings/change_number.dart';
 import 'welcome_ui.dart';
 import 'undo_pill.dart';
 import 'living_scene.dart';
@@ -1582,6 +1583,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         onClose: () => removeWelcome(chat, m),
                       );
                     }
+                    if (m.kind == MsgKind.system && m.media?['nn'] != null) return NumberCard(chat: chat, m: m);
                     if (m.kind == MsgKind.system) {
                       return GestureDetector(
                         onTap: m.text.contains('security code') && chat.peerId != null

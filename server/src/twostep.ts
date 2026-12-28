@@ -31,31 +31,37 @@ async function upgrade(env: Env, userId: string, pin: string, salt: string, old:
   await env.DB.prepare('UPDATE two_step SET hash = ? WHERE user_id = ? AND hash = ?').bind(hash, userId, old).run();
 }
 
-/** POST /v1/auth/pin {ticket, pin} → user id when right. */
-export async function checkPinTicket(env: Env, ticket: string, pin: string, later?: (p: Promise<unknown>) => void): Promise<{ userId: string; device: string }> {
-  const t = await env.DB.prepare('SELECT * FROM pin_tickets WHERE id = ?').bind(ticket).first<{ user_id: string; device: string; expires_at: number }>();
-  if (!t || t.expires_at < now()) throw new HttpError(400, 'TICKET_EXPIRED', 'Please verify your number again.');
-  const r = await env.DB.prepare('SELECT * FROM two_step WHERE user_id = ?').bind(t.user_id).first<Row>();
-  if (!r) return { userId: t.user_id, device: t.device };
+/** Throws unless `pin` is this person's PIN, or they have none. */
+export async function checkPin(env: Env, userId: string, pin: string, later?: (p: Promise<unknown>) => void) {
+  const r = await env.DB.prepare('SELECT * FROM two_step WHERE user_id = ?').bind(userId).first<Row>();
+  if (!r) return;
+  if (!/^\d{6}$/.test(pin)) throw new HttpError(400, 'NEED_PIN', 'Enter your 6-digit PIN.');
   if (r.locked_until && r.locked_until > now()) {
     const mins = Math.ceil((r.locked_until - now()) / 60000);
     throw new HttpError(429, 'PIN_LOCKED', `Too many wrong PINs. Try again in ${mins} min.`);
   }
   // Counted before checking, in one step: many guesses sent at the same moment can't slip under the limit.
-  const n = await env.DB.prepare('UPDATE two_step SET fails = fails + 1 WHERE user_id = ? AND fails = ? RETURNING fails').bind(t.user_id, r.fails).first<{ fails: number }>();
+  const n = await env.DB.prepare('UPDATE two_step SET fails = fails + 1 WHERE user_id = ? AND fails = ? RETURNING fails').bind(userId, r.fails).first<{ fails: number }>();
   if (!n) throw new HttpError(429, 'SLOW_DOWN', 'Please try again.');
   if (!(await pinMatches(env, pin, r.salt, r.hash))) {
     const fails = n.fails;
     const lock = fails >= 5 ? now() + Math.min(24 * 3600_000, 2 ** (fails - 5) * 3600_000) : null;
-    if (lock) await env.DB.prepare('UPDATE two_step SET locked_until = ? WHERE user_id = ?').bind(lock, t.user_id).run();
-    log.warn('wrong PIN', { user: t.user_id, fails });
+    if (lock) await env.DB.prepare('UPDATE two_step SET locked_until = ? WHERE user_id = ?').bind(lock, userId).run();
+    log.warn('wrong PIN', { user: userId, fails });
     throw new HttpError(400, 'WRONG_PIN', fails >= 5 ? 'Wrong PIN. Locked for a while.' : 'Wrong PIN');
   }
   if (!isCurrent(env, r.hash)) {
-    const up = upgrade(env, t.user_id, pin, r.salt, r.hash);
+    const up = upgrade(env, userId, pin, r.salt, r.hash);
     later ? later(up) : await up;
   }
-  await env.DB.prepare('UPDATE two_step SET fails = 0, locked_until = NULL, reset_at = NULL WHERE user_id = ?').bind(t.user_id).run();
+  await env.DB.prepare('UPDATE two_step SET fails = 0, locked_until = NULL, reset_at = NULL WHERE user_id = ?').bind(userId).run();
+}
+
+/** POST /v1/auth/pin {ticket, pin} → user id when right. */
+export async function checkPinTicket(env: Env, ticket: string, pin: string, later?: (p: Promise<unknown>) => void): Promise<{ userId: string; device: string }> {
+  const t = await env.DB.prepare('SELECT * FROM pin_tickets WHERE id = ?').bind(ticket).first<{ user_id: string; device: string; expires_at: number }>();
+  if (!t || t.expires_at < now()) throw new HttpError(400, 'TICKET_EXPIRED', 'Please verify your number again.');
+  await checkPin(env, t.user_id, pin, later);
   await env.DB.prepare('DELETE FROM pin_tickets WHERE id = ?').bind(ticket).run();
   return { userId: t.user_id, device: t.device };
 }
