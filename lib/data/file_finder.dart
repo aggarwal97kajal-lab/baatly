@@ -169,7 +169,7 @@ class FileFinder extends ChangeNotifier {
       }
       if (plain == 0 || !(plain >= 2 || (sends && letters >= 4))) continue;
       final useful = has.where((w) => !_small.contains(w) && int.tryParse(w) == null).length;
-      var score = hits * 10.0 + 8 * plain / (useful == 0 ? 1 : useful);
+      var score = hits * 10.0 + 8 * (plain >= useful ? 1.0 : plain / useful);
       final age = day.difference(DateTime(f.at.year, f.at.month, f.at.day)).inDays;
       if ((all.contains('kal') || all.contains('yesterday')) && age == 1) score += 6;
       if ((all.contains('aaj') || all.contains('today')) && age == 0) score += 6;
