@@ -153,7 +153,10 @@ class _InviteLinksScreenState extends State<InviteLinksScreen> {
   Future<void> _load({String? off}) async {
     try {
       final l = await _ask(off: off);
-      if (mounted) setState(() => (_links, _failed) = (l, false));
+      if (mounted) setState(() {
+          _links = l;
+          _failed = false;
+        });
     } catch (e) {
       if (!mounted) return;
       if (_links == null) {
