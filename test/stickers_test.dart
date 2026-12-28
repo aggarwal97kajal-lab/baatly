@@ -90,13 +90,13 @@ void main() {
     await t.tap(find.byTooltip('Add to favourites'));
     await t.pumpAndSettle();
     expect(s.liked(x), true);
-    await t.runAsync(() async {
-      await t.tap(find.text('Send'));
-      await t.pump();
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-    });
+    await t.tap(find.text('Send'));
     await t.pumpAndSettle();
-    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
+    // Files are read in real time, one step after another.
+    for (var i = 0; i < 40 && sent.isEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await t.pump();
+    }
     expect(sent, [x.name]);
     // The animated ones have a place of their own.
     await t.tap(find.text('Baatu & Lyra'));
