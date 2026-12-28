@@ -32,7 +32,13 @@ class Chat {
             java.util.Calendar c = java.util.Calendar.getInstance();
             int h = c.get(java.util.Calendar.HOUR), min = c.get(java.util.Calendar.MINUTE);
             m.put("id", id);
-            m.put("text", text);
+            int nl = text.startsWith("\u21AA ") ? text.indexOf('\n') : -1;
+            if (nl > 0) {
+                Map<String, Object> q = new java.util.HashMap<>();
+                q.put("text", text.substring(2, nl));
+                m.put("quote", q);
+            }
+            m.put("text", text.substring(nl + 1));
             m.put("me", true);
             m.put("ts", System.currentTimeMillis());
             m.put("tick", waiting ? 0 : 1);
@@ -44,6 +50,15 @@ class Chat {
             if (!mine || now <= num("tick", 1)) return false;
             m.put("tick", now);
             return true;
+        }
+        /** In one line, for an answer to it. */
+        String brief() {
+            if (!text.isEmpty()) return text.split("\n")[0];
+            if (is("sticker")) return "Sticker";
+            Map<?, ?> p = map("photo"), c = map("card");
+            if (p != null) return Boolean.TRUE.equals(p.get("video")) ? "Video" : "Photo";
+            if (map("voice") != null) return "Voice message";
+            return c != null ? Chat.str(c.get("title")) : "Message";
         }
         long at() { return m.get("ts") instanceof Number ? ((Number) m.get("ts")).longValue() : Long.MAX_VALUE; }
         String str(String k) { return Chat.str(m.get(k)); }

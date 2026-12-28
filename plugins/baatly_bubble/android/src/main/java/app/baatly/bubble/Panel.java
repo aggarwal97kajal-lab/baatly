@@ -35,6 +35,9 @@ class Panel extends LinearLayout {
     private final ScrollView scroll;
     private final TextView name;
     private final EditText input;
+    private final LinearLayout answer;
+    /** What I am replying to. */
+    private String about = "";
     private final ImageView call;
     private Object back;
     private String shown = "";
@@ -93,6 +96,13 @@ class Panel extends LinearLayout {
         card.addView(scroll, new LayoutParams(-1, 0, 1));
         // The keyboard came up: stay at the last message.
         scroll.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> { if (bt - t != ob - ot) down(); });
+
+        answer = new LinearLayout(ctx);
+        answer.setGravity(Gravity.CENTER_VERTICAL);
+        answer.setVisibility(GONE);
+        LayoutParams al = new LayoutParams(-1, -2);
+        al.setMargins(px(12), px(6), px(12), 0);
+        card.addView(answer, al);
 
         LinearLayout foot = new LinearLayout(ctx);
         foot.setGravity(Gravity.BOTTOM);
@@ -156,6 +166,7 @@ class Panel extends LinearLayout {
         c.unread = 0;
         shown = c.key;
         voice.stop();
+        reply(null);
         name.setText(c.title);
         call.setVisibility(c.group ? GONE : VISIBLE);
         heads();
@@ -310,8 +321,34 @@ class Panel extends LinearLayout {
     private View drawn(Chat c, Chat.Line l) {
         View v = new Look(this, c).of(l);
         v.setTag(l);
+        if (v instanceof SwipeRow && !l.id.isEmpty() && !l.is("faint")) ((SwipeRow) v).then = () -> reply(l);
         l.shownTick = l.num("tick", 1);
         return v;
+    }
+
+    /** Swiped: the next message answers this one. Null: no longer. */
+    private void reply(Chat.Line l) {
+        answer.removeAllViews();
+        about = l == null ? "" : l.brief();
+        answer.setVisibility(about.isEmpty() ? GONE : VISIBLE);
+        if (about.isEmpty()) return;
+        answer.setBackground(Bubbles.shape(chat.color("raised"), px(18)));
+        answer.setPadding(px(15), px(8), px(4), px(8));
+        LinearLayout t = new LinearLayout(all.ctx);
+        t.setOrientation(VERTICAL);
+        t.addView(all.text(l.mine ? "You" : l.who.isEmpty() ? chat.title : l.who, 13, chat.color("accent"), true));
+        TextView w = all.text(about, 14, chat.color("text"), false);
+        w.setSingleLine();
+        w.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.addView(w);
+        answer.addView(t, new LayoutParams(0, -2, 1));
+        TextView x = all.text("\u2715", 17, chat.color("muted"), false);
+        x.setGravity(Gravity.CENTER);
+        x.setContentDescription("No reply");
+        x.setOnClickListener(v -> reply(null));
+        answer.addView(x, new LayoutParams(px(44), px(40)));
+        input.requestFocus();
+        ((InputMethodManager) all.ctx.getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(input, 0);
     }
 
     private void down() {
@@ -322,7 +359,8 @@ class Panel extends LinearLayout {
         String s = input.getText().toString().trim();
         if (s.isEmpty()) return;
         input.setText("");
-        put(chat, s);
+        put(chat, about.isEmpty() ? s : "\u21AA " + about + "\n" + s);
+        reply(null);
     }
 
     private void put(Chat to, String s) {

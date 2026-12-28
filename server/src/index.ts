@@ -25,6 +25,7 @@ import {
   androidOrigins,
   b64url,
   clientIp,
+  deliveredKey,
   fromB64url,
   json,
   normalisePhone,
@@ -33,7 +34,7 @@ import {
   readJson,
   sha256Hex,
 } from './util';
-import { signOutSockets, chatRoute, profileChanged } from './chat';
+import { deliver, signOutSockets, chatRoute, profileChanged } from './chat';
 import { pushConfigured } from './fcm';
 import { deleteUserStatuses, expireStatuses, statusRoute } from './status';
 import { expireMedia, mediaConfigured, mediaRoute } from './media';
@@ -551,6 +552,16 @@ async function route(c: Ctx): Promise<Response> {
     const { user } = await requireUser(c);
     const r = await adminRoute(c, user, m, p);
     if (r) return r;
+  }
+  // The phone has the push, BAATLY itself may still be asleep: two ticks for the sender now. No login
+  // needed: the proof came with that push and is good for this one message only.
+  if (m === 'POST' && p === '/v1/delivered') {
+    const b = await readJson<{ to: string; from: string; msgId: string; group?: string; dt: string }>(c.req);
+    const [to, from, msgId, group] = [b.to, b.from, b.msgId, b.group ?? ''].map(String);
+    const want = await deliveredKey(c.env, to, from, msgId, group);
+    if (!want || b64url(want) !== String(b.dt ?? '')) throw new HttpError(403, 'WRONG_PROOF');
+    await deliver(c.env, from, { type: 'receipt', from: to, msgIds: [msgId], status: 'delivered', ...(group ? { group } : {}) });
+    return json({ ok: true });
   }
   if (p === '/v1/web/link' || p === '/v1/web/claim') {
     const r = await webLinkRoute(c, m, p);

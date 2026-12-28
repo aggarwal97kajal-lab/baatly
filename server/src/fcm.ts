@@ -1,6 +1,6 @@
 import { log } from './log';
 import type { Env } from './util';
-import { fetchT } from './util';
+import { b64url, deliveredKey, fetchT } from './util';
 
 /**
  * Firebase Cloud Messaging (HTTP v1). Credentials come from the
@@ -32,9 +32,13 @@ const b64u = (b: ArrayBuffer | Uint8Array) => {
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 };
 
-async function accessToken(a: ServiceAccount): Promise<string> {
+async function accessToken(env: Env, a: ServiceAccount): Promise<string> {
   const t = Math.floor(Date.now() / 1000);
   if (cached && cached.email === a.client_email && cached.exp - 60 > t) return cached.token;
+  // Asking Google takes half a second, and this place may have just started: another one has probably asked already.
+  const shelf = env.HUB.get(env.HUB.idFromName('fcm'));
+  const kept = (await shelf.fetch('https://hub/shelf').then((r) => r.json()).catch(() => null)) as typeof cached;
+  if (kept && kept.email === a.client_email && kept.exp - 60 > t) return (cached = kept).token;
   const aud = a.token_uri ?? 'https://oauth2.googleapis.com/token';
   const enc = new TextEncoder();
   const header = b64u(enc.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
@@ -53,6 +57,7 @@ async function accessToken(a: ServiceAccount): Promise<string> {
   const j = (await r.json()) as { access_token?: string; expires_in?: number; error?: string };
   if (!j.access_token) throw new Error(`FCM auth failed: ${j.error ?? r.status}`);
   cached = { token: j.access_token, exp: t + (j.expires_in ?? 3600), email: a.client_email };
+  await shelf.fetch('https://hub/shelf', { method: 'POST', body: JSON.stringify(cached) }).catch(() => {});
   return j.access_token;
 }
 
@@ -65,20 +70,25 @@ async function accessToken(a: ServiceAccount): Promise<string> {
 export async function notify(env: Env, userId: string, title: string, body: string, data: Record<string, string>, only?: string[]): Promise<string[]> {
   const a = sa(env);
   if (!a) return [];
-  if (data.chat) {
-    const muted = await env.DB.prepare('SELECT 1 FROM mutes WHERE user_id = ? AND peer_id = ? AND until > ?').bind(userId, data.chat, Date.now()).first();
-    if (muted) return [];
-  }
-  const rows = await env.DB.prepare('SELECT token FROM push_tokens WHERE user_id = ?').bind(userId).all<{ token: string }>();
+  const [muted, rows, at] = await Promise.all([
+    data.chat ? env.DB.prepare('SELECT 1 FROM mutes WHERE user_id = ? AND peer_id = ? AND until > ?').bind(userId, data.chat, Date.now()).first() : null,
+    env.DB.prepare('SELECT token FROM push_tokens WHERE user_id = ?').bind(userId).all<{ token: string }>(),
+    accessToken(env, a),
+  ]);
+  if (muted) return [];
   const phones = rows.results.map((x) => x.token).filter((x) => !only || only.includes(x));
   if (!phones.length) return [];
-  const at = await accessToken(a);
   // "from" is a reserved FCM key (the whole push is rejected), so it travels as "fromId".
   const { from, ...rest } = data;
   const payload: Record<string, string> = { ...rest, acct: userId, title, preview: body };
   if (from !== undefined) payload.fromId = String(from);
+  // With this the phone can say "it is here" at once, before BAATLY itself has started.
+  if (data.type === 'msg' && data.msgId && env.PUBLIC_URL) {
+    const k = await deliveredKey(env, userId, String(from), data.msgId, data.group ?? '');
+    if (k) Object.assign(payload, { dt: b64url(k), du: `${env.PUBLIC_URL}/v1/delivered` });
+  }
   const again: string[] = [];
-  for (const token of phones) {
+  await Promise.all(phones.map(async (token) => {
     const r = await fetchT(`${env.FCM_BASE ?? 'https://fcm.googleapis.com'}/v1/projects/${a.project_id}/messages:send`, {
       method: 'POST',
       headers: { authorization: `Bearer ${at}`, 'content-type': 'application/json' },
@@ -92,7 +102,7 @@ export async function notify(env: Env, userId: string, title: string, body: stri
     }, 8000).catch(() => null);
     if (!r) {
       again.push(token); // no answer in time
-      continue;
+      return;
     }
     if (r.status === 404 || r.status === 400) {
       const t = await r.text();
@@ -106,6 +116,6 @@ export async function notify(env: Env, userId: string, title: string, body: stri
       log.error('FCM send failed', { status: r.status, answer: (await r.text()).slice(0, 300) });
       if (r.status === 429 || r.status >= 500) again.push(token);
     }
-  }
+  }));
   return again;
 }

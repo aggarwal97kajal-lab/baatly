@@ -10,7 +10,7 @@ import { Env, randomId } from './util';
  */
 export type Job =
   /** Push notifications of one message. `ev`: skip who already has it (their copy is gone from the inbox). */
-  | { t: 'notify'; body: string; data: Record<string, string>; to: { user: string; title: string; ev?: string; body?: string; data?: Record<string, string>; tokens?: string[] }[] }
+  | { t: 'notify'; /** They aren't connected: nothing to check the first time. */ sure?: boolean; body: string; data: Record<string, string>; to: { user: string; title: string; ev?: string; body?: string; data?: Record<string, string>; tokens?: string[] }[] }
   /** Tell these phones something, if they are connected. */
   | { t: 'live'; users: string[]; event: Record<string, unknown> }
   /** Tell everyone who follows a channel, page by page. */
@@ -53,14 +53,14 @@ export async function runJob(env: Env, j: Job): Promise<Job | null> {
     await enqueue(env, [{ t: 'live', users: users.filter((u) => u !== j.skip), event: { type: 'channel', channel: j.channel } }, ...more]);
     return null;
   }
-  const evs = j.to.flatMap((x) => (x.ev ? [x.ev] : []));
+  const evs = j.sure ? [] : j.to.flatMap((x) => (x.ev ? [x.ev] : []));
   const waiting = evs.length
     ? new Set((await env.DB.prepare(`SELECT id FROM inbox WHERE id IN (${evs.map(() => '?').join(',')})`).bind(...evs).all<{ id: string }>()).results.map((x) => x.id))
     : new Set<string>();
   const again: typeof j.to = [];
   await Promise.all(
     j.to.map(async (x) => {
-      if (x.ev && !waiting.has(x.ev)) return; // the phone has it
+      if (x.ev && !j.sure && !waiting.has(x.ev)) return; // the phone has it
       try {
         const failed = await notify(env, x.user, x.title, x.body ?? j.body, { ...j.data, ...x.data }, x.tokens);
         if (failed.length) again.push({ ...x, tokens: failed });
@@ -70,7 +70,7 @@ export async function runJob(env: Env, j: Job): Promise<Job | null> {
       }
     }),
   );
-  return again.length ? { ...j, to: again } : null;
+  return again.length ? { ...j, sure: undefined, to: again } : null;
 }
 
 type Stored = { job: Job; at: number; tries: number };

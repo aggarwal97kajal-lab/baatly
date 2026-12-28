@@ -703,6 +703,11 @@ class Notifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
     final key = 'notif_lines_$chat';
+    // Marked as read, or swiped away: what was in it doesn't come back with the next message.
+    try {
+      final there = await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.getActiveNotifications();
+      if (there != null && !there.any((n) => n.id == _idFor(chat))) await Future.wait([prefs.remove(key), prefs.remove('notif_ids_$chat')]);
+    } catch (_) {}
     final lines = <String>[...(prefs.getStringList(key) ?? const <String>[]), line];
     while (lines.length > 6) {
       lines.removeAt(0);
@@ -1006,10 +1011,15 @@ class Notifier {
   /// Opening a chat clears its notification, and its bubble.
   Future<void> clear(String chat, {bool bubble = true}) async {
     try {
-      await _plugin.cancel(_idFor(chat));
+      // What was in it first: Android may stop us as soon as the notification is gone.
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove('notif_lines_$chat');
-      await prefs.remove('notif_ids_$chat');
+      await Future.wait([prefs.remove('notif_lines_$chat'), prefs.remove('notif_ids_$chat')]);
+    } catch (_) {}
+    try {
+      await _plugin.cancel(_idFor(chat));
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
       if (!bubble) return;
       final m = RegExp(r'^acct_([^_]+)_(.+)$').firstMatch(chat);
       final key = m == null ? chat : 'acct:${m[1]}:${m[2]}';
@@ -1059,8 +1069,10 @@ class Notifier {
       return;
     }
     if (r.actionId == 'read') {
+      // Cleared first: asking the server can take longer than Android lets us live.
+      await clear(chat.startsWith('acct:') ? 'acct_${p['acct']}_${chat.split(':').skip(2).join(':')}' : chat);
+      await _keepRead(p);
       await _markRead(p);
-      await clear(chat);
       return;
     }
     // Plain tap: open the chat.
@@ -1080,6 +1092,16 @@ class Notifier {
       return Api.instance.requestAs(token, method, path, body);
     }
     return Api.instance.request(method, path, body);
+  }
+
+  /// So the chat itself isn't "unread" any more when BAATLY opens.
+  static Future<void> _keepRead(Map<String, dynamic> p) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final all = [...?prefs.getStringList('notif_read'), for (final x in (p['msgIds'] as List? ?? [])) if ('$x'.isNotEmpty) '$x'];
+      await prefs.setStringList('notif_read', all.length > 500 ? all.sublist(all.length - 500) : all);
+    } catch (_) {}
   }
 
   Future<void> _markRead(Map<String, dynamic> p) async {

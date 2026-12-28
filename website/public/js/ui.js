@@ -481,6 +481,8 @@ function frameChat(c) {
       }
     },
   });
+  const seen = ui.box;
+  new ResizeObserver(() => atEnd && (seen.scrollTop = seen.scrollHeight)).observe(seen); // a panel opened, or the window changed
   ui.down = h('button.down', { hidden: true, 'aria-label': 'Go to the newest message', onclick: () => ((atEnd = true), (ui.box.scrollTop = ui.box.scrollHeight)) }, icon('keyboard_arrow_down', 28));
   ui.write = h('div.write', {}, no ? h('p.no', {}, no) : null);
   ui.pane.replaceChildren(head, ui.box, ui.down, ui.write);
@@ -612,7 +614,8 @@ function bubble(c, m, first) {
     if (hidden) text = '';
     if (text.trim()) inside.push(words(text));
   }
-  const e = h('div.m', {},
+  // A double click answers too, unless it was to pick a word.
+  const e = h('div.m', { ondblclick: (ev) => !m.dl && !m.bad && !core.canWrite(c) && (m.s || !m.me) && !ev.target.closest('button,a,input') && !String(getSelection()).trim() && answer(m) },
     h('div.b', {}, inside, h('footer', {}, m.x && !m.dl && icon('timer', 14), md.ed && !m.dl && h('span', {}, 'Edited'), h('span', {}, clock(m.at)), tick(m)), rxs(m)),
     !m.dl && !m.bad && acts(c, m));
   e.classList.toggle('me', !!m.me);
@@ -724,12 +727,13 @@ function view(c, m, url) {
   d.classList.add('view');
 }
 
+const answer = (m) => ((reply = m), ui.over?.(), ui.text?.focus());
 const EMOJI = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 function acts(c, m) {
   if (!m.s && m.me) return null;
   const no = core.canWrite(c);
   const more = (e) => menu(e.currentTarget, [
-    !no && ['reply', 'Reply', () => ((reply = m), ui.over?.(), ui.text?.focus())],
+    !no && ['reply', 'Reply', () => answer(m)],
     (!m.k || m.t.trim()) && !(m.md?.sp && !m.shown && !m.me) && ['content_copy', 'Copy', () => navigator.clipboard.writeText(m.t.startsWith('↪ ') ? m.t.slice(m.t.indexOf('\n') + 1) : m.t).then(() => toast('Copied'), () => toast("Couldn't copy"))],
     m.md?.id && [1, 2, 3, 9].includes(m.k) && !m.md.once && !m.md.stk && ['download', 'Save', () => save(m)],
     core.young(m) && !m.k && !m.md?.mr && !no && ['edit', 'Edit', () => editIt(c, m)],
@@ -737,7 +741,7 @@ function acts(c, m) {
       if (await ask('Delete for everyone?', 'It is removed from every phone in this chat.', 'Delete', true)) core.deleteForAll(c, m).catch((x) => toast(why(x)));
     }],
   ], !no && h('div.emo', { role: 'group', 'aria-label': 'React' }, EMOJI.map((x) => h('button' + (m.r === x ? '.on' : ''), { 'aria-label': `React ${x}`, onclick: () => (menuNow?.(), core.react(c, m, x)) }, x))));
-  return h('div.acts', {}, h('button', { 'aria-label': 'Message options', title: 'Options', onclick: more }, icon('expand_more', 23)));
+  return h('div.acts', {}, !no && h('button', { 'aria-label': 'Reply', title: 'Reply', onclick: () => answer(m) }, icon('reply', 22)), h('button', { 'aria-label': 'Message options', title: 'Options', onclick: more }, icon('expand_more', 23)));
 }
 function editIt(c, m) {
   const q = m.t.startsWith('↪ ') ? m.t.slice(0, m.t.indexOf('\n') + 1) : '';

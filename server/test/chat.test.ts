@@ -106,24 +106,39 @@ describe('notifications (job queue)', () => {
     await wait(1200);
     const p = await sent('n1');
     expect(p).toHaveLength(1);
-    expect(p[0].at - t).toBeLessThan(1200);
+    console.log(`push left after ${p[0].at - t} ms`);
+    expect(p[0].at - t).toBeLessThan(700);
     expect(p[0].data).toMatchObject({ title: 'Asha', body: 'sealed', fromId: a.id, chat: a.id });
   });
 
   it('are skipped when the phone already has the message, and sent when it stays silent', async () => {
     let w = await online(b, true);
     await call('POST', '/v1/messages', { to: b.id, msgId: 'n2', body: 'x' }, a);
-    await wait(4500);
+    await wait(1500);
     expect(await sent('n2')).toHaveLength(0);
     w.close();
     await wait(300);
     w = await online(b, false);
     await call('POST', '/v1/messages', { to: b.id, msgId: 'n3', body: 'x' }, a);
-    await wait(1500);
+    await wait(300);
     expect(await sent('n3')).toHaveLength(0);
-    await wait(3500);
+    await wait(1700);
     expect(await sent('n3')).toHaveLength(1);
     w.close();
+  });
+
+  it('let the phone say "it is here" by itself, for that message only', async () => {
+    await call('POST', '/v1/messages', { to: b.id, msgId: 'n9', body: 'x' }, a);
+    await wait(900);
+    const d = (await sent('n9'))[0].data;
+    expect(d.du).toMatch(/^https:\/\/.*\/v1\/delivered$/);
+    const say = (x = {}) => call('POST', '/v1/delivered', { to: d.acct, from: d.fromId, msgId: d.msgId, dt: d.dt, ...x });
+    expect((await say({ msgId: 'n1' })).status).toBe(403);
+    expect((await say({ from: b.id })).status).toBe(403);
+    expect((await say({ dt: '' })).status).toBe(403);
+    expect((await say()).status).toBe(200);
+    const got = (await call('GET', '/v1/inbox', undefined, a)).events.filter((e: { msgIds?: string[] }) => e.msgIds?.includes('n9'));
+    expect(got).toMatchObject([{ type: 'receipt', from: b.id, status: 'delivered' }]);
   });
 
   it('are tried again when Google is busy, but only on the phone that failed', async () => {

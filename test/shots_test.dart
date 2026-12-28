@@ -237,6 +237,15 @@ void main() {
       }
     });
   }
+  Chat withStory(String id) => Chat(id: id, name: 'Papa', initials: 'P', colorIndex: 4, about: 'Om namah shivay', peerId: 'u3', phone: '+919800000000')..photo = 'assets/brand/welcome.webp';
+  for (final dark in [false, true]) {
+    one('prof_ring${dark ? '_dark' : ''}', () => ChatInfoScreen(chat: withStory('u3')), dark: dark);
+  }
+  one('prof_pick', () => ChatInfoScreen(chat: withStory('u3')), then: (t) async {
+    await t.tapAt(const Offset(195, 290));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+  });
   one('stk_recent', panel, then: (t) async {
     for (final f in ['a:02_lyra_ka_mood_2.webp', 'a:14_cricket_fever_1.webp', 'a:03_chai_break_8.webp']) {
       await StickerPacks.instance.used(Stk(f, ''));

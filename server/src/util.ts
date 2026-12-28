@@ -10,6 +10,7 @@ export interface Env {
   RL_USER?: RateLimit; // per login
   RL_MAPS?: RateLimit;
   RP_NAME: string;
+  PUBLIC_URL?: string; // where phones find this server
   ANDROID_PACKAGE: string;
   ANDROID_CERT_SHA256: string; // colon-separated hex, comma-separated if several
   // secrets (wrangler secret put)
@@ -117,4 +118,12 @@ export function androidOrigins(env: Env): string[] {
 
 export function clientIp(req: Request): string {
   return req.headers.get('cf-connecting-ip') ?? '';
+}
+
+/** Proof for "message `msgId` of `from` reached `to`": made for the push, checked when that phone answers. */
+export async function deliveredKey(env: Env, to: string, from: string, msgId: string, group: string): Promise<Uint8Array | null> {
+  if (!env.SERVER_SECRET) return null;
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.importKey('raw', enc.encode(`delivered:${env.SERVER_SECRET}`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(JSON.stringify([to, from, msgId, group]))));
 }
