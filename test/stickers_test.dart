@@ -81,7 +81,7 @@ void main() {
     await t.runAsync(() => s.load());
     await t.pumpWidget(MaterialApp(theme: AppTheme.light(), home: Scaffold(body: SizedBox(height: 400, child: StickerPanel(onSend: (p, {pack}) => sent.add(pack), onCreate: () {})))));
     await t.pumpAndSettle();
-    await t.tap(find.bySemanticsLabel('Baatu Bolta Hai').first);
+    await t.tap(find.byKey(const ValueKey('tab_Baatu Bolta Hai')));
     await t.pumpAndSettle();
     final x = s.of(s.packs.first).first;
     await t.longPress(find.byKey(ValueKey(x.id)));

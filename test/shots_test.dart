@@ -242,7 +242,7 @@ void main() {
       await StickerPacks.instance.used(Stk(f, ''));
     }
     await bring(t);
-    await t.tap(find.bySemanticsLabel('Recent').first);
+    await t.tap(find.byKey(const ValueKey('tab_Recent')));
     await bring(t);
   });
   one('web_linked', () => LinkedDevicesScreen(start: [{'id': 's', 'kind': 'web', 'device': 'Chrome on Windows', 'last_seen_at': DateTime.now().millisecondsSinceEpoch, 'created_at': DateTime.now().millisecondsSinceEpoch}]), then: (t) async {});

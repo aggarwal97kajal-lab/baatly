@@ -38,6 +38,8 @@ jobs:
           fi
       - run: npm ci
       - run: npx tsc --noEmit
+      - name: Website encryption matches the app's
+        run: node --test ../website/test/crypto.test.mjs
       # The real server with a fresh local database: nothing goes live when one of these fails.
       - name: Integration tests
         run: npm test

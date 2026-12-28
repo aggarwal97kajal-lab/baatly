@@ -216,6 +216,8 @@ class _StickerPanelState extends State<StickerPanel> {
                 itemExtent: _tab,
                 itemCount: tabs.length,
                 itemBuilder: (_, i) => Semantics(
+                  key: ValueKey('tab_${tabs[i].$1}'),
+                  container: true,
                   selected: i == _at,
                   button: true,
                   label: tabs[i].$1,
