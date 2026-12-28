@@ -88,6 +88,10 @@ class AppState extends ChangeNotifier {
   String? myCover;
   /// Archived chats stay archived when new messages arrive.
   bool keepArchived = true;
+  /// Seconds in which a sent message can be taken back before it goes out (0 = off).
+  int undoSeconds = 0;
+  /// Little scenes for "Good night" and the like.
+  bool livingMessages = true;
   // Notifications
   bool notifMessages = true;
   bool notifGroups = true;
@@ -298,6 +302,8 @@ class AppState extends ChangeNotifier {
       myCover = p.getString('myCover');
       hiddenStatus = (p.getStringList('hiddenStatus') ?? []).toSet();
       keepArchived = p.getBool('keepArchived') ?? true;
+      undoSeconds = p.getInt('undoSeconds') ?? 0;
+      livingMessages = p.getBool('livingMessages') ?? true;
       notifMessages = p.getBool('n_msgs') ?? true;
       notifGroups = p.getBool('n_groups') ?? true;
       notifPreview = p.getBool('n_preview') ?? true;
@@ -345,6 +351,8 @@ class AppState extends ChangeNotifier {
     p.setInt('defaultTimer', defaultTimer);
     p.setStringList('hiddenStatus', hiddenStatus.toList());
     p.setBool('keepArchived', keepArchived);
+    p.setInt('undoSeconds', undoSeconds);
+    p.setBool('livingMessages', livingMessages);
     p.setBool('n_msgs', notifMessages);
     p.setBool('n_groups', notifGroups);
     p.setBool('n_preview', notifPreview);
@@ -460,7 +468,7 @@ class AppState extends ChangeNotifier {
   String? activeChatId;
 
   void openChat(Chat c) {
-    c.unread = 0;
+    c.unread = c.branchUnread;
     notifyListeners();
   }
 

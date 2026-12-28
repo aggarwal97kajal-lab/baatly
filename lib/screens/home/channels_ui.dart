@@ -188,7 +188,9 @@ class _ExploreChannelsScreenState extends State<ExploreChannelsScreen> {
     final bc = context.bc;
     return Scaffold(
       backgroundColor: bc.bg,
-      appBar: AppBar(title: const Text('Explore channels')),
+      appBar: AppBar(title: const Text('Explore channels'), actions: [
+        TextButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SimilarChannelsScreen())), child: const Text('For you')),
+      ]),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -248,6 +250,232 @@ class _ExploreChannelsScreenState extends State<ExploreChannelsScreen> {
   }
 }
 
+/// What a channel is like, in one line.
+String _about(Channel c) => '${c.followers == 1 ? '1 follower' : '${_count(c.followers)} followers'}${channelTopics[c.topic] == null ? (c.description.isEmpty ? '' : ' · ${c.description}') : ' · ${channelTopics[c.topic]}'}';
+
+class _TopicChip extends StatelessWidget {
+  final String name;
+  final bool on;
+  final VoidCallback onTap;
+  const _TopicChip(this.name, {required this.on, required this.onTap});
+  @override
+  Widget build(BuildContext context) => ChoiceChip(
+        label: Text(name),
+        labelStyle: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: on ? context.bc.bg : context.bc.text),
+        showCheckmark: false,
+        selectedColor: context.bc.text,
+        color: WidgetStatePropertyAll(on ? context.bc.text : context.bc.raised),
+        side: BorderSide.none,
+        shape: const StadiumBorder(),
+        selected: on,
+        onSelected: (_) => onTap(),
+      );
+}
+
+class _FollowButton extends StatelessWidget {
+  final Channel c;
+  final VoidCallback onTap;
+  final bool wide;
+  const _FollowButton({required this.c, required this.onTap, this.wide = false});
+  @override
+  Widget build(BuildContext context) {
+    final style = FilledButton.styleFrom(minimumSize: Size(wide ? double.infinity : 84, 40), padding: const EdgeInsets.symmetric(horizontal: 14));
+    return c.following
+        ? FilledButton.tonal(style: style, onPressed: null, child: const Text('Following'))
+        : FilledButton(style: style, onPressed: onTap, child: const Text('Follow'));
+  }
+}
+
+/// Follows at once on screen; back if the server didn't get it.
+Future<void> _followNow(BuildContext context, Channel c, VoidCallback changed) async {
+  final bar = ScaffoldMessenger.of(context);
+  c.following = true;
+  changed();
+  try {
+    await ChannelService.instance.follow(c.id, true);
+  } catch (e) {
+    c.following = false;
+    changed();
+    bar.showSnackBar(SnackBar(content: Text(e is ApiException ? e.message : "Couldn't follow. Check your internet.")));
+  }
+}
+
+/// In a channel, right after following it: others like it.
+class SimilarStrip extends StatefulWidget {
+  final String of;
+  final VoidCallback onClose;
+  /// For tests: what to show, instead of asking the server.
+  final List<Channel>? list;
+  const SimilarStrip({super.key, required this.of, required this.onClose, this.list});
+  @override
+  State<SimilarStrip> createState() => _SimilarStripState();
+}
+
+class _SimilarStripState extends State<SimilarStrip> {
+  late List<Channel> _list = widget.list ?? const [];
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.list == null) {
+      ChannelService.instance.similar(of: widget.of).then((r) {
+        if (mounted) setState(() => _list = r.$1);
+      }, onError: (_) {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bc = context.bc;
+    return AnimatedSize(
+      duration: Mitti.medium,
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: _list.isEmpty
+          ? const SizedBox(width: double.infinity)
+          : Container(
+              width: double.infinity,
+              decoration: BoxDecoration(color: bc.surface, border: Border(bottom: BorderSide(color: bc.line, width: 0.8))),
+              padding: const EdgeInsets.fromLTRB(0, 6, 0, 14),
+              child: Column(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 6, 2),
+                  child: Row(children: [
+                    Expanded(child: Text('Similar channels', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: -0.3, color: bc.text))),
+                    TextButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SimilarChannelsScreen(of: widget.of))), child: const Text('See all')),
+                    IconButton(tooltip: 'Close', onPressed: widget.onClose, icon: Icon(Icons.close_rounded, size: 20, color: bc.muted)),
+                  ]),
+                ),
+                SizedBox(
+                  height: 176 + 22 * (MediaQuery.textScalerOf(context).scale(1) - 1).clamp(0, 2) * 3,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount: _list.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 10),
+                    itemBuilder: (_, i) {
+                      final c = _list[i];
+                      return Material(
+                        color: bc.raised,
+                        borderRadius: BorderRadius.circular(22),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChannelScreen(id: c.id, name: c.name))),
+                          child: Container(
+                            width: 148,
+                            padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+                            child: Column(children: [
+                              _ChannelAvatar(name: c.name, size: 46),
+                              const SizedBox(height: 9),
+                              Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: bc.text)),
+                              Text(c.followers == 1 ? '1 follower' : '${_count(c.followers)} followers', maxLines: 1, style: TextStyle(fontSize: 13, color: bc.muted)),
+                              const Spacer(),
+                              _FollowButton(c: c, wide: true, onTap: () => _followNow(context, c, () => mounted ? setState(() {}) : null)),
+                            ]),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ]),
+            ),
+    );
+  }
+}
+
+/// Channels like the ones I follow, or like one of them.
+class SimilarChannelsScreen extends StatefulWidget {
+  final String? of;
+  /// For tests: what to show, instead of asking the server.
+  final (List<Channel>, List<String>)? start;
+  const SimilarChannelsScreen({super.key, this.of, this.start});
+  @override
+  State<SimilarChannelsScreen> createState() => _SimilarChannelsScreenState();
+}
+
+class _SimilarChannelsScreenState extends State<SimilarChannelsScreen> {
+  (List<Channel>, List<String>)? _got;
+  String? _topic;
+  bool _failed = false;
+  int _gen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final gen = ++_gen;
+    setState(() {
+      _got = widget.start;
+      _failed = false;
+    });
+    if (widget.start != null) return;
+    try {
+      final r = await ChannelService.instance.similar(of: _topic == null ? widget.of : null, topic: _topic);
+      if (mounted && gen == _gen) setState(() => _got = r);
+    } catch (_) {
+      if (mounted && gen == _gen) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bc = context.bc;
+    final got = _got;
+    final why = _topic != null || got == null || got.$2.isEmpty ? null : 'Because you follow ${got.$2.join(' and ')}';
+    return Scaffold(
+      backgroundColor: bc.bg,
+      appBar: AppBar(title: const Text('Similar channels')),
+      body: Column(children: [
+        SizedBox(
+          height: 56,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+            children: [
+              for (final (id, name) in [(null, widget.of == null ? 'For you' : 'Like this one'), for (final e in channelTopics.entries) (e.key, e.value)])
+                Padding(
+                  padding: const EdgeInsets.only(right: 7),
+                  child: _TopicChip(name, on: _topic == id, onTap: () {
+                    _topic = id;
+                    _load();
+                  }),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _failed
+              ? EmptyState(icon: Icons.cloud_off_rounded, title: "Couldn't load channels", hint: 'Check your internet.', action: 'Try again', onAction: _load)
+              : got == null
+                  ? const SkeletonList()
+                  : got.$1.isEmpty
+                      ? EmptyState(icon: Icons.campaign_outlined, title: 'Nothing here yet', hint: _topic == null ? 'Follow a few channels and others like them show up here.' : 'No other channels about ${channelTopics[_topic]!.toLowerCase()} yet.')
+                      : ListView(padding: const EdgeInsets.fromLTRB(0, 6, 0, 24), children: [
+                          if (why != null) Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 8), child: Text(why, style: TextStyle(fontSize: 14.5, height: 1.4, color: bc.muted))),
+                          for (final c in got.$1)
+                            ListTile(
+                              contentPadding: const EdgeInsets.fromLTRB(20, 4, 16, 4),
+                              leading: _ChannelAvatar(name: c.name),
+                              title: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, color: bc.text)),
+                              subtitle: Text(_about(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: bc.muted)),
+                              trailing: _FollowButton(c: c, onTap: () => _followNow(context, c, () => mounted ? setState(() {}) : null)),
+                              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChannelScreen(id: c.id, name: c.name))),
+                            ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                            child: Text('Chosen only from the public channels you follow. Your chats are never read for this.', style: TextStyle(fontSize: 14, height: 1.45, color: bc.muted)),
+                          ),
+                        ]),
+        ),
+      ]),
+    );
+  }
+}
+
 class NewChannelScreen extends StatefulWidget {
   const NewChannelScreen({super.key});
 
@@ -258,6 +486,7 @@ class NewChannelScreen extends StatefulWidget {
 class _NewChannelScreenState extends State<NewChannelScreen> {
   final _name = TextEditingController();
   final _desc = TextEditingController();
+  String? _topic;
   bool _busy = false;
 
   @override
@@ -271,7 +500,7 @@ class _NewChannelScreenState extends State<NewChannelScreen> {
     if (_name.text.trim().length < 2) return;
     setState(() => _busy = true);
     try {
-      final c = await ChannelService.instance.create(_name.text.trim(), _desc.text.trim());
+      final c = await ChannelService.instance.create(_name.text.trim(), _desc.text.trim(), topic: _topic);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => ChannelScreen(id: c.id, name: c.name)));
     } catch (e) {
@@ -293,6 +522,15 @@ class _NewChannelScreenState extends State<NewChannelScreen> {
         const SizedBox(height: 18),
         TextField(controller: _name, maxLength: 60, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Channel name')),
         TextField(controller: _desc, maxLength: 500, maxLines: 3, decoration: const InputDecoration(labelText: 'Description (optional)')),
+        const SizedBox(height: 10),
+        Text('What is it about?', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: bc.text)),
+        const SizedBox(height: 3),
+        Text('Helps the right people find it (optional)', style: TextStyle(fontSize: 13.5, color: bc.muted)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 7, runSpacing: 2, children: [
+          for (final e in channelTopics.entries)
+            _TopicChip(e.value, on: _topic == e.key, onTap: () => setState(() => _topic = _topic == e.key ? null : e.key)),
+        ]),
         const SizedBox(height: 20),
         FilledButton(onPressed: _busy || _name.text.trim().length < 2 ? null : _create, child: Text(_busy ? 'Creating…' : 'Create channel')),
       ]),
@@ -385,7 +623,11 @@ class _ChannelScreenState extends State<ChannelScreen> {
     }
   }
 
+  /// Just followed: others like it, above the posts.
+  bool _similar = false;
+
   Future<void> _follow(Channel c, bool on) => _now(() {
+        _similar = on;
         c.following = on;
         c.followers += on ? 1 : -1;
       }, () {
@@ -518,6 +760,8 @@ class _ChannelScreenState extends State<ChannelScreen> {
                       actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
                     ),
                   );
+                } else if (v == 'similar') {
+                  await Navigator.of(context).push(MaterialPageRoute(builder: (_) => SimilarChannelsScreen(of: c.id)));
                 } else if (v == 'unfollow') {
                   await _follow(c, false);
                 } else if (v == 'delete') {
@@ -540,6 +784,7 @@ class _ChannelScreenState extends State<ChannelScreen> {
               },
               itemBuilder: (_) => [
                 const PopupMenuItem(value: 'info', child: Text('Channel info')),
+                const PopupMenuItem(value: 'similar', child: Text('Similar channels')),
                 if (c.following && !c.mine) const PopupMenuItem(value: 'unfollow', child: Text('Unfollow')),
                 if (c.mine) const PopupMenuItem(value: 'delete', child: Text('Delete channel')),
               ],
@@ -548,6 +793,7 @@ class _ChannelScreenState extends State<ChannelScreen> {
       ),
       body: ChatBackground(
         child: Column(children: [
+          if (_similar) SimilarStrip(of: widget.id, onClose: () => setState(() => _similar = false)),
           Expanded(
             child: _error != null && c == null
                 ? EmptyState(icon: Icons.cloud_off_rounded, title: "Couldn't open this channel", hint: _error, action: 'Try again', onAction: _load)

@@ -188,7 +188,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     if (current.size + add.length > MAX_MEMBERS) throw new HttpError(400, 'TOO_MANY_MEMBERS', `Groups can have up to ${MAX_MEMBERS} members.`);
     if (add.length) {
       await env.DB.batch(add.flatMap((u) => [
-        env.DB.prepare('INSERT OR IGNORE INTO group_members (group_id, user_id, role, added_at) VALUES (?,?,?,?)').bind(gid, u, 'member', t),
+        env.DB.prepare('INSERT OR IGNORE INTO group_members (group_id, user_id, role, added_at, welcome_due) VALUES (?1,?2,?3,?4,(SELECT welcome_on FROM groups WHERE id = ?1))').bind(gid, u, 'member', t),
         env.DB.prepare('DELETE FROM group_removed WHERE group_id = ? AND user_id = ?').bind(gid, u),
       ]));
       bg(groupEvent(env, gid, { action: 'added', actor: me.id, targets: add }));
@@ -224,6 +224,30 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     if (!r.meta.changes) throw new HttpError(404, 'NOT_A_MEMBER');
     bg(groupEvent(env, gid, { action: 'tag', actor: me.id, targets: [tg[1]] }));
     return json({ group: await info(env, gid, me.id) });
+  }
+
+  // The welcome: admins write it, and only who has just joined gets it, once.
+  if (rest === '/welcome') {
+    const w = (await env.DB.prepare('SELECT welcome, welcome_on, welcome_about FROM groups WHERE id = ?').bind(gid).first<{ welcome: string | null; welcome_on: number; welcome_about: number }>())!;
+    if (m === 'PUT') {
+      if (!admin) throw new HttpError(403, 'ADMIN_ONLY', 'Only admins can change the welcome message.');
+      const b = await readJson<{ on?: boolean; text?: string; about?: boolean }>(c.req);
+      const text = String(b.text ?? '').trim().slice(0, 1000);
+      if (b.on && !text) throw new HttpError(400, 'EMPTY', 'Write a welcome message first.');
+      await env.DB.prepare('UPDATE groups SET welcome = ?, welcome_on = ?, welcome_about = ? WHERE id = ?').bind(text || null, b.on ? 1 : 0, b.about === false ? 0 : 1, gid).run();
+      return json({ on: !!b.on, message: text, about: b.about !== false });
+    }
+    if (m === 'GET') {
+      const due = !!(await env.DB.prepare('SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ? AND welcome_due = 1').bind(gid, me.id).first()) && !!w.welcome_on && !!w.welcome;
+      if (!admin && !due) return json({ due: false });
+      return json({ due, on: !!w.welcome_on, message: w.welcome ?? '', about: !!w.welcome_about });
+    }
+    if (m === 'DELETE') {
+      // Their phone has it.
+      await env.DB.prepare('UPDATE group_members SET welcome_due = 0 WHERE group_id = ? AND user_id = ?').bind(gid, me.id).run();
+      return json({ ok: true });
+    }
+    return null;
   }
 
   if (rest === '/links' || rest.startsWith('/links/')) {
@@ -391,7 +415,7 @@ export async function joinRoute(c: Ctx, me: Me, m: string, code: string): Promis
       .first();
     if (!place) throw dead();
     const r = await env.DB.prepare(
-      `INSERT OR IGNORE INTO group_members (group_id, user_id, role, added_at) SELECT ?1, ?2, 'member', ?3 WHERE (SELECT COUNT(*) FROM group_members WHERE group_id = ?1) < ?4`,
+      `INSERT OR IGNORE INTO group_members (group_id, user_id, role, added_at, welcome_due) SELECT ?1, ?2, 'member', ?3, (SELECT welcome_on FROM groups WHERE id = ?1) WHERE (SELECT COUNT(*) FROM group_members WHERE group_id = ?1) < ?4`,
     )
       .bind(gid, me.id, t, MAX_MEMBERS)
       .run();

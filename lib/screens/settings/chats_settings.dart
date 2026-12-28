@@ -1,3 +1,4 @@
+import '../chat/undo_pill.dart';
 import '../chat/chat_tools.dart';
 import 'dart:io';
 
@@ -52,6 +53,20 @@ class ChatsSettingsScreen extends StatelessWidget {
             subtitle: const Text('Archived chats will remain archived when you receive a new message'),
             value: s.keepArchived,
             onChanged: (v) => s.toggle(() => s.keepArchived = v),
+          ),
+          const SectionLabel('Messages'),
+          ListTile(
+            leading: const Icon(Icons.undo_rounded),
+            title: const Text('Undo time'),
+            subtitle: Text(s.undoSeconds == 0 ? 'Off' : 'Messages wait ${s.undoSeconds} seconds before they go out'),
+            onTap: () => go(UndoTimeScreen(now: s.undoSeconds, onPick: (v) => s.toggle(() => s.undoSeconds = v))),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.auto_awesome_outlined),
+            title: const Text('Living messages'),
+            subtitle: const Text('Baatu and Lyra act out "Good night", "Sorry" and a few more'),
+            value: s.livingMessages,
+            onChanged: (v) => s.toggle(() => s.livingMessages = v),
           ),
           const SectionLabel('Tools'),
           ListTile(

@@ -56,6 +56,8 @@ class Message {
   set progress(double? v) => transfer.value = v;
   /// A big file that was stopped on the way: how much of it is here (or there), 0..1.
   double? have;
+  /// In the download queue, not its turn yet (not saved).
+  bool waiting = false;
   /// Deleted, and falling to dust right now (see Dust). Never saved.
   bool leaving = false;
   /// Sent to me as a spoiler and not tapped yet: shown nowhere but blurred in its chat.
@@ -161,21 +163,27 @@ class Topic {
   bool gone;
   /// Not seen yet, on this phone.
   int unread;
-  Topic(this.id, this.name, this.color, {this.at = 0, this.gone = false, this.unread = 0});
+  /// A branch: the message it grew from ('m' its id, 'u' who wrote it, 't' its words, 'a' when). Null: an ordinary topic.
+  Map<String, dynamic>? from;
+  Topic(this.id, this.name, this.color, {this.at = 0, this.gone = false, this.unread = 0, this.from});
 
-  static const maxName = 30, max = 20;
+  static const maxName = 30, max = 20, maxWords = 200;
 
-  Map<String, dynamic> toJson() => {'i': id, 'n': name, 'c': color, if (at > 0) 'a': at, if (gone) 'g': true, if (unread > 0) 'u': unread};
+  Map<String, dynamic> toJson() => {'i': id, 'n': name, 'c': color, if (at > 0) 'a': at, if (gone) 'g': true, if (unread > 0) 'u': unread, if (from != null) 'f': from};
 
   /// What travels with each message, so a phone that missed the news still knows the topic.
-  Map<String, dynamic> get tag => {'i': id, 'n': name, 'c': color};
+  /// Of a branch's origin not the words: that message may have been deleted since.
+  Map<String, dynamic> get tag => {'i': id, 'n': name, 'c': color, if (from != null) 'f': {...from!}..remove('t')};
 
   static Topic? fromJson(Object? j) {
     if (j is! Map) return null;
     final id = j['i'], name = '${j['n'] ?? ''}'.trim();
     if (id is! String || id.isEmpty || id.length > 40 || name.isEmpty) return null;
     int number(String k) => (j[k] as num?)?.toInt() ?? 0;
-    return Topic(id, name.length > maxName ? name.substring(0, maxName) : name, number('c').abs(), at: number('a'), gone: j['g'] == true, unread: number('u'));
+    final f = j['f'];
+    final words = f is Map ? '${f['t'] ?? ''}' : '';
+    return Topic(id, name.length > maxName ? name.substring(0, maxName) : name, number('c').abs(), at: number('a'), gone: j['g'] == true, unread: number('u'),
+        from: f is Map && f['m'] is String ? {'m': f['m'], 'u': '${f['u'] ?? ''}', 't': words.length > maxWords ? words.substring(0, maxWords) : words, 'a': (f['a'] as num?)?.toInt() ?? 0} : null);
   }
 }
 
@@ -206,6 +214,8 @@ class Chat {
   String sendMessages = 'all';
   /// Slow mode: seconds a member waits between two messages. 0: off.
   int slow = 0;
+  /// Just joined: the admins' welcome still has to be fetched.
+  bool welcomeDue = false;
   /// 1:1: do they hide their last seen or online from me? Null: not asked yet (not saved).
   bool? hidesOnline;
   /// Pinned message (any chat).
@@ -236,10 +246,18 @@ class Chat {
     if (t == null) return null;
     if (!topics.any((x) => x.id == t.id)) {
       if (topics.length >= Topic.max * 5) return null;
-      topics.add(Topic(t.id, t.name, t.color));
+      topics.add(Topic(t.id, t.name, t.color, from: t.from));
+    } else if (t.from != null) {
+      topics.firstWhere((x) => x.id == t.id).from ??= t.from;
     }
     return t.id;
   }
+
+  /// In a branch: under All it stays out of the way.
+  bool inBranch(Message m) => m.topic != null && topicById(m.topic)?.from != null;
+  int get branchUnread => liveTopics.fold(0, (a, t) => t.from == null ? a : a + t.unread);
+  /// Branches that grew from [m].
+  List<Topic> branchesOf(Message m) => [for (final t in liveTopics) if (t.from?['m'] == m.id) t];
 
   /// New or renamed ('set'), deleted ('del'), or messages moved ('mv'; no 'i' = out of any topic).
   void applyTopic(Map<String, dynamic> c) {
@@ -385,6 +403,7 @@ class Chat {
         'ei': editInfo,
         'sm': sendMessages,
         if (slow > 0) 'slw': slow,
+        if (welcomeDue) 'wdu': true,
         if (pinnedId != null) 'pin': pinnedId,
         if (favourite) 'fav': true,
         if (themePalette != null) 'tp': themePalette,
@@ -437,6 +456,7 @@ class Chat {
     c.editInfo = j['ei'] as String? ?? 'admins';
     c.sendMessages = j['sm'] as String? ?? 'all';
     c.slow = (j['slw'] as num?)?.toInt() ?? 0;
+    c.welcomeDue = j['wdu'] == true;
     c.pinnedId = j['pin'] as String?;
     c.locked = j['lk'] == true;
     c.username = j['un'] as String? ?? '';

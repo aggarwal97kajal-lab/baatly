@@ -1,3 +1,4 @@
+import 'welcome_ui.dart';
 import 'notif_style.dart';
 import 'member_tags.dart';
 import 'group_links.dart';
@@ -272,6 +273,12 @@ class GroupInfoScreen extends StatelessWidget {
                 title: const Text('Slow mode'),
                 subtitle: Text(chat.slow > 0 ? 'Members wait ${slowLabel(chat.slow)} between messages' : 'Off'),
                 onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SlowModeScreen(now: chat.slow, onPick: (v) => ms.setGroupSettings(chat, slow: v)))),
+              ),
+              ListTile(
+                leading: Icon(Icons.waving_hand_outlined, color: context.primary),
+                title: const Text('Welcome message'),
+                subtitle: const Text('Only new members see it'),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => WelcomeEditor(chat: chat))),
               ),
             ],
             const SizedBox(height: 4),
