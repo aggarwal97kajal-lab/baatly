@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/app_state.dart';
 import '../../data/models.dart';
+import '../../data/notifier.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
@@ -109,20 +110,60 @@ class NotifPreview extends StatelessWidget {
 }
 
 class NotifStyleScreen extends StatefulWidget {
-  final Chat chat;
+  /// Null: for all chats that have no style of their own.
+  final Chat? chat;
   const NotifStyleScreen({super.key, required this.chat});
   @override
   State<NotifStyleScreen> createState() => _NotifStyleScreenState();
 }
 
 class _NotifStyleScreenState extends State<NotifStyleScreen> with SingleTickerProviderStateMixin {
-  late NotifStyle _s = widget.chat.notif ?? const NotifStyle();
+  static NotifStyle get _all => AppState.instance.notifAll ?? const NotifStyle();
+  late NotifStyle _s = widget.chat?.notif ?? _all;
+
+  /// Someone to show it with.
+  late final Chat _sample = widget.chat ??
+      AppState.instance.chats.where((c) => c.isReal && !c.isGroup && !c.isNotes && !c.locked).firstOrNull ??
+      Chat(id: 'sample', name: 'Shivani', initials: 'S', colorIndex: 3, about: '');
   late final _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
 
   void _set(NotifStyle s) {
     setState(() => _s = s);
-    widget.chat.notif = s.plain ? null : s;
+    final c = widget.chat;
+    if (c == null) {
+      AppState.instance.toggle(() => AppState.instance.notifAll = s.plain ? null : s);
+      return;
+    }
+    // Plain on purpose, while the others have a style: that is one of its own too.
+    c.notif = s.plain && AppState.instance.notifAll == null ? null : s;
     AppState.instance.changed();
+  }
+
+  bool get _own => widget.chat == null ? !_s.plain : widget.chat!.notif != null;
+  void _reset() {
+    if (widget.chat == null) return _set(const NotifStyle());
+    widget.chat!.notif = null;
+    setState(() => _s = _all);
+    AppState.instance.changed();
+  }
+
+  /// A real notification: the phone decides if it is heard, and this says why not.
+  Future<void> _try() async {
+    final s = _s;
+    final why = await Notifier.instance.tryStyle(_sample, s);
+    if (!mounted) return;
+    final text = switch (why) {
+      'off' => 'Your phone has these notifications turned off',
+      'silent' => 'Your phone is on silent or vibrate, so there is no sound',
+      'dnd' => 'Do Not Disturb is on, so there is no sound',
+      'volume' => 'Your phone\'s notification volume is at zero',
+      'muted' => 'Your phone has turned off the sound of this style',
+      _ => 'Sent. Is it quiet? Check it in your phone\'s settings',
+    };
+    final settings = why != 'silent' && why != 'dnd';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text), action: settings ? SnackBarAction(label: 'Settings', onPressed: () => Notifier.instance.openStyleSettings(s)) : null));
   }
 
   @override
@@ -152,17 +193,26 @@ class _NotifStyleScreenState extends State<NotifStyleScreen> with SingleTickerPr
             ),
         ]);
     const who = ['', 'b', 'l', 'd'];
-    final first = widget.chat.isGroup ? 'this group' : widget.chat.name.split(' ').first;
+    final c = widget.chat;
+    final first = c == null ? '' : c.isGroup ? 'this group' : c.name.split(' ').first;
+    final forAll = AppState.instance.notifAll != null;
+    final note = c == null
+        ? 'For every chat and group. A chat with its own style keeps it.'
+        : _own
+            ? 'Only for $first.${forAll ? ' Reset makes it like all chats again.' : ' Others keep their own style.'}'
+            : forAll
+                ? 'Now like all chats. What you change here is only for $first.'
+                : 'Only for $first. Others keep their own style.';
     return Scaffold(
       backgroundColor: bc.bg,
-      appBar: AppBar(title: const Text('Notification style'), actions: [if (!_s.plain) TextButton(onPressed: () => _set(const NotifStyle()), child: const Text('Reset'))]),
+      appBar: AppBar(title: Text(c == null ? 'Style for all chats' : 'Notification style'), actions: [if (_own) TextButton(onPressed: _reset, child: const Text('Reset'))]),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
           child: AnimatedBuilder(
             animation: _shake,
             builder: (_, child) => Transform.translate(offset: Offset(_shake.isAnimating ? sin(_shake.value * 60) * 4 * (1 - _shake.value) : 0, 0), child: child),
-            child: NotifPreview(chat: widget.chat, style: _s),
+            child: NotifPreview(chat: _sample, style: _s),
           ),
         ),
         Expanded(
@@ -198,7 +248,9 @@ class _NotifStyleScreenState extends State<NotifStyleScreen> with SingleTickerPr
               _set(_s.copyWith(sound: i));
               unawaited(BaatlyBubble.tryOut(sound: NotifStyle.sounds[i].$2));
             }),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
+            OutlinedButton.icon(onPressed: _try, icon: const Icon(Icons.notifications_active_outlined, size: 20), label: const Text('Send a test notification')),
+            const SizedBox(height: 14),
             Material(
               color: bc.surface,
               borderRadius: BorderRadius.circular(22),
@@ -212,7 +264,7 @@ class _NotifStyleScreenState extends State<NotifStyleScreen> with SingleTickerPr
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 16, 4, 0),
-              child: Text('Only for $first. Others keep their own style. On silent, your phone plays no sound.', style: TextStyle(fontSize: 14, height: 1.45, color: bc.muted)),
+              child: Text('$note On silent, your phone plays no sound and doesn\'t vibrate.', style: TextStyle(fontSize: 14, height: 1.45, color: bc.muted)),
             ),
           ]),
         ),

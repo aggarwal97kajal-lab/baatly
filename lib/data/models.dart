@@ -640,6 +640,15 @@ class NotifStyle {
 
   Map<String, dynamic> toJson() => {'c': color, if (who.isNotEmpty) 'w': who, if (vibration > 0) 'v': vibration, if (sound > 0) 's': sound, if (hideName) 'h': true};
 
+  static NotifStyle? decode(String? s) {
+    if (s == null) return null;
+    try {
+      return fromJson(jsonDecode(s));
+    } catch (_) {
+      return null;
+    }
+  }
+
   static NotifStyle? fromJson(Object? j) {
     if (j is! Map) return null;
     int at(String k, int from, int to) => ((j[k] as num?)?.toInt() ?? from).clamp(from, to);

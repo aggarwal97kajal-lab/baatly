@@ -1,3 +1,4 @@
+import '../chat/notif_style.dart';
 import 'web_devices.dart';
 import 'change_number.dart';
 import 'downloads_screen.dart';
@@ -147,6 +148,14 @@ class NotificationsScreen extends StatelessWidget {
             value: s.notifMessages,
             onChanged: (v) => s.toggle(() => s.notifMessages = v),
           ),
+          const SectionLabel('Style'),
+          ListTile(
+            leading: const Icon(Icons.palette_outlined),
+            title: const Text('Notification style for all chats'),
+            subtitle: Text(s.notifAll == null ? 'Colour, Baatu and Lyra, sound, vibration' : 'On. A chat with its own style keeps it'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotifStyleScreen(chat: null))),
+          ),
           const SectionLabel('Groups'),
           SwitchListTile(
             title: const Text('Group notifications'),
@@ -162,8 +171,7 @@ class NotificationsScreen extends StatelessWidget {
             onChanged: (v) => s.toggle(() => s.notifPreview = v),
           ),
           const _Note(
-              'Calls always ring. To mute one chat, open it → ⋮ → Mute notifications. '
-              'To change the sound or vibration, open your phone Settings → Apps → BAATLY → Notifications.'),
+              'Calls always ring. To mute one chat, open it → ⋮ → Mute notifications.'),
         ]),
       ),
     );

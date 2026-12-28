@@ -84,7 +84,7 @@ export async function notify(env: Env, userId: string, title: string, body: stri
   const a = sa(env);
   if (!a) return [];
   const [p, at] = await Promise.all([phonesOf(env, userId, near), accessToken(env, a, near)]);
-  if (data.chat && (p.mutes[data.chat] ?? 0) > Date.now()) return [];
+  if (data.chat && data.type !== 'gone' && (p.mutes[data.chat] ?? 0) > Date.now()) return [];
   const phones = p.tokens.filter((x) => !only || only.includes(x));
   if (!phones.length) return [];
   // "from" is a reserved FCM key (the whole push is rejected), so it travels as "fromId".

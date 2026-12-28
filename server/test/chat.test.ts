@@ -46,6 +46,17 @@ describe('messages', () => {
     expect((await call('GET', `/v1/media/${theirs}`, undefined, b)).status).toBe(200);
     expect((await inbox(b)).some((e) => e.msgId === 'm3')).toBe(false);
   });
+
+  it('deleted for everyone also leave the notification, muted or not', async () => {
+    await call('PUT', '/v1/push/token', { token: 'gone-test-phone-token-01234' }, b);
+    await call('POST', '/v1/messages/recall', { msgId: 'm4', to: [b.id] }, a);
+    await call('POST', '/v1/messages/recall', { msgId: 'm4', to: [b.id] }, c); // blocked: tells nothing
+    await wait(1200);
+    const got = ((await (await fetch('http://127.0.0.1:8796/pushes')).json()) as { data: Record<string, string> }[]).filter((x) => x.data.msgId === 'm4').map((x) => x.data);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ type: 'gone', chat: a.id, fromId: a.id, acct: b.id, title: '', preview: '' });
+    expect(got[0].dt).toBeUndefined();
+  });
 });
 
 describe('an answer from a chat bubble', () => {

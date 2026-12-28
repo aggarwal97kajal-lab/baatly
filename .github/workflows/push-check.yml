@@ -31,3 +31,5 @@ jobs:
         run: node diag/push_check.mjs
       - name: Message timing
         run: npm i --no-save ws@8 && node diag/latency.mjs
+      - name: Two ticks, last hours
+        run: node diag/ticks.mjs

@@ -217,7 +217,7 @@ export class UserHub extends DurableObject<Env> {
     let left: string[] | undefined;
     try {
       left = await notify(this.env, uid, note.title, note.body, note.data, undefined, this.ctx.storage);
-      record(this.env, (p) => this.ctx.waitUntil(p), 'TICK handed-to-google', Date.now() - ev.at, 200);
+      if (ev.id) record(this.env, (p) => this.ctx.waitUntil(p), 'TICK handed-to-google', Date.now() - ev.at, 200);
     } catch (err) {
       log.warn('notification failed', { err });
     }

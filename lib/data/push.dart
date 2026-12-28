@@ -28,6 +28,7 @@ class Push {
         // While BAATLY is open, pushes for the *other* account on this phone still need showing.
         FirebaseMessaging.onMessage.listen((m) async {
           final acct = m.data['acct'];
+          if (m.data['type'] == 'gone') return Notifier.instance.showFromPush(m.data);
           final test = '${m.data['msgId'] ?? ''}'.startsWith('test-');
           if (acct == null || (acct == Api.instance.userId && !test)) return;
           await Notifier.instance.showFromPush(m.data);

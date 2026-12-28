@@ -72,7 +72,17 @@ try {
     console.log(`after 70 s idle: ack ${ta ? ta - t + ' ms' : 'NONE'}, B received ${tr ? tr - t + ' ms' : 'NOT within 15 s'}`);
   }
   clearInterval(pa); clearInterval(pb);
-  wa.close(); wb.close();
+  // B's phone is off: how soon does Google get the notification? (See "TICK handed-to-google" in the next step.)
+  wb.close();
+  await sleep(1000);
+  for (let i = 0; i < 6; i++) {
+    await http(B, 'PUT', '/v1/push/token', { token: 'diagnostic-not-a-real-phone-' + randomBytes(12).toString('hex') });
+    await sleep(500);
+    wa.send(JSON.stringify({ type: 'send', rid: 'p' + i, path: '/v1/messages', body: { to: B.id, msgId: 'p' + randomBytes(6).toString('hex'), body: 'diag' } }));
+    await sleep(2500);
+  }
+  await sleep(7000);
+  wa.close();
 } catch (e) {
   console.log('ERROR', e);
 } finally {

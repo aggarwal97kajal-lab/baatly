@@ -94,6 +94,8 @@ class AppState extends ChangeNotifier {
   bool livingMessages = true;
   /// Emoji sent on their own move.
   bool movingEmoji = true;
+  /// Notification style of every chat that has none of its own.
+  NotifStyle? notifAll;
   // Notifications
   bool notifMessages = true;
   bool notifGroups = true;
@@ -307,6 +309,7 @@ class AppState extends ChangeNotifier {
       undoSeconds = p.getInt('undoSeconds') ?? 0;
       livingMessages = p.getBool('livingMessages') ?? true;
       movingEmoji = p.getBool('movingEmoji') ?? true;
+      notifAll = NotifStyle.decode(p.getString('notif_style_all'));
       notifMessages = p.getBool('n_msgs') ?? true;
       notifGroups = p.getBool('n_groups') ?? true;
       notifPreview = p.getBool('n_preview') ?? true;
@@ -357,6 +360,7 @@ class AppState extends ChangeNotifier {
     p.setInt('undoSeconds', undoSeconds);
     p.setBool('livingMessages', livingMessages);
     p.setBool('movingEmoji', movingEmoji);
+    notifAll == null ? p.remove('notif_style_all') : p.setString('notif_style_all', jsonEncode(notifAll!.toJson()));
     p.setBool('n_msgs', notifMessages);
     p.setBool('n_groups', notifGroups);
     p.setBool('n_preview', notifPreview);

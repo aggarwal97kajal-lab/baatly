@@ -277,7 +277,7 @@ class ChatInfoScreen extends StatelessWidget {
                 ListTile(
                   leading: Icon(Icons.palette_outlined, color: bc.text),
                   title: const Text('Notification style'),
-                  trailing: chat.notif == null ? null : Text('Own style', style: TextStyle(color: bc.muted)),
+                  trailing: chat.notif == null ? (s.notifAll == null ? null : Text('Like all chats', style: TextStyle(color: bc.muted))) : Text('Own style', style: TextStyle(color: bc.muted)),
                   onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => NotifStyleScreen(chat: chat))),
                 ),
               SwitchListTile(

@@ -13,7 +13,8 @@ class Chat {
     /** One message, as bubble_lines.dart describes it. */
     static class Line {
         final Map<Object, Object> m;
-        final String id, text, who;
+        final String id, who;
+        String text;
         final boolean mine;
         /** The coloured part, once drawn. */
         android.widget.LinearLayout box;
@@ -44,6 +45,13 @@ class Chat {
             m.put("tick", waiting ? 0 : 1);
             m.put("time", (h == 0 ? 12 : h) + (min < 10 ? ":0" : ":") + min);
             return new Line(m);
+        }
+        /** Deleted for everyone. */
+        void gone() {
+            for (String k : new String[] {"photo", "voice", "card", "quote", "mention", "link", "sticker", "big", "react", "edited", "tag"}) m.remove(k);
+            text = "This message was deleted";
+            m.put("text", text);
+            m.put("faint", true);
         }
         /** Delivered, or seen. True when that is news. */
         boolean ticked(int now) {
