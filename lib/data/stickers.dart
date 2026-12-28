@@ -36,7 +36,10 @@ class StickerStore extends ChangeNotifier {
   /// Copies [src] into "My stickers". Returns the new path.
   Future<String> add(String src) async {
     final m = await _dir('mine');
-    final dest = '${m.path}/${DateTime.now().millisecondsSinceEpoch}.png';
+    // Told by what is in it: a moving sticker must stay what it is.
+    final head = await File(src).openRead(0, 12).expand((b) => b).toList();
+    final webp = head.length == 12 && String.fromCharCodes(head.sublist(8)) == 'WEBP';
+    final dest = '${m.path}/${DateTime.now().microsecondsSinceEpoch}.${webp ? 'webp' : 'png'}';
     await File(src).copy(dest);
     mine.insert(0, dest);
     notifyListeners();

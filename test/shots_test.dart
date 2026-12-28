@@ -1,3 +1,5 @@
+import 'package:baatly/data/emoji_motion.dart';
+import 'package:baatly/screens/chat/emoji_message.dart';
 import 'package:baatly/data/sticker_packs.dart';
 import 'package:baatly/screens/chat/sticker_panel.dart';
 import 'package:baatly/screens/settings/web_devices.dart';
@@ -179,6 +181,13 @@ void main() {
   Chat rk(List<Message> l) => Chat(id: 'rk', name: 'Rakesh Verma', initials: 'RV', colorIndex: 2, peerId: 'p_rk')..presence = 'online'..messages.addAll(l);
   Message say(String id, String t, bool me, {int ago = 5, Map<String, dynamic>? md, MsgStatus st = MsgStatus.read}) => Message(id: id, text: t, fromMe: me, time: DateTime.now().subtract(Duration(minutes: ago)), media: md, status: st);
 
+  setUpAll(() async {
+    await StickerPacks.instance.load();
+    await EmojiMotion.load();
+    for (final e in ['😂', '❤️', '🔥', '🎂', '🎉', '✈️', '🌍', '😭', '💔', '🙏', '👍']) {
+      await EmojiMotion.of(e);
+    }
+  });
   Future<void> bring(WidgetTester t) async {
     await t.runAsync(() => StickerPacks.instance.load());
     for (var i = 0; i < 4; i++) {
@@ -198,6 +207,34 @@ void main() {
       await bring(t);
     });
     one('web_none$d', () => const LinkedDevicesScreen(start: []), dark: dark);
+  }
+  for (final x in ['Animated', 'Baatu & Lyra']) {
+    one('stk_${x[0]}', panel, dark: x == 'Animated', then: (t) async {
+      await bring(t);
+      await t.tap(find.text(x));
+      await bring(t);
+    });
+  }
+  Chat emo(List<String> l) => rk([for (var i = 0; i < l.length; i++) say('e$i', l[i], i.isEven)]);
+  for (final dark in [false, true]) {
+    one('emo_rest${dark ? '_dark' : ''}', () => ChatScreen(chat: emo(['😂', '👍', '❤️🔥', '🙏😂❤️', 'Haha 😂 theek hai'])), dark: dark, then: (t) async {
+      EmojiMessage.forget();
+      await bring(t);
+      await t.pump(const Duration(seconds: 6));
+    });
+  }
+  for (final (i, ms) in const [(0, 350), (1, 800), (2, 1300), (3, 1900)]) {
+    one('emo_play$i', () => ChatScreen(chat: emo(['❤️🔥', '🎂🎉', '✈️🌍', '😭💔', '😂😂😂'])), then: (t) async {
+      EmojiMessage.forget();
+      await t.pumpWidget(const SizedBox());
+      await t.pump();
+      await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: AppTheme.light(), home: ChatScreen(chat: emo(['❤️🔥', '🎂🎉', '✈️🌍', '😭💔', '😂😂😂']))));
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await t.pump();
+      for (var k = 0; k < ms; k += 50) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    });
   }
   one('stk_recent', panel, then: (t) async {
     for (final f in ['a:02_lyra_ka_mood_2.webp', 'a:14_cricket_fever_1.webp', 'a:03_chai_break_8.webp']) {

@@ -1,0 +1,626 @@
+[
+  {
+    "name": "Minty Frog",
+    "color": "#70d9a2",
+    "labels": [
+      "Hola ji",
+      "Croak LOL",
+      "Crush hai",
+      "Kya scene?",
+      "Bas yaar",
+      "Udaas",
+      "Kya baat!",
+      "So jaun?",
+      "Mana na"
+    ],
+    "files": [
+      "motion_1_1.webp",
+      "motion_1_2.webp",
+      "motion_1_3.webp",
+      "motion_1_4.webp",
+      "motion_1_5.webp",
+      "motion_1_6.webp",
+      "motion_1_7.webp",
+      "motion_1_8.webp",
+      "motion_1_9.webp"
+    ]
+  },
+  {
+    "name": "Golu Ghost",
+    "color": "#baaaff",
+    "labels": [
+      "Boo!",
+      "Hehehe",
+      "Dil le gaya",
+      "Darr gaye?",
+      "Hatt!",
+      "Ghost kar diya",
+      "Bach gaya",
+      "Raat hui",
+      "Dosti?"
+    ],
+    "files": [
+      "motion_2_1.webp",
+      "motion_2_2.webp",
+      "motion_2_3.webp",
+      "motion_2_4.webp",
+      "motion_2_5.webp",
+      "motion_2_6.webp",
+      "motion_2_7.webp",
+      "motion_2_8.webp",
+      "motion_2_9.webp"
+    ]
+  },
+  {
+    "name": "Peachy Bunny",
+    "color": "#ffafbc",
+    "labels": [
+      "Hii cutie",
+      "Haye hasi",
+      "Pyaar hai",
+      "Oho!",
+      "Katti",
+      "Miss karu",
+      "Yay yay",
+      "Ninni",
+      "Sorry na"
+    ],
+    "files": [
+      "motion_3_1.webp",
+      "motion_3_2.webp",
+      "motion_3_3.webp",
+      "motion_3_4.webp",
+      "motion_3_5.webp",
+      "motion_3_6.webp",
+      "motion_3_7.webp",
+      "motion_3_8.webp",
+      "motion_3_9.webp"
+    ]
+  },
+  {
+    "name": "Mango Masti",
+    "color": "#ffbd37",
+    "labels": [
+      "Aam salaam",
+      "Mast joke",
+      "Sweet ho",
+      "Kaccha hai?",
+      "Gussa hoon",
+      "Aam sad",
+      "Full season",
+      "Aaram",
+      "Maan ja"
+    ],
+    "files": [
+      "motion_4_1.webp",
+      "motion_4_2.webp",
+      "motion_4_3.webp",
+      "motion_4_4.webp",
+      "motion_4_5.webp",
+      "motion_4_6.webp",
+      "motion_4_7.webp",
+      "motion_4_8.webp",
+      "motion_4_9.webp"
+    ]
+  },
+  {
+    "name": "Tito Tiger",
+    "color": "#ff9956",
+    "labels": [
+      "Sher aaya",
+      "Hahaha",
+      "Meri jaan",
+      "Kya bola?",
+      "Dahaad!",
+      "Mood off",
+      "Jeet apni",
+      "Break time",
+      "Galti meri"
+    ],
+    "files": [
+      "motion_5_1.webp",
+      "motion_5_2.webp",
+      "motion_5_3.webp",
+      "motion_5_4.webp",
+      "motion_5_5.webp",
+      "motion_5_6.webp",
+      "motion_5_7.webp",
+      "motion_5_8.webp",
+      "motion_5_9.webp"
+    ]
+  },
+  {
+    "name": "Ladoo Lion",
+    "color": "#ffd473",
+    "labels": [
+      "Hello boss",
+      "Too funny",
+      "Dil khush",
+      "O teri",
+      "Chup kar",
+      "Haar gaya",
+      "King hoon",
+      "Do not disturb",
+      "Peace?"
+    ],
+    "files": [
+      "motion_6_1.webp",
+      "motion_6_2.webp",
+      "motion_6_3.webp",
+      "motion_6_4.webp",
+      "motion_6_5.webp",
+      "motion_6_6.webp",
+      "motion_6_7.webp",
+      "motion_6_8.webp",
+      "motion_6_9.webp"
+    ]
+  },
+  {
+    "name": "Boba Buddy",
+    "color": "#d8a1ed",
+    "labels": [
+      "Sip sip",
+      "LOL ji",
+      "Sugar rush",
+      "Really?",
+      "Mat hila",
+      "Khatam",
+      "Cheers",
+      "Low energy",
+      "Ek sip?"
+    ],
+    "files": [
+      "motion_7_1.webp",
+      "motion_7_2.webp",
+      "motion_7_3.webp",
+      "motion_7_4.webp",
+      "motion_7_5.webp",
+      "motion_7_6.webp",
+      "motion_7_7.webp",
+      "motion_7_8.webp",
+      "motion_7_9.webp"
+    ]
+  },
+  {
+    "name": "Mushroom Mini",
+    "color": "#ff7976",
+    "labels": [
+      "Peekaboo",
+      "Khi khi",
+      "Aww",
+      "Kya hua?",
+      "No way",
+      "Akela hoon",
+      "Ta da!",
+      "Snooze",
+      "Oops"
+    ],
+    "files": [
+      "motion_8_1.webp",
+      "motion_8_2.webp",
+      "motion_8_3.webp",
+      "motion_8_4.webp",
+      "motion_8_5.webp",
+      "motion_8_6.webp",
+      "motion_8_7.webp",
+      "motion_8_8.webp",
+      "motion_8_9.webp"
+    ]
+  },
+  {
+    "name": "Chiku Chick",
+    "color": "#ffda52",
+    "labels": [
+      "Cheep cheep",
+      "Haha bro",
+      "Dil diya",
+      "Hai na?",
+      "Abey!",
+      "Rona aaya",
+      "Udd chala",
+      "Bye bye",
+      "Please ji"
+    ],
+    "files": [
+      "motion_9_1.webp",
+      "motion_9_2.webp",
+      "motion_9_3.webp",
+      "motion_9_4.webp",
+      "motion_9_5.webp",
+      "motion_9_6.webp",
+      "motion_9_7.webp",
+      "motion_9_8.webp",
+      "motion_9_9.webp"
+    ]
+  },
+  {
+    "name": "Tara Whale",
+    "color": "#6dc5f5",
+    "labels": [
+      "Ahoy!",
+      "Epic hai",
+      "Ocean love",
+      "Oh wow",
+      "Mat kar",
+      "Doob gaya",
+      "Splash!",
+      "Chill mode",
+      "Maaf karo"
+    ],
+    "files": [
+      "motion_10_1.webp",
+      "motion_10_2.webp",
+      "motion_10_3.webp",
+      "motion_10_4.webp",
+      "motion_10_5.webp",
+      "motion_10_6.webp",
+      "motion_10_7.webp",
+      "motion_10_8.webp",
+      "motion_10_9.webp"
+    ]
+  },
+  {
+    "name": "Rocket Rani",
+    "color": "#ff8c72",
+    "labels": [
+      "Ready ho?",
+      "Kya joke",
+      "To the moon",
+      "Oh ho!",
+      "Overheat",
+      "Lost hoon",
+      "Lift off",
+      "Landing",
+      "My bad"
+    ],
+    "files": [
+      "motion_11_1.webp",
+      "motion_11_2.webp",
+      "motion_11_3.webp",
+      "motion_11_4.webp",
+      "motion_11_5.webp",
+      "motion_11_6.webp",
+      "motion_11_7.webp",
+      "motion_11_8.webp",
+      "motion_11_9.webp"
+    ]
+  },
+  {
+    "name": "Neon Alien",
+    "color": "#ade45c",
+    "labels": [
+      "Earthlings!",
+      "LOL 404",
+      "Cosmic love",
+      "Ye kya hai?",
+      "Take me back",
+      "No signal",
+      "Beam me up",
+      "Power down",
+      "Truce?"
+    ],
+    "files": [
+      "motion_12_1.webp",
+      "motion_12_2.webp",
+      "motion_12_3.webp",
+      "motion_12_4.webp",
+      "motion_12_5.webp",
+      "motion_12_6.webp",
+      "motion_12_7.webp",
+      "motion_12_8.webp",
+      "motion_12_9.webp"
+    ]
+  },
+  {
+    "name": "Jelly Jam",
+    "color": "#ee93ce",
+    "labels": [
+      "Hi friend",
+      "LMAO",
+      "Dil garden",
+      "Haaw!",
+      "Uff yaar",
+      "Aansu",
+      "Party on",
+      "Slow mode",
+      "Sorry boss"
+    ],
+    "files": [
+      "motion_13_1.webp",
+      "motion_13_2.webp",
+      "motion_13_3.webp",
+      "motion_13_4.webp",
+      "motion_13_5.webp",
+      "motion_13_6.webp",
+      "motion_13_7.webp",
+      "motion_13_8.webp",
+      "motion_13_9.webp"
+    ]
+  },
+  {
+    "name": "Bunty Bear",
+    "color": "#d89870",
+    "labels": [
+      "Kaise ho?",
+      "Bhai wah",
+      "Bear hug",
+      "Aisa kya?",
+      "Bhook lagi",
+      "Sad life",
+      "Sahi pakde",
+      "Hibernate",
+      "Pakka sorry"
+    ],
+    "files": [
+      "motion_14_1.webp",
+      "motion_14_2.webp",
+      "motion_14_3.webp",
+      "motion_14_4.webp",
+      "motion_14_5.webp",
+      "motion_14_6.webp",
+      "motion_14_7.webp",
+      "motion_14_8.webp",
+      "motion_14_9.webp"
+    ]
+  },
+  {
+    "name": "Pixel Axolotl",
+    "color": "#ff92b7",
+    "labels": [
+      "Hey hey",
+      "Hasi aayi",
+      "Mwah",
+      "Sachchi?",
+      "Not cool",
+      "Bad day",
+      "Woohoo",
+      "Kal milte",
+      "Maan bhi ja"
+    ],
+    "files": [
+      "motion_15_1.webp",
+      "motion_15_2.webp",
+      "motion_15_3.webp",
+      "motion_15_4.webp",
+      "motion_15_5.webp",
+      "motion_15_6.webp",
+      "motion_15_7.webp",
+      "motion_15_8.webp",
+      "motion_15_9.webp"
+    ]
+  },
+  {
+    "name": "Coco Cactus",
+    "color": "#6dcc93",
+    "labels": [
+      "Kya haal?",
+      "LOL max",
+      "Hug karun?",
+      "Haaye!",
+      "Door reh",
+      "Dry day",
+      "Wah wah",
+      "Rest day",
+      "No chubhan"
+    ],
+    "files": [
+      "motion_16_1.webp",
+      "motion_16_2.webp",
+      "motion_16_3.webp",
+      "motion_16_4.webp",
+      "motion_16_5.webp",
+      "motion_16_6.webp",
+      "motion_16_7.webp",
+      "motion_16_8.webp",
+      "motion_16_9.webp"
+    ]
+  },
+  {
+    "name": "Berry Blush",
+    "color": "#ff6d84",
+    "labels": [
+      "Hi bestie",
+      "Stop it",
+      "Love ya",
+      "Seriously?",
+      "Jealous",
+      "Heartbreak",
+      "Slay!",
+      "Offline",
+      "Pls na"
+    ],
+    "files": [
+      "motion_17_1.webp",
+      "motion_17_2.webp",
+      "motion_17_3.webp",
+      "motion_17_4.webp",
+      "motion_17_5.webp",
+      "motion_17_6.webp",
+      "motion_17_7.webp",
+      "motion_17_8.webp",
+      "motion_17_9.webp"
+    ]
+  },
+  {
+    "name": "Ninja Puff",
+    "color": "#8594cd",
+    "labels": [
+      "Main aa gaya",
+      "Heh heh",
+      "Secret crush",
+      "Pakda gaya",
+      "Fight me",
+      "Mission fail",
+      "Mission done",
+      "Stealth mode",
+      "Chalo sorry"
+    ],
+    "files": [
+      "motion_18_1.webp",
+      "motion_18_2.webp",
+      "motion_18_3.webp",
+      "motion_18_4.webp",
+      "motion_18_5.webp",
+      "motion_18_6.webp",
+      "motion_18_7.webp",
+      "motion_18_8.webp",
+      "motion_18_9.webp"
+    ]
+  },
+  {
+    "name": "Toasty",
+    "color": "#eeb36c",
+    "labels": [
+      "Good day",
+      "Crispy joke",
+      "Butter half",
+      "Whaaat",
+      "Jal gaya",
+      "No butter",
+      "Fresh fresh",
+      "Toast out",
+      "Treat meri"
+    ],
+    "files": [
+      "motion_19_1.webp",
+      "motion_19_2.webp",
+      "motion_19_3.webp",
+      "motion_19_4.webp",
+      "motion_19_5.webp",
+      "motion_19_6.webp",
+      "motion_19_7.webp",
+      "motion_19_8.webp",
+      "motion_19_9.webp"
+    ]
+  },
+  {
+    "name": "Octo Pop",
+    "color": "#b48bff",
+    "labels": [
+      "Yo yo",
+      "Hasi rukti nai",
+      "Eight hugs",
+      "Kyaaa?",
+      "Drama band",
+      "Nahi yaar",
+      "Dhamaka",
+      "Thak gaya",
+      "Sorry dost"
+    ],
+    "files": [
+      "motion_20_1.webp",
+      "motion_20_2.webp",
+      "motion_20_3.webp",
+      "motion_20_4.webp",
+      "motion_20_5.webp",
+      "motion_20_6.webp",
+      "motion_20_7.webp",
+      "motion_20_8.webp",
+      "motion_20_9.webp"
+    ]
+  },
+  {
+    "name": "Disco Duck",
+    "color": "#ffdc79",
+    "labels": [
+      "Quack ji",
+      "Kya comedy",
+      "Cutie pie",
+      "O bhai",
+      "Quack off",
+      "Pout mode",
+      "Nach le",
+      "So raha",
+      "Maan lo"
+    ],
+    "files": [
+      "motion_21_1.webp",
+      "motion_21_2.webp",
+      "motion_21_3.webp",
+      "motion_21_4.webp",
+      "motion_21_5.webp",
+      "motion_21_6.webp",
+      "motion_21_7.webp",
+      "motion_21_8.webp",
+      "motion_21_9.webp"
+    ]
+  },
+  {
+    "name": "Bholu Elephant",
+    "color": "#91b4d8",
+    "labels": [
+      "Namaskar",
+      "Hahaha ji",
+      "Yaad ho tum",
+      "Arre wah",
+      "Nahi matlab nahi",
+      "Yaad aayi",
+      "Zabardast",
+      "Shubh ratri",
+      "Bhool jao"
+    ],
+    "files": [
+      "motion_22_1.webp",
+      "motion_22_2.webp",
+      "motion_22_3.webp",
+      "motion_22_4.webp",
+      "motion_22_5.webp",
+      "motion_22_6.webp",
+      "motion_22_7.webp",
+      "motion_22_8.webp",
+      "motion_22_9.webp"
+    ]
+  },
+  {
+    "name": "Mirchi Max",
+    "color": "#ff6046",
+    "labels": [
+      "Hot entry",
+      "Masala!",
+      "Uff hot",
+      "Hain bhai?",
+      "Teekha hai",
+      "Aankh mein",
+      "Fire hai",
+      "Thanda pad gaya",
+      "Paani?"
+    ],
+    "files": [
+      "motion_23_1.webp",
+      "motion_23_2.webp",
+      "motion_23_3.webp",
+      "motion_23_4.webp",
+      "motion_23_5.webp",
+      "motion_23_6.webp",
+      "motion_23_7.webp",
+      "motion_23_8.webp",
+      "motion_23_9.webp"
+    ]
+  },
+  {
+    "name": "Dumpling Didi",
+    "color": "#ffdbbc",
+    "labels": [
+      "Hey foodie",
+      "LOL kya",
+      "Pyaare ho",
+      "Kitne plate?",
+      "Nahi dungi",
+      "Koi nahi",
+      "Yummm",
+      "Food coma",
+      "Share karein?"
+    ],
+    "files": [
+      "motion_24_1.webp",
+      "motion_24_2.webp",
+      "motion_24_3.webp",
+      "motion_24_4.webp",
+      "motion_24_5.webp",
+      "motion_24_6.webp",
+      "motion_24_7.webp",
+      "motion_24_8.webp",
+      "motion_24_9.webp"
+    ]
+  }
+]

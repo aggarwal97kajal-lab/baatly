@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:baatly/data/sticker_packs.dart';
+import 'package:baatly/data/stickers.dart';
 import 'package:baatly/screens/chat/sticker_panel.dart';
 import 'package:baatly/theme/app_theme.dart';
 import 'package:flutter/material.dart';
@@ -19,28 +20,35 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), (_) async => dir.path);
   });
 
-  test('24 packs with 216 stickers are in the app, each with a see-through background', () async {
+  test('all packs are in the app, each sticker with a see-through background, and the animated ones move', () async {
     await s.load();
-    expect(s.packs.length, 24);
+    expect([for (final x in StickerSet.values) s.packsOf(x).length], [24, 24, 3]);
     final all = [for (final p in s.packs) ...s.of(p)];
-    expect(all.length, 216);
-    expect(all.map((x) => x.id).toSet().length, 216);
+    expect(all.length, 216 + 216 + 36);
+    expect(all.map((x) => x.id).toSet().length, all.length);
     for (final x in all) {
       expect(x.label, isNot('Sticker'));
       final b = await rootBundle.load(x.asset);
-      final img = (await (await ui.instantiateImageCodec(b.buffer.asUint8List(b.offsetInBytes, b.lengthInBytes))).getNextFrame()).image;
+      final codec = await ui.instantiateImageCodec(b.buffer.asUint8List(b.offsetInBytes, b.lengthInBytes));
+      expect(codec.frameCount, x.name.startsWith('motion_') ? 12 : s.moves(x) ? 20 : 1, reason: x.name);
+      final img = (await codec.getNextFrame()).image;
       final px = (await img.toByteData())!;
-      expect([img.width, img.height, px.getUint8(3), px.getUint8(px.lengthInBytes - 1)], [512, 512, 0, 0], reason: x.name);
+      expect([img.width, img.height, px.getUint8(3), px.getUint8(px.lengthInBytes - 1)], [img.height, x.name.startsWith('motion_') ? 256 : 512, 0, 0], reason: x.name);
       img.dispose();
     }
   });
 
   test('it is sent exactly as it is in the app', () async {
-    final x = s.of(s.packs[3]).first;
+    for (final x in [s.of(s.packs[3]).first, s.of(s.packsOf(StickerSet.motion)[2])[4], s.of(s.packsOf(StickerSet.duo)[2])[0]]) {
     final path = (await s.fileOf(x))!;
     final b = await rootBundle.load(x.asset);
     expect(File(path).readAsBytesSync(), b.buffer.asUint8List(b.offsetInBytes, b.lengthInBytes));
     expect(await s.fileOf(x), path);
+    // Saved to My stickers: the same file, still moving.
+    await StickerStore.instance.add(path);
+    expect(StickerStore.instance.mine.first, endsWith('.webp'));
+    expect(File(StickerStore.instance.mine.first).readAsBytesSync(), File(path).readAsBytesSync());
+    }
   });
 
   test('only real sticker names are taken from a message', () {
@@ -60,7 +68,7 @@ void main() {
     expect([s.liked(b), s.liked(a)], [true, false]);
     await s.like(b, false);
     expect(s.favourites, isEmpty);
-    for (final p in s.packs) {
+    for (final p in s.packs.take(6)) {
       for (final x in s.of(p)) {
         await s.used(x);
       }
@@ -71,7 +79,7 @@ void main() {
   testWidgets('pick a pack, hold to look, send', (t) async {
     final sent = <String?>[];
     await t.runAsync(() => s.load());
-    await t.pumpWidget(MaterialApp(theme: AppTheme.light(), home: Scaffold(body: SizedBox(height: 330, child: StickerPanel(onSend: (p, {pack}) => sent.add(pack), onCreate: () {})))));
+    await t.pumpWidget(MaterialApp(theme: AppTheme.light(), home: Scaffold(body: SizedBox(height: 400, child: StickerPanel(onSend: (p, {pack}) => sent.add(pack), onCreate: () {})))));
     await t.pumpAndSettle();
     await t.tap(find.bySemanticsLabel('Baatu Bolta Hai').first);
     await t.pumpAndSettle();
@@ -89,5 +97,12 @@ void main() {
     await t.pumpAndSettle();
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
     expect(sent, [x.name]);
+    // The animated ones have a place of their own.
+    await t.tap(find.text('Baatu & Lyra'));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('a:baatu_01.webp')), findsOneWidget);
+    await t.tap(find.text('Animated'));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('a:motion_1_1.webp')), findsOneWidget);
   });
 }

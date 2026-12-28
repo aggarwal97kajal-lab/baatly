@@ -1,3 +1,4 @@
+import 'emoji_motion.dart';
 import 'sticker_packs.dart';
 import 'web_link.dart';
 import 'downloads.dart';
@@ -264,6 +265,7 @@ class Messenger {
     unawaited(WebLink.instance.start(uid));
     unawaited(Downloads.instance.restore());
     unawaited(StickerPacks.instance.load());
+    unawaited(EmojiMotion.load());
     unawaited(_fetchWelcomes());
     unawaited(Assistant.catchUp());
     unawaited(DayProfile.instance.sync());

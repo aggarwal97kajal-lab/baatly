@@ -1,3 +1,4 @@
+import 'emoji_message.dart';
 import 'sticker_panel.dart';
 import '../settings/change_number.dart';
 import 'welcome_ui.dart';
@@ -531,7 +532,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void _sendSticker(String path, {String? pack}) {
     if (chat.isReal) {
       // 'bs': one that every BAATLY has, so it is there at once on their side too.
-      Messenger.instance.sendMedia(chat, path: path, kind: MsgKind.image, name: pack == null ? 'sticker.png' : 'sticker.webp', extra: {'stk': true, if (pack != null) 'bs': pack});
+      Messenger.instance.sendMedia(chat, path: path, kind: MsgKind.image, name: path.toLowerCase().endsWith('.webp') ? 'sticker.webp' : 'sticker.png', extra: {'stk': true, if (pack != null) 'bs': pack});
     } else {
       _sendMedia(path, MsgKind.image, name: 'sticker.png');
     }
@@ -2044,7 +2045,7 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
 
     final bare = !m.deleted &&
         ((m.kind == MsgKind.image && m.media?['stk'] == true) || (m.kind == MsgKind.text && m.media?['sr'] == null && m.media?['gq'] == null && m.media?['mention'] == null && isBigEmoji(m.text)));
-    if (bare && m.kind == MsgKind.text) content = Text(m.text.trim(), style: const TextStyle(fontSize: 56, height: 1.15));
+    if (bare && m.kind == MsgKind.text) content = EmojiMessage(key: ValueKey('emo_${m.id}'), id: m.id, text: m.text.trim(), fresh: DateTime.now().difference(m.time).inMinutes < 2, still: widget.selecting);
     final metaFg = bare ? bc.muted : fg;
     // Photo / video without a caption: time sits on the picture, like WhatsApp.
     final overlayMeta = !m.deleted &&

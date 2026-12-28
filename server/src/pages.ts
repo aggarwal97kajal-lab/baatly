@@ -1,5 +1,5 @@
 /** BAATLY's public pages: about, terms, privacy. Keep them true to what the server really stores. */
-const UPDATED = '27 December 2026';
+const UPDATED = '28 December 2026';
 
 const MARK = '<svg viewBox="0 0 36 64" width="24" height="42" aria-hidden="true"><path fill="#fff" d="M0 30.5V15.25a15.25 15.25 0 1 1 15.25 15.25zM0 64V48.75A15.25 15.25 0 0 1 15.25 33.5h5.5a15.25 15.25 0 0 1 0 30.5z"/></svg>';
 
@@ -44,6 +44,8 @@ const PRIVACY = `<h1>Privacy Policy</h1><p class="d">Last updated ${UPDATED}</p>
 <li><b>Channels</b>: posts there are public and are not end-to-end encrypted.</li>
 <li><b>Help requests and reports</b>: what you write to us, and messages someone chooses to send us with a report.</li></ul>
 <h2>Your contacts</h2><p>If you allow it, BAATLY sends the phone numbers from your phone book to our server to find who is here. We keep the matches, not the rest of the list.</p>
+<h2>BAATLY Web</h2><p>If you link a computer, your phone sends it your key and recent chats, encrypted so that only that browser can open them. We pass this on without being able to read it. We keep the browser's name, when it was linked and when it was last used. We remove the encrypted history as soon as the browser has it, or after 7 days.</p>
+<p>A copy of your chats is kept, encrypted, in that browser until you log it out. Locked chats, chats in vanish mode and chats where sharing is stopped stay on your phone. Log a computer out any time in Settings, Linked devices. It is logged out by itself after 30 days without use, or if your phone is away for 14 days.</p>
 <h2>How long</h2><p>Encrypted messages wait on our server until they are delivered, then they are removed. Messages nobody collects go after 60 days, call records after 30. Encrypted photos and files stay up to 30 days, so they can still be downloaded. Stories go after 24 hours. Profile and account details stay until you change or delete them.</p>
 <h2>Who helps us</h2><p>These companies handle some data so that BAATLY works. We don't sell your data and there are no ads.</p>
 <ul><li>Cloudflare: our server and storage</li><li>Google: notifications (who wrote to you, and the message still encrypted), and your backup if you choose Google Drive</li>

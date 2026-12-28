@@ -612,7 +612,7 @@ function bubble(c, m, first) {
     if (text.trim()) inside.push(words(text));
   }
   const e = h('div.m', {},
-    h('div.b', {}, inside, h('footer', {}, m.x && !m.dl && icon('timer', 14), md.ed && !m.dl && 'Edited', clock(m.at), tick(m)), rxs(m)),
+    h('div.b', {}, inside, h('footer', {}, m.x && !m.dl && icon('timer', 14), md.ed && !m.dl && h('span', {}, 'Edited'), h('span', {}, clock(m.at)), tick(m)), rxs(m)),
     !m.dl && !m.bad && acts(c, m));
   e.classList.toggle('me', !!m.me);
   e.classList.toggle('gap', first);

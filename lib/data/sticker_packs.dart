@@ -12,8 +12,19 @@ import 'stickers.dart';
 /// APK, so nothing is downloaded for them.
 class StickerPack {
   final String name;
+  final StickerSet set;
   final List<String> files, labels;
-  const StickerPack(this.name, this.files, this.labels);
+  const StickerPack(this.name, this.set, this.files, this.labels);
+}
+
+/// The three kinds that come with BAATLY.
+enum StickerSet {
+  still('Stickers', 'assets/baatly_stickers/', 'packs.json'),
+  motion('Animated', 'assets/baatly_motion/', 'motion.json'),
+  duo('Baatu & Lyra', 'assets/baatly_duo/', 'duo.json');
+
+  final String title, folder, list;
+  const StickerSet(this.title, this.folder, this.list);
 }
 
 /// One sticker in the panel. [id] says where it is: 'a:' in the app, 'm:' one of mine, 'b:' an emoji sticker.
@@ -30,22 +41,28 @@ class StickerPacks extends ChangeNotifier {
   StickerPacks._();
   static final instance = StickerPacks._();
 
-  static const folder = 'assets/baatly_stickers/';
   static const _maxRecent = 40;
-  static String assetOf(String file) => '$folder$file';
+  static String assetOf(String file) => '${instance._where[file]?.folder ?? StickerSet.still.folder}$file';
+  bool moves(Stk s) => s.inApp && _where[s.name] != StickerSet.still;
 
   List<StickerPack> packs = [];
   List<String> recent = [], favourite = [];
   final _labels = <String, String>{};
+  final _where = <String, StickerSet>{};
   Future<void>? _loading;
 
   Future<void> load() => _loading ??= _load();
   Future<void> _load() async {
     try {
-      final raw = jsonDecode(await rootBundle.loadString('${folder}packs.json')) as List;
-      packs = [for (final p in raw.cast<Map>()) StickerPack('${p['name']}', [for (final f in p['files'] as List) '$f'], [for (final l in p['labels'] as List) '$l'])];
+      final all = <StickerPack>[];
+      for (final set in StickerSet.values) {
+        final raw = jsonDecode(await rootBundle.loadString('${set.folder}${set.list}')) as List;
+        all.addAll([for (final p in raw.cast<Map>()) StickerPack('${p['name']}', set, [for (final f in p['files'] as List) '$f'], [for (final l in p['labels'] as List) '$l'])]);
+      }
+      packs = all;
       for (final p in packs) {
         for (var i = 0; i < p.files.length; i++) {
+          _where[p.files[i]] = p.set;
           _labels[p.files[i]] = i < p.labels.length ? p.labels[i] : p.name;
         }
       }
@@ -59,10 +76,10 @@ class StickerPacks extends ChangeNotifier {
   }
 
   /// Is this one of the app's own? Someone else's phone says so in a message, so it is checked.
-  static final _file = RegExp(r'^\d{2}_[a-z_]{2,40}_[1-9]\.webp$');
-  static String? known(Object? file) => file is String && _file.hasMatch(file) && instance._labels.containsKey(file) ? file : null;
+  static String? known(Object? file) => file is String && instance._where.containsKey(file) ? file : null;
 
   Stk _stk(String id) => Stk(id, id.startsWith('a:') ? _labels[id.substring(2)] ?? 'Sticker' : 'Sticker');
+  List<StickerPack> packsOf(StickerSet set) => [for (final p in packs) if (p.set == set) p];
   List<Stk> of(StickerPack p) => [for (final f in p.files) _stk('a:$f')];
   List<Stk> get mine => [for (final p in StickerStore.instance.mine) Stk('m:${p.split('/').last}', 'My sticker')];
   List<Stk> get emoji => [for (final p in StickerStore.instance.builtIn) Stk('b:${p.split('/').last}', 'Emoji sticker')];
@@ -90,7 +107,7 @@ class StickerPacks extends ChangeNotifier {
     await (await SharedPreferences.getInstance()).setStringList('stk_recent', recent);
   }
 
-  /// A file to send. The artwork goes out exactly as it is in the app (WebP with its see-through background).
+  /// A file to send. The artwork goes out exactly as it is in the app: WebP, see-through, and still moving if it does.
   Future<String?> fileOf(Stk s) async {
     if (!s.inApp) return pathOf(s);
     final f = File('${(await getApplicationDocumentsDirectory()).path}/stickers/baatly_v1/${s.name}');

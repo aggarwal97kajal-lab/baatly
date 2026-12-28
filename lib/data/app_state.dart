@@ -92,6 +92,8 @@ class AppState extends ChangeNotifier {
   int undoSeconds = 0;
   /// Little scenes for "Good night" and the like.
   bool livingMessages = true;
+  /// Emoji sent on their own move.
+  bool movingEmoji = true;
   // Notifications
   bool notifMessages = true;
   bool notifGroups = true;
@@ -304,6 +306,7 @@ class AppState extends ChangeNotifier {
       keepArchived = p.getBool('keepArchived') ?? true;
       undoSeconds = p.getInt('undoSeconds') ?? 0;
       livingMessages = p.getBool('livingMessages') ?? true;
+      movingEmoji = p.getBool('movingEmoji') ?? true;
       notifMessages = p.getBool('n_msgs') ?? true;
       notifGroups = p.getBool('n_groups') ?? true;
       notifPreview = p.getBool('n_preview') ?? true;
@@ -353,6 +356,7 @@ class AppState extends ChangeNotifier {
     p.setBool('keepArchived', keepArchived);
     p.setInt('undoSeconds', undoSeconds);
     p.setBool('livingMessages', livingMessages);
+    p.setBool('movingEmoji', movingEmoji);
     p.setBool('n_msgs', notifMessages);
     p.setBool('n_groups', notifGroups);
     p.setBool('n_preview', notifPreview);

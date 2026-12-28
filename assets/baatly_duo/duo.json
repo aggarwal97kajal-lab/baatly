@@ -1,0 +1,95 @@
+[
+  {
+    "name": "Baatu Solo",
+    "labels": [
+      "Oye sun!",
+      "Chai piyoge?",
+      "Hasi aa gayi",
+      "Sorry yaar",
+      "Kya baat!",
+      "Raaste mein",
+      "Bas ab!",
+      "Typing...",
+      "Party meri",
+      "Hain?!",
+      "Ji haan",
+      "Sone do"
+    ],
+    "files": [
+      "baatu_01.webp",
+      "baatu_02.webp",
+      "baatu_03.webp",
+      "baatu_04.webp",
+      "baatu_05.webp",
+      "baatu_06.webp",
+      "baatu_07.webp",
+      "baatu_08.webp",
+      "baatu_09.webp",
+      "baatu_10.webp",
+      "baatu_11.webp",
+      "baatu_12.webp"
+    ]
+  },
+  {
+    "name": "Lyra Solo",
+    "labels": [
+      "Hello ji",
+      "Haaye!",
+      "Mwah!",
+      "Thank you",
+      "Katti!",
+      "Please na",
+      "Sun rahi hoon",
+      "Shhh...",
+      "Miss you",
+      "Jeet gayi!",
+      "Ek selfie?",
+      "Sweet dreams"
+    ],
+    "files": [
+      "lyra_01.webp",
+      "lyra_02.webp",
+      "lyra_03.webp",
+      "lyra_04.webp",
+      "lyra_05.webp",
+      "lyra_06.webp",
+      "lyra_07.webp",
+      "lyra_08.webp",
+      "lyra_09.webp",
+      "lyra_10.webp",
+      "lyra_11.webp",
+      "lyra_12.webp"
+    ]
+  },
+  {
+    "name": "Baatu & Lyra Together",
+    "labels": [
+      "Jadoo ki jhappi",
+      "Chai date",
+      "High five!",
+      "Maan jao na",
+      "Love you",
+      "Ek secret...",
+      "Saath saath",
+      "Happy birthday",
+      "Baarish aur hum",
+      "Photo please!",
+      "Tu bhi na!",
+      "Good night"
+    ],
+    "files": [
+      "together_01.webp",
+      "together_02.webp",
+      "together_03.webp",
+      "together_04.webp",
+      "together_05.webp",
+      "together_06.webp",
+      "together_07.webp",
+      "together_08.webp",
+      "together_09.webp",
+      "together_10.webp",
+      "together_11.webp",
+      "together_12.webp"
+    ]
+  }
+]

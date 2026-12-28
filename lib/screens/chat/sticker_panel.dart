@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,7 +8,8 @@ import '../../data/sticker_packs.dart';
 import '../../data/stickers.dart';
 import '../../theme/app_theme.dart';
 
-/// Stickers under the keyboard: recent, favourites, mine, then the packs. Tap a pack above, or swipe.
+/// Stickers under the keyboard: still ones, animated ones, and Baatu & Lyra. In each: recent, favourites, mine, then the packs.
+/// Tap a pack above, or swipe.
 class StickerPanel extends StatefulWidget {
   /// [pack]: the file's name in the app, if it is one of its own.
   final void Function(String path, {String? pack}) onSend;
@@ -23,6 +25,7 @@ class _StickerPanelState extends State<StickerPanel> {
   final _strip = ScrollController();
   PageController? _pages;
   int _at = 0;
+  static StickerSet _set = StickerSet.still; // where I was, until BAATLY is closed
   bool _busy = false;
 
   @override
@@ -65,6 +68,15 @@ class _StickerPanelState extends State<StickerPanel> {
   }
 
   Stk? _later;
+
+  void _pick(StickerSet x) {
+    if (_set == x) return;
+    final at = _at;
+    setState(() => _set = x);
+    // Recent, favourites and mine are the same everywhere.
+    if (at > 2) _pages!.jumpToPage(3);
+    if (_strip.hasClients) _strip.jumpTo(0);
+  }
 
   void _show(int i) {
     if (_later != null) _packs.used(_later!);
@@ -165,17 +177,38 @@ class _StickerPanelState extends State<StickerPanel> {
         listenable: Listenable.merge([StickerStore.instance, _packs]),
         builder: (context, _) {
           if (_pages == null) return const SizedBox.expand();
-          final packs = _packs.packs;
+          final packs = _packs.packsOf(_set), still = _set == StickerSet.still;
           final tabs = <(String, Widget)>[
             ('Recent', Icon(Icons.schedule_rounded, size: 25, color: _at == 0 ? context.primary : bc.muted)),
             ('Favourites', Icon(_at == 1 ? Icons.star_rounded : Icons.star_outline_rounded, size: 27, color: _at == 1 ? context.primary : bc.muted)),
             ('My stickers', Icon(Icons.add_photo_alternate_outlined, size: 25, color: _at == 2 ? context.primary : bc.muted)),
-            for (final p in packs) (p.name, Image.asset(StickerPacks.assetOf(p.files.first), width: 36, height: 36, cacheWidth: 110)),
-            ('Emoji', const Text('😂', style: TextStyle(fontSize: 26))),
+            for (final p in packs) (p.name, StillSticker(StickerPacks.assetOf(p.files.first), size: 38)),
+            if (still) ('Emoji', const Text('😂', style: TextStyle(fontSize: 26))),
           ];
           return Column(children: [
             SizedBox(
-              height: 56,
+              height: 48,
+              child: Row(children: [
+                const SizedBox(width: 10),
+                for (final x in StickerSet.values)
+                  Semantics(
+                    selected: x == _set,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 38),
+                        padding: const EdgeInsets.symmetric(horizontal: 15),
+                        backgroundColor: x == _set ? context.primary.withOpacity(0.14) : null,
+                        foregroundColor: x == _set ? context.primary : bc.muted,
+                        textStyle: const TextStyle(fontFamily: 'Geist', fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
+                      onPressed: () => _pick(x),
+                      child: Text(x.title),
+                    ),
+                  ),
+              ]),
+            ),
+            SizedBox(
+              height: 52,
               child: ListView.builder(
                 controller: _strip,
                 scrollDirection: Axis.horizontal,
@@ -237,4 +270,41 @@ class _StickerPanelState extends State<StickerPanel> {
       ),
     );
   }
+}
+
+/// The first picture of a sticker, also of one that moves: a row of small moving ones would be too much.
+class StillSticker extends StatefulWidget {
+  final String asset;
+  final double size;
+  const StillSticker(this.asset, {super.key, required this.size});
+  static final _done = <String, ui.Image>{};
+  @override
+  State<StillSticker> createState() => _StillStickerState();
+}
+
+class _StillStickerState extends State<StillSticker> {
+  @override
+  void initState() {
+    super.initState();
+    if (StillSticker._done[widget.asset] == null) _load();
+  }
+
+  @override
+  void didUpdateWidget(StillSticker old) {
+    super.didUpdateWidget(old);
+    if (StillSticker._done[widget.asset] == null) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final b = await rootBundle.load(widget.asset);
+      final codec = await ui.instantiateImageCodec(b.buffer.asUint8List(b.offsetInBytes, b.lengthInBytes), targetWidth: 114);
+      StillSticker._done[widget.asset] = (await codec.getNextFrame()).image;
+      codec.dispose();
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(dimension: widget.size, child: RawImage(image: StillSticker._done[widget.asset], fit: BoxFit.contain));
 }

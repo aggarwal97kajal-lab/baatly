@@ -68,6 +68,13 @@ class ChatsSettingsScreen extends StatelessWidget {
             value: s.livingMessages,
             onChanged: (v) => s.toggle(() => s.livingMessages = v),
           ),
+          SwitchListTile(
+            secondary: const Icon(Icons.emoji_emotions_outlined),
+            title: const Text('Animated emoji'),
+            subtitle: const Text('One to three emoji on their own move, and some pairs play together. Artwork: Google Noto, CC BY 4.0'),
+            value: s.movingEmoji,
+            onChanged: (v) => s.toggle(() => s.movingEmoji = v),
+          ),
           const SectionLabel('Tools'),
           ListTile(
             leading: const Icon(Icons.bolt_rounded),
