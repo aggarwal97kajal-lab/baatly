@@ -309,11 +309,11 @@ function short(m, c) {
 }
 function tick(m, s = 17) {
   if (!m.me || m.dl) return null;
-  const i = m.err ? 'error' : ['schedule', 'done', 'done_all', 'done_all'][m.s ?? 0];
+  const now = core.tickOf(m), i = m.err ? 'error' : ['schedule', 'done', 'done_all', 'done_all'][now];
   const e = icon(i, s, m.s === 3 ? 'read' : '');
   e.setAttribute('aria-hidden', 'false');
   e.setAttribute('role', 'img');
-  e.setAttribute('aria-label', m.err ? 'Not sent' : ['Sending', 'Sent', 'Delivered', 'Read'][m.s ?? 0]);
+  e.setAttribute('aria-label', m.err ? 'Not sent' : ['Sending', 'Sent', 'Delivered', 'Read'][now]);
   return e;
 }
 const typingText = (c) => {
@@ -368,7 +368,7 @@ function side() {
   const out = l.map((c) => {
     const hit = find && !c.name?.toLowerCase().includes(find) ? c.msgs.findLast((m) => !m.dl && m.k !== 4 && m.t.toLowerCase().includes(find)) : null;
     const m = hit ?? c.msgs.at(-1), ty = !hit && typingText(c), un = c.unread > 0 && st.open !== c.id;
-    const sig = JSON.stringify([c.name, c.pinned, muted(c), un && c.unread, st.open === c.id, ty, m?.id, m && short(m, c), m?.s, m?.err, m && shortDay(m.at), core.face(c.gid ?? c.peer ?? c.id, c.pv, !!c.gid), core.closed(c)]);
+    const sig = JSON.stringify([c.name, c.pinned, muted(c), un && c.unread, st.open === c.id, ty, m?.id, m && short(m, c), m && core.tickOf(m), m?.err, m && shortDay(m.at), core.face(c.gid ?? c.peer ?? c.id, c.pv, !!c.gid), core.closed(c)]);
     const have = rows.get(c.id);
     if (have?.sig === sig) return have.e;
     const words = core.closed(c) ? 'Only on your phone' : m ? `${c.gid && !m.me && m.f && m.k !== 4 ? core.nameOf(m.f, c) + ': ' : ''}${short(m, c)}` : '';
@@ -481,6 +481,8 @@ function frameChat(c) {
       }
     },
   });
+  const seen = ui.box;
+  new ResizeObserver(() => atEnd && (seen.scrollTop = seen.scrollHeight)).observe(seen); // a panel opened, or the window changed
   ui.down = h('button.down', { hidden: true, 'aria-label': 'Go to the newest message', onclick: () => ((atEnd = true), (ui.box.scrollTop = ui.box.scrollHeight)) }, icon('keyboard_arrow_down', 28));
   ui.write = h('div.write', {}, no ? h('p.no', {}, no) : null);
   ui.pane.replaceChildren(head, ui.box, ui.down, ui.write);
@@ -501,8 +503,9 @@ function composer(c) {
     },
   }));
   const pick = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => (offer(c, [...pick.files]), (pick.value = '')) });
+  const panel = h('div.under', { hidden: true }), faces = h('button.icon', { 'aria-label': 'Emoji and stickers', title: 'Emoji and stickers', onclick: () => ((panel.hidden = !panel.hidden), faces.replaceChildren(icon(panel.hidden ? 'mood' : 'keyboard', 25)), !panel.hidden && !panel.firstChild && pickers(panel, c, text)) }, icon('mood', 25));
   const quote = h('div'), send = h('button.round.go', { onclick: () => (text.value.trim() ? go() : record(c, line, text)) });
-  const line = h('div.line', {}, h('button.round', { 'aria-label': 'Send a file or photo', title: 'Send a file or photo', onclick: () => pick.click() }, icon('add', 27)), h('div.box', {}, text), send, pick);
+  const line = h('div.line', {}, h('button.round', { 'aria-label': 'Send a file or photo', title: 'Send a file or photo', onclick: () => pick.click() }, icon('add', 27)), h('div.box', {}, text, faces), send, pick);
   const fit = () => {
     text.style.height = '47px';
     text.style.height = `${Math.min(160, text.scrollHeight)}px`;
@@ -523,7 +526,7 @@ function composer(c) {
     fit();
     text.focus();
   };
-  ui.write.replaceChildren(quote, line);
+  ui.write.replaceChildren(quote, line, panel);
   over();
   fit();
   text.focus();
@@ -547,7 +550,7 @@ function messages(c) {
     const who = m.k === 4 ? 'sys' : m.me ? 'me' : m.f ?? c.peer, first = who !== last;
     last = who;
     const url = core.ready(m);
-    const sig = JSON.stringify([m.t, m.s, m.md && { ...m.md, thumb: 0 }, m.r, m.rx, m.dl, m.err, m.p === undefined ? null : Math.round(m.p * 100), m.busy, m.shown, first, !!url, c.gid && !m.me && core.nameOf(who, c)]);
+    const sig = JSON.stringify([m.t, core.tickOf(m), m.s > 0, m.md && { ...m.md, thumb: 0 }, m.r, m.rx, m.dl, m.err, m.p === undefined ? null : Math.round(m.p * 100), m.shown, first, !!url, c.gid && !m.me && core.nameOf(who, c)]);
     const have = bubbles.get(m.id);
     out.push(have?.sig === sig ? have.e : remember(m.id, bubble(c, m, first), sig));
   }
@@ -841,6 +844,46 @@ addEventListener('drop', (e) => {
   const c = st.chats.get(st.open);
   if (c && !core.closed(c)) offer(c, [...e.dataTransfer.files]);
 });
+
+// ------------------------------------------------------------------ emoji and stickers
+const FACES = '😀 😃 😄 😁 😆 😅 😂 🤣 🥲 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😋 😛 😜 🤪 🤨 🧐 🤓 😎 🥳 😏 😒 😞 😔 😟 😕 🙁 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 🤗 🤔 🤭 🤫 😶 😐 😑 😬 🙄 😯 😮 😴 🤤 🤐 🤢 🤧 😷 🤒 🤑 😈 👻 💀 👍 👎 👌 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ✋ 👋 🤝 👏 🙌 🙏 💪 ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💕 💖 💘 💯 💥 💫 🔥 ✨ ⭐ 🌙 ☀️ 🌧️ 🌈 🌹 🌸 🌻 🎉 🎊 🎂 🎁 🎈 🏆 🏏 ⚽ 🎵 ☕ 🍕 🍔 🍟 🍿 🍩 🍫 🍎 🥭 🍺 🥂 🚀 ✈️ 🚗 🏍️ 🏠 💼 💰 💸 📱 💻 📞 📷 📌 ✅ ❌ ❓ ❗ 🇮🇳 🪔 🎆 👑 💍 🐶 🐱 🐼 🦁 🐵 🦋'.split(' ');
+let packs; // [title, folder, [{ name, labels, files }]]
+const loadPacks = async () =>
+  (packs ??= await Promise.all([['Stickers', 'still'], ['Animated', 'motion'], ['Baatu & Lyra', 'duo']].map(async ([t, f]) => {
+    const r = await fetch(`/stickers/${f}/list.json`);
+    if (!r.ok) throw new Error('no stickers');
+    return [t, f, await r.json()];
+  })).catch((e) => ((packs = null), Promise.reject(e))));
+
+function pickers(box, c, text) {
+  let tab = 0, at = 0;
+  const top = h('div.kinds', { role: 'tablist' }), strip = h('div.packs', {}), grid = h('div.grid', {});
+  const add = (e) => {
+    text.setRangeText(e, text.selectionStart, text.selectionEnd, 'end');
+    text.dispatchEvent(new Event('input'));
+  };
+  const draw = async () => {
+    top.replaceChildren(...['Emoji', 'Stickers', 'Animated', 'Baatu & Lyra'].map((t, i) => h('button' + (i === tab ? '.on' : ''), { role: 'tab', 'aria-selected': String(i === tab), onclick: () => ((tab = i), (at = 0), draw()) }, t)));
+    grid.className = tab ? 'grid big' : 'grid';
+    strip.hidden = !tab;
+    if (!tab) return grid.replaceChildren(...FACES.map((e) => h('button', { 'aria-label': e, onclick: () => add(e) }, e)));
+    const mine = tab;
+    let all;
+    try {
+      all = (await loadPacks())[tab - 1][2];
+    } catch {
+      return grid.replaceChildren(h('p.none', {}, "Couldn't load the stickers. Check your internet."));
+    }
+    if (mine !== tab) return;
+    strip.replaceChildren(...all.map((p, i) => h('button' + (i === at ? '.on' : ''), { 'aria-label': p.name, title: p.name, onclick: () => ((at = i), draw()) }, h('img', { src: core.stickerUrl(p.files[0]), alt: '', loading: 'lazy' }))));
+    grid.replaceChildren(...all[at].files.map((f, i) => h('button', { 'aria-label': all[at].labels[i], title: all[at].labels[i], onclick: () => {
+      atEnd = true;
+      core.send(c, '', { type: 'image', stk: true, bs: f, name: 'sticker.webp', mime: 'image/webp' });
+    } }, h('img', { src: core.stickerUrl(f), alt: '' }))));
+  };
+  box.replaceChildren(top, strip, grid);
+  draw();
+}
 
 async function record(c, line, text) {
   const type = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/ogg;codecs=opus'].find((t) => window.MediaRecorder?.isTypeSupported(t));

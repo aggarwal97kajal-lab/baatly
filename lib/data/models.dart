@@ -62,6 +62,8 @@ class Message {
   bool leaving = false;
   /// Sent to me as a spoiler and not tapped yet: shown nowhere but blurred in its chat.
   bool get hidden => !fromMe && media?['sp'] == true && media?['shown'] != true;
+  /// It didn't get through at once: now it really is waiting (not saved).
+  bool late = false;
   /// Stopped by a tap just now, so not a failure to report (not saved).
   bool stopped = false;
   /// Goes on where it was after a pause. Smaller files are quick and simply start again.

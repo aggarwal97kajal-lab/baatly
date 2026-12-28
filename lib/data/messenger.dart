@@ -85,6 +85,9 @@ class Messenger {
   final Map<String, Peer> _peers = {};
   IOWebSocketChannel? _ws;
   bool _wsReady = false;
+
+  /// The phone has internet, as far as it knows. A message that doesn't get through after all is marked [Message.late].
+  bool get live => _wsReady || _netKey != ConnectivityResult.none.name;
   final _acks = <String, Completer<bool>>{};
 
   /// Sends a message over the open socket (fast: no new request, the server
@@ -1441,7 +1444,7 @@ class Messenger {
         chat.topicById(m.topic)?.unread++;
       }
       _s.changed();
-      await _saveNow();
+      // The ticks first: saving takes a moment in a phone with many messages. The server keeps this one until it is saved.
       if (failed) {
         // No receipt: it hasn't been read.
       } else if (open && _s.readReceipts && !chat.request) {
@@ -1450,6 +1453,7 @@ class Messenger {
       } else {
         unawaited(_receipt(from, [msgId], 'delivered', group: gid));
       }
+      await _saveNow();
       if (!failed) _maybeAutoReply(chat, m, from);
     }
     // Unreadable: leave it on the server and retry on later syncs, for 3 days.
@@ -1884,13 +1888,20 @@ class Messenger {
       if (m.kind == MsgKind.capsule) unawaited(_sealCapsule(chat, m).then((_) {}, onError: (_) {}));
       return;
     }
+    m.late = false;
+    final wait = Timer(const Duration(seconds: 6), () {
+      if (m.status != MsgStatus.sending) return;
+      m.late = true;
+      _s.changed();
+    });
     if (_canHold(m)) {
       (m.media ??= {})['un'] = DateTime.now().millisecondsSinceEpoch + _s.undoSeconds * 1000;
       _s.changed();
     }
     try {
       if (m.kind == MsgKind.capsule) await _sealCapsule(chat, m);
-      if (m.kind != MsgKind.capsule && _fileKinds.contains(m.kind) && m.media?['id'] == null) {
+      // One of BAATLY's own stickers is on every phone already: only its name goes, like a text.
+      if (m.kind != MsgKind.capsule && _fileKinds.contains(m.kind) && m.media?['id'] == null && StickerPacks.known(m.media?['bs']) == null) {
         await _uploadMedia(m);
       }
       final ttl = m.expiresAt == null ? 0 : m.expiresAt!.difference(m.time).inSeconds;
@@ -1906,6 +1917,8 @@ class Messenger {
       final ok = await _sendPayload(chat, m.id, payload);
       if (!ok) {
         // They have no key yet: their phone may still be setting BAATLY up. Not for ever, though.
+        m.late = true;
+        _s.changed();
         if (chat.left) {
           _failed(m, _whyNot('NOT_IN_GROUP'));
         } else if (DateTime.now().difference(m.time) > const Duration(days: 1)) {
@@ -1919,7 +1932,11 @@ class Messenger {
       _failed(m, 'The file is no longer on this phone.');
     } catch (e) {
       // No connection: stays "sending" (clock icon) and goes out when it's back.
+      m.late = true;
+      _s.changed();
       if (_forGood(e)) _failed(m, (e as ApiException).message);
+    } finally {
+      wait.cancel();
     }
   }
 
@@ -1940,6 +1957,7 @@ class Messenger {
       !_held.contains(m.id) &&
       m.status == MsgStatus.sending &&
       _holdable.contains(m.kind) &&
+      m.media?['stk'] != true &&
       m.media?['auto'] != true &&
       m.media?['live'] != true &&
       DateTime.now().difference(m.time).inSeconds.abs() < 3;
@@ -2259,7 +2277,7 @@ class Messenger {
   /// A photo/video is uploaded once and shared by all copies.
   Future<void> _deliverBroadcast(Chat chat, Message m) async {
     try {
-      if (_fileKinds.contains(m.kind) && m.media?['id'] == null) await _uploadMedia(m);
+      if (_fileKinds.contains(m.kind) && m.media?['id'] == null && StickerPacks.known(m.media?['bs']) == null) await _uploadMedia(m);
     } catch (_) {
       return; // stays "sending"
     }
@@ -3555,6 +3573,15 @@ class Messenger {
     final md = m.media!;
     final size = (md['size'] as int?) ?? 0;
     if (md['stk'] == true) {
+      final own = StickerPacks.known(md['bs']);
+      if (own != null) {
+        // It came with the app. A file of it, for saving, forwarding and the chat bubble.
+        try {
+          m.mediaPath = await StickerPacks.instance.fileOf(Stk('a:$own', ''));
+          _s.changed();
+        } catch (_) {}
+        return;
+      }
       await downloadMedia(m);
       return;
     }

@@ -32,3 +32,6 @@ GoogleService-Info.plist
 
 # Local Cloudflare tools
 .wrangler/
+
+# Copied from assets/ by website/stickers.sh
+website/public/stickers/

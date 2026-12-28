@@ -215,6 +215,41 @@ try {
   await page.getByLabel('Download ../x.html').click();
   assert.equal((await d2).suggestedFilename(), '_x.html');
 
+  step('A sticker: there at once, on both sides, and nothing is uploaded');
+  await page.getByLabel('Emoji and stickers').click();
+  await page.getByRole('button', { name: '🎉', exact: true }).click();
+  assert.equal(await page.locator('textarea').inputValue(), '🎉');
+  await page.locator('textarea').fill('');
+  await page.getByRole('tab', { name: 'Baatu & Lyra' }).click();
+  await page.getByLabel('Chai piyoge?').waitFor();
+  await shot('14-stickers');
+  let uploads = 0;
+  page.on('request', (r) => r.url().includes('/v1/media') && r.method() === 'POST' && uploads++);
+  const t0 = Date.now();
+  await page.getByLabel('Chai piyoge?').click();
+  await page.locator('.m.me').last().getByLabel('Sent').waitFor();
+  const seen = Date.now() - t0;
+  const stk = (await rakesh.next('msg', (e) => e.plain.md?.stk)).plain.md;
+  console.log(`  tick after ${seen} ms, with them after ${Date.now() - t0} ms`);
+  assert.deepEqual([stk.bs, stk.id, uploads], ['baatu_02.webp', undefined, 0]);
+  await rakesh.send(me.id, { t: '', md: { type: 'image', stk: true, bs: 'motion_3_2.webp', name: 'sticker.webp', mime: 'image/webp' } });
+  await page.locator('.m:not(.me) img.stk[src="/stickers/motion/motion_3_2.webp"]').waitFor();
+  assert.equal(await page.locator('.m:not(.me) img.stk').evaluate((i) => i.decode().then(() => i.naturalWidth)), 256);
+  await rakesh.send(me.id, { t: '', md: { type: 'image', stk: true, bs: '../../js/core.js' } });
+  await wait(500);
+  assert.equal(await page.locator('img[src*="core.js"]').count(), 0);
+  await page.getByLabel('Emoji and stickers').click();
+
+  step('Text: a tick at once, no clock while there is internet');
+  await page.locator('textarea').fill('Turant');
+  await page.evaluate(() => {
+    window.clocks = 0;
+    new MutationObserver(() => (window.clocks += document.querySelectorAll('.msgs [aria-label="Sending"]').length)).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.keyboard.press('Enter');
+  await rakesh.next('msg', (e) => e.plain.t === 'Turant');
+  assert.equal(await page.evaluate(() => window.clocks), 0);
+
   step('A voice message');
   await page.getByLabel('Record a voice message').click();
   await text('Recording');
@@ -229,6 +264,9 @@ try {
   await text('GST return file ho gaya');
   await page.locator('textarea').fill('Sabko badhai 🎉');
   await page.keyboard.press('Enter');
+  rakesh.got = rakesh.got.filter((e) => e.type !== 'receipt');
+  await rakesh.send(me.id, { t: 'Dekha?' });
+  await rakesh.next('receipt', (e) => e.status === 'delivered');
   for (const p of [rakesh, neha]) {
     const e = await p.next('msg', (e) => e.group === group.id);
     assert.equal(e.plain.t, 'Sabko badhai 🎉');

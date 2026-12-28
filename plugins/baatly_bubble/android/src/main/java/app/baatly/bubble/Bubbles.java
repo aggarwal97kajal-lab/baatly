@@ -45,6 +45,15 @@ class Bubbles {
     private static final int MOST = 5;
 
     final Context ctx;
+
+    boolean online() {
+        try {
+            return ((android.net.ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE)).getActiveNetwork() != null;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
     final WindowManager wm;
     final float dp;
     final List<Chat> chats = new ArrayList<>(); // newest first

@@ -3,7 +3,7 @@ name: Deploy server
 on:
   push:
     branches: [main]
-    paths: ["server/**", "website/**", ".github/workflows/deploy-server.yml"]
+    paths: ["server/**", "website/**", "assets/baatly_*/**", ".github/workflows/deploy-server.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -114,7 +114,9 @@ jobs:
       # BAATLY Web, after the server it talks to. If it fails, the site that is live stays.
       - name: Deploy the website
         if: steps.cf.outputs.ok == 'true'
-        run: npx wrangler deploy --config ../website/wrangler.toml
+        run: |
+          sh ../website/stickers.sh
+          npx wrangler deploy --config ../website/wrangler.toml
       - name: Check the website
         if: steps.cf.outputs.ok == 'true'
         run: |

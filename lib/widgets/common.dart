@@ -1,3 +1,4 @@
+import '../data/messenger.dart';
 import 'dart:io';
 
 import 'dart:math' as math;
@@ -137,6 +138,14 @@ class Ticks extends StatelessWidget {
         return Icon(Icons.done_all_rounded, size: 15, color: readColor);
     }
   }
+}
+
+/// The tick to show for [m]. With internet a message is on its way the moment it is written, so it has
+/// its tick at once. The clock is for one that really waits: no internet, or it didn't get through.
+MsgStatus tickOf(Message m) {
+  if (m.status != MsgStatus.sending || m.late || m.error != null || m.media?['un'] != null) return m.status;
+  final upload = m.media?['id'] == null && const {MsgKind.image, MsgKind.video, MsgKind.voice, MsgKind.doc}.contains(m.kind) && m.media?['stk'] != true;
+  return !upload && Messenger.instance.live && DateTime.now().difference(m.time).inSeconds.abs() < 30 ? MsgStatus.sent : MsgStatus.sending;
 }
 
 /// Animated three-dot typing indicator.
