@@ -1,3 +1,6 @@
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/material.dart';
+import 'package:baatly/screens/chat/undo_pill.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -21,6 +24,21 @@ void main() {
     for (final t in ['Sorry, I am in a meeting', 'Good night, call me tomorrow', 'I miss you at work, bro said no', 'love', 'happy', '', '❤️', 'no sorry', 'Kal chai piyoge kya']) {
       expect(LivingMessages.of(t), null, reason: t);
     }
+  });
+
+  testWidgets('Undo time: the tapped choice stays, also when the whole app redraws', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final s = AppState.instance..undoSeconds = 0;
+    // Like the app: everything is built again, with a new theme, on every change.
+    await t.pumpWidget(ListenableBuilder(listenable: s, builder: (_, __) => MaterialApp(theme: ThemeData(cardColor: Color(0xFF000000 + s.undoSeconds)), home: const UndoTimeScreen())));
+    for (final (i, v) in UndoTimeScreen.choices.indexed) {
+      await t.tap(find.text(UndoTimeScreen.label(v)));
+      await t.pumpAndSettle();
+      expect(s.undoSeconds, v);
+      final on = [for (final x in t.widgetList<Icon>(find.byType(Icon))) if (x.icon == Icons.radio_button_checked_rounded || x.icon == Icons.radio_button_off_rounded) x.icon == Icons.radio_button_checked_rounded];
+      expect(on, [for (var k = 0; k < 4; k++) k == i]);
+    }
+    s.undoSeconds = 0;
   });
 
   test('A scene plays once, and only for something fresh', () {

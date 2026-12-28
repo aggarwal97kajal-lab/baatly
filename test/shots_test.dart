@@ -179,7 +179,7 @@ void main() {
     return ChatScreen(chat: rk([say('1', 'Send me the price list', false), say('2', 'The price is Rs 45,000 per month', true, ago: 0, md: {'un': DateTime.now().millisecondsSinceEpoch + 10000, 'uq': 1}, st: MsgStatus.sending)]));
   });
   one('undo_dark', () => ChatScreen(chat: rk([say('1', 'Send me the price list', false), say('2', 'The price is Rs 45,000 per month', true, ago: 0, md: {'un': DateTime.now().millisecondsSinceEpoch + 10000, 'uq': 1}, st: MsgStatus.sending)])), dark: true);
-  one('undo_time', () => UndoTimeScreen(now: 10, onPick: (_) {}));
+  one('undo_time', () => const UndoTimeScreen());
   one('chats_settings', () => const ChatsSettingsScreen());
   Chat br({bool open = false}) {
     final x = rk([say('o', 'Shall we go to Goa in January?', false, ago: 30), say('p', 'Did the payment reach you?', false, ago: 20), say('q', 'Yes, got it. Thanks!', true, ago: 19)]);
