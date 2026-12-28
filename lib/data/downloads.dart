@@ -189,8 +189,13 @@ class Downloads extends ChangeNotifier {
     d.gaveWay = false;
     d._was = null;
     String? path;
+    // Paused and resumed at once: the old transfer has to let go of the file first.
+    for (var i = 0; d.m.busy && i < 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    d.m.stopped = false;
     try {
-      path = await _fetch(d.m);
+      if (!d.paused && list.contains(d)) path = await _fetch(d.m);
     } catch (_) {}
     d.running = false;
     d.speed = 0;
