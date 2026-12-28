@@ -1,3 +1,4 @@
+import '../call/voice_ui.dart';
 import '../chat/group_links.dart';
 import '../settings/bubbles_screen.dart';
 import '../../widgets/common.dart';
@@ -256,7 +257,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
-            child: Center(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [ValueListenableBuilder(valueListenable: GroupCallService.instance.roomNow, builder: (_, r, __) => r == null ? const SizedBox.shrink() : const Padding(padding: EdgeInsets.only(bottom: 10), child: RoomPill())), Center(
               heightFactor: 1,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 380),
@@ -277,7 +278,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-            ),
+            )]),
           ),
         ),
       ),

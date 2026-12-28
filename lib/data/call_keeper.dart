@@ -4,9 +4,9 @@ import 'package:flutter/services.dart';
 class CallKeeper {
   static const _ch = MethodChannel('baatly/call_service');
 
-  static Future<void> start(String who, {required bool video}) async {
+  static Future<void> start(String who, {required bool video, bool voice = false}) async {
     try {
-      await _ch.invokeMethod<bool>('start', {'title': who, 'text': video ? 'Ongoing video call' : 'Ongoing voice call', 'video': video});
+      await _ch.invokeMethod<bool>('start', {'title': who, 'text': voice ? 'You are in a voice chat' : video ? 'Ongoing video call' : 'Ongoing voice call', 'video': video});
     } catch (_) {}
   }
 

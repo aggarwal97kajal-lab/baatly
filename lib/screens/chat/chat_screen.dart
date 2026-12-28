@@ -1,3 +1,4 @@
+import '../call/voice_ui.dart';
 import 'emoji_message.dart';
 import 'sticker_panel.dart';
 import '../settings/change_number.dart';
@@ -1406,7 +1407,7 @@ class _ChatScreenState extends State<ChatScreen> {
             RoundIconButton(
               size: 42,
               tooltip: 'Voice call',
-              onTap: chat.peerId != null ? () => CallService.instance.start(chat, video: false) : () => GroupCallService.instance.start(chat, video: false),
+              onTap: chat.peerId != null ? () => CallService.instance.start(chat, video: false) : () => talkSheet(context, chat),
               icon: Icons.call_rounded,
             ),
           ],
@@ -1415,6 +1416,7 @@ class _ChatScreenState extends State<ChatScreen> {
               if (v == 'search') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatSearchScreen(chat: chat)));
               if (v == 'media') Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatMediaScreen(chat: chat)));
               if (v == 'vanish') _setVanish(chat.vanishKeep == null);
+              if (v == 'voice') GroupCallService.instance.joinRoom(chat);
               if (v == 'topic') newTopic(context, chat);
               if (v == 'theme') _chatTheme();
               if (v == 'rewind') Navigator.of(context).push(MaterialPageRoute(builder: (_) => RewindScreen(chat: chat)));
@@ -1427,6 +1429,7 @@ class _ChatScreenState extends State<ChatScreen> {
             itemBuilder: (_) => [
               if (!chat.isNotes && !chat.isBroadcast) const PopupMenuItem(value: 'info', child: Text('View info')),
               const PopupMenuItem(value: 'search', child: Text('Search')),
+              if (chat.isReal && !chat.isNotes && !chat.isBroadcast && !chat.left && !chat.request) const PopupMenuItem(value: 'voice', child: Text('Voice chat')),
               const PopupMenuItem(value: 'media', child: Text('Media, links and docs')),
               if (chat.isReal && chat.peerId != null && !chat.isNotes)
                 PopupMenuItem(
@@ -1478,6 +1481,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ]),
             ),
+          if (!chat.isNotes && !chat.isBroadcast) VoiceBar(chat: chat),
           TopicBar(chat: chat),
           if (chat.isNotes) AssistantTabs(tab: _tab, onTab: (t) => setState(() => Assistant.tab = _tab = t)),
           IdentityStrip(chat: chat),

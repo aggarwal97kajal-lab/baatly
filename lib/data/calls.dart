@@ -347,6 +347,8 @@ class CallService {
   Future<void> start(Chat chat, {required bool video, bool share = false}) async {
     final peer = chat.peerId;
     if (peer == null || current != null || GroupCallService.instance.current != null) return;
+    await GroupCallService.instance.leaveRoom();
+    if (current != null) return;
     final s = CallSession(id: _newId(), peerId: peer, peerName: chat.name, outgoing: true, video: video, state: CallState.calling)..share = share;
     current = s;
     _open(s);
@@ -494,6 +496,7 @@ class CallService {
     s._ringTimer?.cancel();
     s.state = CallState.connecting;
     s.changed();
+    await GroupCallService.instance.leaveRoom();
     try {
       // Answered on the notification: Android gives no camera or mic until the app is on screen.
       for (var i = 0; i < 40; i++) {

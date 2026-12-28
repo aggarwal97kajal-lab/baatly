@@ -29,6 +29,64 @@ describe('blocked people', () => {
   });
 });
 
+describe('voice chats', () => {
+  const listen = async (u: User) => {
+    const got: Record<string, unknown>[] = [];
+    const w = new WebSocket('ws://127.0.0.1:8799/v1/ws', { headers: { authorization: `Bearer ${u.token}` } } as never);
+    w.onmessage = (e) => String(e.data).startsWith('{') && got.push(JSON.parse(String(e.data)));
+    await new Promise((r, x) => ((w.onopen = r), (w.onerror = x)));
+    return { got, close: () => w.close() };
+  };
+  const rooms = async (u: User) => (await call('GET', '/v1/voice', undefined, u)).rooms as { callId: string; chat: string; people: string[] }[];
+  const act = (id: string, what: string, u: User) => call('POST', `/v1/gcalls/${id}/${what}`, { alive: true }, u);
+
+  it('in a group: nobody rings, everyone sees who is in, the last one out ends it', async () => {
+    const gid = (await call('POST', '/v1/groups', { name: 'V', members: [b.id, c.id] }, a)).group.id;
+    const w = await listen(b);
+    expect(await call('POST', '/v1/voice', { groupId: gid, callId: 'grp-v1' }, a)).toMatchObject({ callId: 'grp-v1', existing: false });
+    expect(await call('POST', '/v1/voice', { groupId: gid, callId: 'grp-v2' }, b)).toMatchObject({ callId: 'grp-v1', existing: true });
+    expect(await rooms(b)).toEqual([]); // nobody in it yet
+    await act('grp-v1', 'join', a);
+    expect(await rooms(c)).toEqual([{ callId: 'grp-v1', chat: gid, people: [a.id] }]);
+    expect((await act('grp-v1', 'join', b)).people).toEqual([a.id]);
+    await wait(600);
+    expect(w.got.some((e) => e.type === 'gcall' && e.action === 'ring')).toBe(false);
+    expect(w.got.filter((e) => e.type === 'voice' && e.action === 'started')).toHaveLength(1);
+    expect(w.got.filter((e) => e.type === 'voice' && e.action === 'state').map((e) => (e.people as string[]).length)).toContain(2);
+    // A real call in the same group is something else.
+    expect(await call('POST', '/v1/gcalls', { groupId: gid, callId: 'grp-v3' }, c)).toMatchObject({ callId: 'grp-v3', existing: false });
+    // b's phone dies: a's next word takes it out, and a word from b brings it back.
+    sql(`UPDATE group_call_members SET seen_at = seen_at - 100000 WHERE call_id = 'grp-v1' AND user_id = '${b.id}'`);
+    expect(await act('grp-v1', 'alive', a)).toMatchObject({ ended: false, people: [] });
+    expect(await act('grp-v1', 'alive', b)).toMatchObject({ ended: false, people: [a.id] });
+    await act('grp-v1', 'leave', a);
+    expect((await rooms(a))[0].people).toEqual([b.id]);
+    await act('grp-v1', 'leave', b);
+    expect(await rooms(a)).toEqual([]);
+    expect((await act('grp-v1', 'join', a)).status).toBe(410);
+    await wait(500);
+    expect(w.got.filter((e) => e.type === 'voice' && e.action === 'state').at(-1)!.people).toEqual([]);
+    w.close();
+  });
+
+  it('for two: only theirs, never across a block, up to 8 in a group', async () => {
+    expect((await call('POST', '/v1/voice', { to: b.id, callId: 'grp-w1' }, a)).status).toBe(200);
+    await act('grp-w1', 'join', a);
+    expect(await rooms(b)).toEqual([{ callId: 'grp-w1', chat: a.id, people: [a.id] }]);
+    expect(await rooms(c)).toEqual([]);
+    expect((await act('grp-w1', 'join', c)).status).toBe(404);
+    expect((await call('POST', '/v1/voice', { groupId: `dm:${[a.id, b.id].sort().join('|')}`, callId: 'grp-w2' }, c)).status).toBe(404);
+    await call('PUT', `/v1/blocks/${b.id}`, undefined, a);
+    expect((await act('grp-w1', 'join', b)).status).toBe(403);
+    expect((await call('POST', '/v1/voice', { to: a.id, callId: 'grp-w3' }, b)).status).toBe(403);
+    await call('DELETE', `/v1/blocks/${b.id}`, undefined, a);
+    const gid = (await call('POST', '/v1/groups', { name: 'F', members: [b.id] }, a)).group.id;
+    await call('POST', '/v1/voice', { groupId: gid, callId: 'grp-f1' }, a);
+    sql(Array.from({ length: 8 }, (_, i) => `INSERT INTO group_call_members (call_id, user_id, joined_at, seen_at) VALUES ('grp-f1', 'x${i}', ${Date.now()}, ${Date.now()});`).join(' '));
+    expect(await act('grp-f1', 'join', a)).toMatchObject({ status: 409, error: 'CALL_FULL' });
+  });
+});
+
 describe('group calls', () => {
   it('forget a phone that went silent, so the next call rings', async () => {
     const gid = (await call('POST', '/v1/groups', { name: 'H', members: [b.id, c.id] }, a)).group.id;

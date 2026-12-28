@@ -1,3 +1,6 @@
+import 'package:baatly/data/voice_rooms.dart';
+import 'package:baatly/data/group_calls.dart';
+import 'package:baatly/screens/call/voice_ui.dart';
 import 'package:baatly/data/emoji_motion.dart';
 import 'package:baatly/screens/chat/emoji_message.dart';
 import 'package:baatly/data/sticker_packs.dart';
@@ -122,6 +125,31 @@ void main() {
   final c = AppState.instance.chats;
   void one(String n, Widget Function() w, {bool dark = false, int palette = 0, Size size = const Size(390, 844), Future<void> Function(WidgetTester t)? then}) =>
       testWidgets(n, (t) => shot(t, n, w(), dark: dark, palette: palette, size: size, then: then == null ? null : () => then(t)));
+  GroupCallSession room(Chat c, {bool muted = false}) => GroupCallSession(voice: true, chatKey: VoiceRooms.keyOf(c), id: 'grp-1', groupId: VoiceRooms.keyOf(c), groupName: c.name, outgoing: true, video: false, state: GroupCallState.live)
+    ..muted = muted
+    ..peers.addAll({for (final u in c.isRealGroup ? ['u1', 'u2', 'u3'] : [c.peerId!]) u: GroupPeer(u)..connected = true})
+    ..speaking = {c.isRealGroup ? 'u2' : c.peerId!};
+  void open(Chat c, {bool isIn = false, bool muted = false}) {
+    final list = AppState.instance.chats;
+    list.removeWhere((x) => x.id == c.id);
+    list.insert(0, c);
+    VoiceRooms.instance.set(VoiceRooms.keyOf(c), 'grp-1', c.isRealGroup ? ['u1', 'u2', 'u3'] : [c.peerId!]);
+    GroupCallService.instance.roomNow.value = isIn ? room(c, muted: muted) : null;
+  }
+  void shut(Chat c) {
+    VoiceRooms.instance.set(VoiceRooms.keyOf(c), 'grp-1', []);
+    GroupCallService.instance.roomNow.value = null;
+    AppState.instance.chats.removeWhere((x) => x.id == c.id);
+  }
+  one('vr_home', () { open(grp()); open(top()); return const HomeShell(); });
+  one('vr_home_in', () { open(grp(), isIn: true); return const HomeShell(); }, dark: true);
+  one('vr_group', () { final c = grp(); open(c); return ChatScreen(chat: c); });
+  one('vr_group_in', () { final c = grp(); open(c, isIn: true); return ChatScreen(chat: c); });
+  one('vr_group_dark', () { final c = grp(); open(c, isIn: true, muted: true); return ChatScreen(chat: c); }, dark: true, size: const Size(320, 640));
+  one('vr_two', () { final c = top()..topics.clear(); open(c); return ChatScreen(chat: c); });
+  one('vr_sheet', () { final c = grp(); shut(c); return ChatScreen(chat: c); }, then: (t) async { await t.tap(find.byTooltip('Voice call')); });
+  one('vr_top', () { final c = grp(); open(c, isIn: true); RoomPlace.instance.didPush(MaterialPageRoute(builder: (_) => const SizedBox()), null); RoomPlace.instance.didPush(MaterialPageRoute(builder: (_) => const SizedBox()), null); return const RoomTop(child: NotificationsScreen()); }, then: (t) async { shut(grp()); });
+
   one('ns_settings', () => const NotificationsScreen());
   one('ns_all', () { AppState.instance.notifAll = const NotifStyle(color: 3, who: 'd', vibration: 1, sound: 2); return const NotifStyleScreen(chat: null); });
   one('ns_all_dark', () => const NotifStyleScreen(chat: null), dark: true);

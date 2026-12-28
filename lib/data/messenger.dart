@@ -37,6 +37,7 @@ import 'side_link.dart';
 import 'capsules.dart';
 import 'calls.dart';
 import 'group_calls.dart';
+import 'voice_rooms.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_image_compress/flutter_image_compress.dart';
@@ -563,6 +564,8 @@ class Messenger {
   }
 
   Future<void> stop() async {
+    await GroupCallService.instance.leaveRoom();
+    VoiceRooms.instance.clear();
     _s.removeListener(_scheduleSave);
     await _saveNow();
     SideLinks.instance.stop();
@@ -581,7 +584,7 @@ class Messenger {
   }
 
   void pause() {
-    if (CallService.instance.current != null || ScreenShare.instance.sharing) return; // keep signalling alive during a call
+    if (CallService.instance.current != null || GroupCallService.instance.current != null || GroupCallService.instance.room != null || ScreenShare.instance.sharing) return; // keep signalling alive during a call
     _paused = true;
     SideLinks.instance.stop();
     _closeSocket();
@@ -879,6 +882,7 @@ class Messenger {
         }
       }
       unawaited(_syncScheduled());
+      unawaited(VoiceRooms.instance.refresh());
       unawaited(_fetchWelcomes());
       await _retryRecalls();
       await _flushControls();
@@ -943,6 +947,13 @@ class Messenger {
       case 'gcall':
         GroupCallService.instance.onEvent(ev);
         ok = false;
+      case 'voice':
+        if (ev['action'] == 'started') {
+          ok = await _onVoiceStarted(ev);
+        } else {
+          VoiceRooms.instance.onState(ev);
+          ok = false;
+        }
       case 'profile':
         unawaited(_onProfile(ev['user'] as String));
         ok = false;
@@ -3171,6 +3182,23 @@ class Messenger {
     // The server knows me by the old number on this connection.
     _closeSocket();
     unawaited(_connect());
+  }
+
+  /// "Shivani started a voice chat": only a line in the chat, no phone rings.
+  Future<bool> _onVoiceStarted(Map<String, dynamic> ev) async {
+    final chat = chatById('${ev['chat'] ?? ''}');
+    if (chat == null) return true;
+    final from = '${ev['from'] ?? ''}';
+    chat.messages.add(Message(
+      id: 'sys_${ev['id'] ?? _newId()}',
+      text: '${from == _uid ? 'You' : nameIn(chat, from)} started a voice chat',
+      fromMe: from == _uid,
+      time: DateTime.fromMillisecondsSinceEpoch(ev['at'] as int? ?? DateTime.now().millisecondsSinceEpoch),
+      kind: MsgKind.system,
+    ));
+    _s.changed();
+    await _saveNow();
+    return true;
   }
 
   Future<bool> _onNumber(Map<String, dynamic> ev) async {

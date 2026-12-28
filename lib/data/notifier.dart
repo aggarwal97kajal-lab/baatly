@@ -402,6 +402,38 @@ class Notifier {
     );
   }
 
+  /// "Shivani started a voice chat": there, without a sound. It goes when the chat is opened.
+  Future<void> _showVoice(Map<String, dynamic> data) async {
+    final chat = data['chat'] as String? ?? '', from = data['from'] as String? ?? '', group = data['group'] != null;
+    if (chat.isEmpty) return;
+    await init();
+    var title = data['title'] as String? ?? 'BAATLY', text = data['preview'] as String? ?? 'Started a voice chat';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      if (prefs.getBool(group ? 'n_groups' : 'n_msgs') == false) return;
+      await Api.instance.load();
+      final local = await _localData(Api.instance.userId ?? '');
+      final name = ((local['peers'] as Map?)?[from] as Map?)?['name'] as String? ?? '';
+      if (group && name.isNotEmpty) text = '$name started a voice chat';
+      if (!group && name.isNotEmpty) title = name;
+      for (final c in (local['chats'] as List? ?? [])) {
+        if ((c as Map)['peer'] != chat && c['gid'] != chat) continue;
+        if (c['lk'] == true) (title, text) = ('BAATLY', 'A voice chat started');
+        if (c['lk'] != true && '${c['name'] ?? ''}'.isNotEmpty) title = '${c['name']}';
+      }
+    } catch (_) {}
+    await _plugin.show(
+      _idFor('voice_$chat'),
+      title,
+      text,
+      NotificationDetails(
+        android: AndroidNotificationDetails(_quiet.id, _quiet.name, channelDescription: _quiet.description, importance: _quiet.importance, priority: Priority.defaultPriority, silent: true, timeoutAfter: 3600000, category: AndroidNotificationCategory.social),
+      ),
+      payload: jsonEncode({'chat': chat, 'from': from}),
+    );
+  }
+
   /// Decrypts the pushed message on this phone and shows it.
   Future<void> showFromPush(Map<String, dynamic> raw) async {
     // The sender's id arrives as "fromId" ("from" is reserved by Firebase).
@@ -522,6 +554,10 @@ class Notifier {
     }
     if (data['type'] == 'story') {
       await _showStory(data);
+      return;
+    }
+    if (data['type'] == 'voice') {
+      await _showVoice(data);
       return;
     }
     if (data['type'] != 'msg') return;
@@ -1149,6 +1185,9 @@ class Notifier {
     } catch (_) {}
     try {
       await _plugin.cancel(_idFor(chat));
+    } catch (_) {}
+    try {
+      await _plugin.cancel(_idFor('voice_$chat'));
     } catch (_) {}
     await _noEmptyGroup();
     try {
