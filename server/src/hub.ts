@@ -33,10 +33,12 @@ export class UserHub extends DurableObject<Env> {
    * socket that still looks open; the app pings every 15 s, so one that has
    * gone quiet for 45 s is dead: close it so messages go by push instead.
    */
-  private openSockets(except?: WebSocket) {
+  private openSockets(except?: WebSocket, only?: string | null) {
     const t = Date.now();
     return this.ctx.getWebSockets().filter((w) => {
       if (w === except || w.readyState !== WebSocket.OPEN) return false;
+      const web = this.isWeb(w);
+      if (only && (only === 'web') !== web) return false;
       let last = 0;
       try {
         last = (w.deserializeAttachment() as { at?: number } | null)?.at ?? 0;
@@ -45,7 +47,8 @@ export class UserHub extends DurableObject<Env> {
         const ping = this.ctx.getWebSocketAutoResponseTimestamp(w);
         if (ping) last = Math.max(last, ping.getTime());
       } catch {}
-      if (last && t - last > 45_000) {
+      // A tab in the background may only run something once a minute.
+      if (last && t - last > (web ? 150_000 : 45_000)) {
         try {
           w.close(1001, 'stale');
         } catch {}
@@ -53,6 +56,13 @@ export class UserHub extends DurableObject<Env> {
       }
       return true;
     });
+  }
+
+  private isWeb = (w: WebSocket) => this.ctx.getTags(w).includes('web');
+
+  /** Is this person looking at BAATLY? A browser counts while its page is in front. */
+  private here(except?: WebSocket) {
+    return this.openSockets(except).some((w) => !this.isWeb(w) || (w.deserializeAttachment() as { seen?: boolean } | null)?.seen === true);
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -67,21 +77,22 @@ export class UserHub extends DurableObject<Env> {
     }
 
     if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') {
-      const wasOnline = this.openSockets().length > 0;
+      const wasOnline = this.here();
       const pair = new WebSocketPair();
       const session = req.headers.get('x-session');
-      this.ctx.acceptWebSocket(pair[1], session ? [session] : []);
+      const web = req.headers.get('x-web') === '1';
+      this.ctx.acceptWebSocket(pair[1], [...(session ? [session] : []), ...(web ? ['web'] : [])]);
       pair[1].serializeAttachment({ at: Date.now() });
-      if (!wasOnline) this.ctx.waitUntil(Promise.all([this.tellWatchers(true), this.tellAwaited()]));
+      if (!wasOnline && !web) this.ctx.waitUntil(Promise.all([this.tellWatchers(true), this.tellAwaited()]));
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
     if (url.pathname === '/push') {
       const body = await req.text();
       let n = 0;
-      for (const ws of this.openSockets()) {
+      for (const ws of this.openSockets(undefined, url.searchParams.get('only'))) {
         try {
           ws.send(body);
-          n++;
+          if (!this.isWeb(ws)) n++;
         } catch {}
       }
       return Response.json({ live: n });
@@ -119,7 +130,7 @@ export class UserHub extends DurableObject<Env> {
     if (url.pathname === '/awaited') {
       // Someone keeps a message for when this person is online.
       const { who } = (await req.json()) as { who: string };
-      const online = this.openSockets().length > 0;
+      const online = this.here();
       if (!online) await this.ctx.storage.put('wait:' + who, 1);
       return Response.json({ online });
     }
@@ -140,7 +151,7 @@ export class UserHub extends DurableObject<Env> {
       return Response.json({ ok: true });
     }
     if (url.pathname === '/presence') {
-      const online = this.openSockets().length > 0;
+      const online = this.here();
       const lastSeen = (await this.ctx.storage.get<number>('lastSeen')) ?? null;
       return Response.json({ online, lastSeen });
     }
@@ -311,8 +322,10 @@ export class UserHub extends DurableObject<Env> {
   }
 
   private async closed(ws: WebSocket) {
+    // A hidden browser wasn't here, so nothing changes when it goes.
+    if (this.isWeb(ws) && (ws.deserializeAttachment() as { seen?: boolean } | null)?.seen !== true) return;
     await this.ctx.storage.put('lastSeen', Date.now());
-    if (this.openSockets(ws).length === 0) await this.tellWatchers(false);
+    if (!this.here(ws)) await this.tellWatchers(false);
   }
 
   // ------------------------------------------------------------ fast send
@@ -320,8 +333,10 @@ export class UserHub extends DurableObject<Env> {
   // (on-disk, instant), answer "accepted" right away (= ✓), then deliver it.
   // If delivery can't finish now, an alarm retries it.
   async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer) {
+    const web = this.isWeb(ws);
+    const seen = web && (ws.deserializeAttachment() as { seen?: boolean } | null)?.seen === true;
     try {
-      ws.serializeAttachment({ at: Date.now() });
+      ws.serializeAttachment({ at: Date.now(), ...(seen ? { seen } : {}) });
     } catch {}
     if (ws.readyState !== WebSocket.OPEN) return; // signed out a moment ago
     if (typeof data !== 'string' || data === 'ping') return;
@@ -329,6 +344,17 @@ export class UserHub extends DurableObject<Env> {
     try {
       m = JSON.parse(data);
     } catch {
+      return;
+    }
+    if (web) {
+      // Its page came to the front, or went away. Everything it sends comes as requests.
+      const now = (m as { on?: boolean }).on === true;
+      if (m.type !== 'seen' || now === seen) return;
+      const was = this.here();
+      ws.serializeAttachment({ at: Date.now(), seen: now });
+      if (this.here() === was) return;
+      if (!now) await this.ctx.storage.put('lastSeen', Date.now());
+      await Promise.all([this.tellWatchers(now), now ? this.tellAwaited() : null]);
       return;
     }
     if (m.type !== 'send' || !m.rid || !m.path) return;

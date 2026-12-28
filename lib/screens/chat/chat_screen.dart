@@ -1,3 +1,4 @@
+import 'sticker_panel.dart';
 import '../settings/change_number.dart';
 import 'welcome_ui.dart';
 import 'undo_pill.dart';
@@ -527,9 +528,10 @@ class _ChatScreenState extends State<ChatScreen> {
     _sendMedia(kept, MsgKind.image, caption: r.$1, name: 'photo.jpg', once: r.$2, spoiler: r.$3);
   }
 
-  void _sendSticker(String path) {
+  void _sendSticker(String path, {String? pack}) {
     if (chat.isReal) {
-      Messenger.instance.sendMedia(chat, path: path, kind: MsgKind.image, name: 'sticker.png', extra: {'stk': true});
+      // 'bs': one that every BAATLY has, so it is there at once on their side too.
+      Messenger.instance.sendMedia(chat, path: path, kind: MsgKind.image, name: pack == null ? 'sticker.png' : 'sticker.webp', extra: {'stk': true, if (pack != null) 'bs': pack});
     } else {
       _sendMedia(path, MsgKind.image, name: 'sticker.png');
     }
@@ -1863,7 +1865,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               ),
                             ))
                       : _panel == 1
-                          ? _StickerPanel(onSend: _sendSticker, onCreate: _createSticker)
+                          ? StickerPanel(onSend: _sendSticker, onCreate: _createSticker)
                           : GifPanel(onSend: _sendKlipy, onPickFromPhone: _pickGif),
                 ),
               ]),
@@ -2442,89 +2444,6 @@ class _EmojiSearchState extends State<_EmojiSearch> {
           ),
         ),
       ]),
-    );
-  }
-}
-
-/// Built-in BAATLY pack + "My stickers" (make one from a photo).
-class _StickerPanel extends StatefulWidget {
-  final void Function(String path) onSend;
-  final VoidCallback onCreate;
-  const _StickerPanel({required this.onSend, required this.onCreate});
-  @override
-  State<_StickerPanel> createState() => _StickerPanelState();
-}
-
-class _StickerPanelState extends State<_StickerPanel> {
-  @override
-  void initState() {
-    super.initState();
-    StickerStore.instance.load();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bc = context.bc;
-    return ColoredBox(
-      color: bc.bg,
-      child: ListenableBuilder(
-        listenable: StickerStore.instance,
-        builder: (context, _) {
-          final st = StickerStore.instance;
-          Widget tile(String p, {bool mine = false}) => InkWell(
-                onTap: () => widget.onSend(p),
-                onLongPress: mine
-                    ? () async {
-                        final ok = await showDialog<bool>(
-                          context: context,
-                          builder: (d) => AlertDialog(
-                            title: const Text('Remove this sticker?'),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('No')),
-                              TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Remove')),
-                            ],
-                          ),
-                        );
-                        if (ok == true) st.remove(p);
-                      }
-                    : null,
-                child: Padding(padding: const EdgeInsets.all(6), child: Image.file(File(p), fit: BoxFit.contain, cacheWidth: 220)),
-              );
-          Text head(String t) => Text(t, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: bc.muted));
-          return CustomScrollView(slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-              sliver: SliverToBoxAdapter(child: head('My stickers')),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              sliver: SliverGrid.count(crossAxisCount: 4, children: [
-                InkWell(
-                  onTap: widget.onCreate,
-                  child: Container(
-                    margin: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: bc.line, width: 1.5)),
-                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                      Icon(Icons.add_photo_alternate_outlined, color: context.primary),
-                      const SizedBox(height: 4),
-                      Text('Create', style: TextStyle(fontSize: 11.5, color: bc.muted)),
-                    ]),
-                  ),
-                ),
-                for (final p in st.mine) tile(p, mine: true),
-              ]),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-              sliver: SliverToBoxAdapter(child: head('BAATLY')),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-              sliver: SliverGrid.count(crossAxisCount: 4, children: [for (final p in st.builtIn) tile(p)]),
-            ),
-          ]);
-        },
-      ),
     );
   }
 }

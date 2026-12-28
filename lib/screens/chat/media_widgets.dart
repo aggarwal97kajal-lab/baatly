@@ -1,3 +1,4 @@
+import '../../data/sticker_packs.dart';
 import '../../data/downloads.dart';
 import '../../widgets/spoiler.dart';
 import '../../widgets/states.dart';
@@ -25,13 +26,16 @@ class StickerContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final path = m.mediaPath;
     final has = path != null && File(path).existsSync();
+    final own = has ? null : StickerPacks.known(m.media?['bs']);
     return GestureDetector(
-      onTap: has || m.busy ? null : () => Messenger.instance.downloadMedia(m),
+      onTap: has || own != null || m.busy ? null : () => Messenger.instance.downloadMedia(m),
       child: SizedBox(
         width: 150,
         height: 150,
         child: has
             ? Image.file(File(path), fit: BoxFit.contain, cacheWidth: 400, gaplessPlayback: true)
+            : own != null
+            ? Image.asset(StickerPacks.assetOf(own), fit: BoxFit.contain, cacheWidth: 400)
             : Center(
                 child: m.busy
                     ? const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 2.5))

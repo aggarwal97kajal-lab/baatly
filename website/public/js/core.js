@@ -1,0 +1,900 @@
+import * as C from './crypto.js';
+import * as store from './store.js';
+
+// What this browser knows, what comes in, and what goes out.
+export const st = {
+  me: null, // { id, name }
+  rr: true, // read receipts
+  chats: new Map(),
+  people: {}, // id -> name, as saved on the phone
+  sync: { n: 0, of: 0 }, // pieces of history
+  loaded: false, // the first piece is here
+  online: false,
+  open: null, // id of the chat on screen
+};
+let mine; // my identity key
+let sk; // the key for history from the phone
+let onChange = () => {};
+let onOut = () => {};
+export const listen = (change, out) => ((onChange = change), (onOut = out));
+
+const KIND = { voice: 1, image: 2, doc: 3, poll: 5, location: 6, contact: 7, event: 8, video: 9, checklist: 11, ledger: 12, capsule: 13, screen: 14 };
+const CONTROLS = ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'nsh', 'rx', 'ss', 'tpc'];
+const FAILED = 'Waiting for this message. Open BAATLY on your phone.';
+const safeId = (x) => typeof x === 'string' && /^[\w-]{1,64}$/.test(x);
+
+// ------------------------------------------------------------------ server
+export class ApiError extends Error {
+  constructor(status, code, message) {
+    super(message || 'Something went wrong');
+    this.status = status;
+    this.code = code;
+  }
+}
+const OFFLINE = "You're offline. Check your internet.";
+export async function api(method, path, body) {
+  let r;
+  try {
+    r = await fetch(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }), cache: 'no-store' });
+  } catch {
+    throw new ApiError(0, 'OFFLINE', OFFLINE);
+  }
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && !path.startsWith('/v1/web/claim')) out('session');
+  if (!r.ok) throw new ApiError(r.status, d.error, d.message);
+  return d;
+}
+async function bytes(path, range) {
+  let r;
+  try {
+    r = await fetch(path, { headers: range ? { range } : {} });
+  } catch {
+    throw new ApiError(0, 'OFFLINE', OFFLINE);
+  }
+  if (r.status === 401) out('session');
+  if (!r.ok) throw new ApiError(r.status, 'GONE', r.status === 404 ? 'This file is no longer on the server. Look for it on your phone.' : "Couldn't download it. Try again.");
+  return r.arrayBuffer();
+}
+/** With progress, which fetch can't tell. */
+const upload = (method, path, blob, progress) =>
+  new Promise((ok, no) => {
+    const x = new XMLHttpRequest();
+    x.open(method, path);
+    x.setRequestHeader('content-type', 'application/octet-stream');
+    x.upload.onprogress = (e) => progress?.(e.loaded);
+    x.onload = () => {
+      let d = {};
+      try {
+        d = JSON.parse(x.responseText);
+      } catch {}
+      x.status < 300 ? ok(d) : no(new ApiError(x.status, d.error, d.message));
+    };
+    x.onerror = () => no(new ApiError(0, 'OFFLINE', OFFLINE));
+    x.send(blob);
+  });
+
+// ------------------------------------------------------------------ keeping it
+const dirty = new Set(); // 'me' | 'people' | 'sync' | 'c:<chat>' | 'm:<chat>:<bucket>'
+const bucketOf = (m) => Math.floor(m.at / (2 * 86400_000));
+const keep = (c, m) => dirty.add(m ? `m:${c.id}:${bucketOf(m)}` : `c:${c.id}`);
+let saving = Promise.resolve();
+let timer;
+
+function changed() {
+  onChange();
+  timer ??= setTimeout(() => ((timer = null), flush().catch(() => {})), 500);
+}
+
+/** Done when everything until now is on disk. */
+export const flush = () => (saving = saving.catch(() => {}).then(save));
+async function save() {
+  if (!st.me || !dirty.size) return;
+  const keys = [...dirty];
+  dirty.clear();
+  try {
+    await store.write(
+      keys.map((k) => {
+        if (k === 'people') return [k, st.people];
+        if (k === 'sync') return [k, { ...st.sync, loaded: st.loaded, rr: st.rr }];
+        const [t, id, b] = k.split(':');
+        const c = st.chats.get(id);
+        if (t === 'c') return [k, c && (({ msgs, typing, presence, reading, ...x }) => x)(c)];
+        const l = c?.msgs.filter((m) => bucketOf(m) === Number(b)).map(({ busy, p, file, ...m }) => m) ?? [];
+        return [k, l.length ? l : undefined];
+      }),
+    );
+  } catch (e) {
+    keys.forEach((k) => dirty.add(k));
+    throw e;
+  }
+}
+
+export async function load() {
+  const me = await store.get('me');
+  if (!me) return false;
+  mine = await C.identity(C.unb64(me.seed));
+  sk = C.unb64(me.sk);
+  st.me = { id: me.id, name: me.name };
+  st.people = (await store.get('people')) ?? {};
+  const s = (await store.get('sync')) ?? {};
+  st.sync = { n: s.n ?? 0, of: s.of ?? 0 };
+  st.loaded = !!s.loaded;
+  st.rr = s.rr !== false;
+  for (const [, c] of await store.all('c:')) st.chats.set(c.id, { ...c, msgs: [] });
+  for (const [k, l] of await store.all('m:')) st.chats.get(k.split(':')[1])?.msgs.push(...l);
+  for (const c of st.chats.values()) c.msgs.sort((a, b) => a.at - b.at);
+  return true;
+}
+
+/** `box`: what the phone handed over. */
+export async function begin(user, box, stay) {
+  if (box.uid !== user) throw new Error('not mine');
+  await store.newStore(stay);
+  await store.write([['me', { id: user, name: box.name ?? '', seed: box.seed, sk: box.sk }]]);
+  return load();
+}
+
+function forget() {
+  st.me = null;
+  mine = sk = null;
+  st.chats.clear();
+  st.people = {};
+  st.loaded = false;
+  st.sync = { n: 0, of: 0 };
+  st.open = null;
+  dirty.clear();
+  peers.clear();
+  files.forEach((f) => URL.revokeObjectURL(f.url));
+  files.clear();
+}
+
+let leaving = false;
+/** Logged out, here or from the phone: nothing stays behind. */
+export async function out(why) {
+  if (leaving || !st.me) return;
+  leaving = true;
+  stop();
+  if (why === 'me') await api('POST', '/v1/auth/logout', {}).catch(() => {});
+  forget();
+  await store.wipe().catch(() => {});
+  leaving = false;
+  onOut(why);
+}
+
+// ------------------------------------------------------------------ people
+const peers = new Map(); // id -> { key, name, ver, request, at }
+async function lookUp(ids) {
+  for (let i = 0; i < ids.length; i += 90) {
+    const d = await api('POST', '/v1/users/batch', { ids: ids.slice(i, i + 90) });
+    for (const u of d.users) peers.set(u.id, { key: u.x25519 ? C.unb64(u.x25519) : null, name: u.name || (u.username ? '@' + u.username : u.phone) || '', about: u.about ?? '', ver: u.photo_ver ?? 0, request: !!u.request, at: Date.now() });
+  }
+}
+async function peer(id, maxAge = 6 * 3600_000) {
+  const p = peers.get(id);
+  if (p && Date.now() - p.at < maxAge) return p;
+  await lookUp([id]);
+  return peers.get(id) ?? { key: null, name: '', ver: 0 };
+}
+export const nameOf = (id, c) => (id === st.me?.id ? 'You' : c?.as?.[id] || st.people[id] || peers.get(id)?.name || c?.names?.[id] || 'Someone');
+
+const initials = (n) => (n.match(/[\p{L}\p{N}]+/gu) ?? ['?']).slice(0, 2).map((w) => [...w][0].toUpperCase()).join('');
+const colour = (id) => [...id].reduce((a, x) => a + x.charCodeAt(0), 0) % 7;
+
+/** On the phone only: locked or vanishing, or sharing is stopped in it. */
+export const closed = (c) => !!(c.hide || c.ns1 || c.ns2);
+
+async function direct(id) {
+  const have = [...st.chats.values()].find((c) => c.peer === id);
+  if (have) return have;
+  const p = await peer(id, 0);
+  const name = st.people[id] || p.name || 'Unknown';
+  const c = { id, peer: id, name, initials: initials(name), color: colour(id), about: p.about, pv: p.ver, unread: 0, msgs: [], ...(p.request ? { hide: 1 } : {}) };
+  st.chats.set(c.id, c);
+  keep(c);
+  return c;
+}
+/** A chat with someone there is none with yet. */
+export const chatWith = async (id) => {
+  const c = await direct(id);
+  changed();
+  return c;
+};
+
+async function group(gid, fresh) {
+  let c = [...st.chats.values()].find((x) => x.gid === gid);
+  if (c && !fresh && c.mem && c.at2 > Date.now() - 6 * 3600_000) return c;
+  let g;
+  try {
+    g = (await api('GET', `/v1/groups/${gid}`)).group;
+  } catch (e) {
+    if (e.status !== 403 && e.status !== 404) throw e;
+    if (c) {
+      c.left = true;
+      keep(c);
+    }
+    return c ?? null;
+  }
+  if (!c) {
+    c = { id: 'g_' + gid, gid, group: true, color: colour(gid), unread: 0, msgs: [] };
+    st.chats.set(c.id, c);
+  }
+  Object.assign(c, { name: g.name, initials: initials(g.name), pv: g.photo_ver ?? 0, sm: g.send_messages, mem: g.members.map((m) => m.id), adm: g.members.filter((m) => m.role === 'admin').map((m) => m.id), at2: Date.now(), left: false });
+  c.names = Object.fromEntries(g.members.map((m) => [m.id, m.name || (m.username ? '@' + m.username : m.phone)]));
+  c.as = Object.fromEntries(g.members.filter((m) => m.as?.name).map((m) => [m.id, m.as.name]));
+  for (const m of g.members) if (m.x25519) peers.set(m.id, { ...peers.get(m.id), key: C.unb64(m.x25519), name: m.name, ver: m.photo_ver ?? 0, at: Date.now() });
+  keep(c);
+  return c;
+}
+
+export const canWrite = (c) => (c.left ? "You're not in this group any more" : c.blk ? 'You blocked this contact' : c.gid && c.sm === 'admins' && !(c.adm ?? []).includes(st.me.id) ? 'Only admins can send messages' : null);
+
+// ------------------------------------------------------------------ messages
+function add(c, m) {
+  let i = c.msgs.length;
+  while (i && c.msgs[i - 1].at > m.at) i--;
+  c.msgs.splice(i, 0, m);
+  keep(c, m);
+}
+const find = (c, id) => c.msgs.findLast((m) => m.id === id);
+function drop(c, m) {
+  const i = c.msgs.indexOf(m);
+  if (i < 0) return;
+  c.msgs.splice(i, 1);
+  keep(c, m);
+}
+function empty(c) {
+  c.msgs.forEach((m) => keep(c, m));
+  c.msgs = [];
+  c.unread = 0;
+  keep(c);
+}
+function wipe(m) {
+  m.t = '';
+  m.dl = true;
+  for (const k of ['md', 'k', 'vs', 'r', 'rx']) delete m[k];
+}
+
+const controlOf = (p) => CONTROLS.some((k) => p[k] !== undefined && p[k] !== null);
+const inTime = (m, at, ts, min) => at - m.at < min * 60_000 || (typeof ts === 'number' && at - m.at < 3 * 86400_000 && ts - m.at < min * 60_000);
+
+/** An instruction in a chat, from someone else or (from me) from my phone. */
+function control(c, from, p, at) {
+  const me = from === st.me.id;
+  if (p.vz !== undefined) {
+    if (p.vz === true && !c.gid) (c.hide = 1), empty(c);
+    return;
+  }
+  if (p.nsh !== undefined) {
+    if (p.nsh === true && !c.gid) (c[me ? 'ns1' : 'ns2'] = true), empty(c);
+    return;
+  }
+  const own = (m) => m && !m.dl && (me ? m.me : !m.me && (!m.f || m.f === from));
+  let m;
+  if (p.rx) {
+    m = find(c, p.rx.m);
+    const e = String(p.rx.e ?? '');
+    if (!m || m.dl) return;
+    if (me) e && e.length <= 16 ? (m.r = e) : delete m.r;
+    else {
+      m.rx ??= {};
+      e && e.length <= 16 ? (m.rx[from] = e) : delete m.rx[from];
+    }
+  } else if (typeof p.del === 'string') {
+    m = find(c, p.del);
+    if (!own(m) || (!me && !inTime(m, at, p.ts, 10))) return;
+    wipe(m);
+  } else if (p.edit) {
+    m = find(c, p.edit.id);
+    if (!own(m) || (!me && !inTime(m, at, p.ts, 20))) return;
+    m.t = String(p.edit.t ?? m.t);
+    m.md = { ...m.md, ed: true };
+  } else if (typeof p.opened === 'string') {
+    m = find(c, p.opened);
+    if (m?.me) m.op = true;
+  } else if (p.vote) {
+    m = find(c, p.vote.m);
+    if (m?.k === KIND.poll) m.md.votes = { ...m.md.votes, [from]: (p.vote.c ?? []).map(Number) };
+  }
+  if (m) keep(c, m);
+}
+
+function fromPayload(id, p, at, extra) {
+  const md = p.md && typeof p.md === 'object' && Object.keys(p.md).length ? p.md : undefined;
+  return { id, t: String(p.t ?? ''), at: typeof p.ts === 'number' ? Math.min(p.ts, Date.now() + 60_000) : at, ...(md ? { md } : {}), ...(KIND[md?.type] ? { k: KIND[md.type] } : {}), ...(md?.dur ? { vs: md.dur } : {}), ...(p.tp?.i ? { tpc: p.tp.i } : {}), ...extra };
+}
+function topic(c, tag) {
+  if (!tag?.i || (c.tps ?? []).some((t) => t.i === tag.i)) return;
+  c.tps = [...(c.tps ?? []), { i: String(tag.i), n: String(tag.n ?? '').slice(0, 60), c: tag.c }];
+  keep(c);
+}
+
+const early = new Map(); // receipts that were faster than the message
+async function onMessage(ev) {
+  if (!safeId(ev.msgId)) return;
+  const c = ev.group ? await group(ev.group) : await direct(ev.from);
+  if (!c || closed(c)) return;
+  if (c.typing) delete c.typing[ev.from];
+  let p;
+  for (const age of [undefined, 0]) {
+    const k = (await peer(ev.from, age)).key;
+    try {
+      if (k) p = await C.open(mine, ev.body, k);
+    } catch {}
+    if (p) break;
+  }
+  if (!p) {
+    if (!find(c, ev.msgId) && !ev.silent) add(c, { id: ev.msgId, t: FAILED, at: ev.at, f: ev.from, bad: 1 });
+    return;
+  }
+  if (p.ns === 1 && !ev.group) return control(c, ev.from, { nsh: true }, ev.at);
+  if (controlOf(p)) return control(c, ev.from, p, ev.at);
+  if (ev.ctl || (!String(p.t ?? '').trim() && !p.md)) return;
+  const old = find(c, ev.msgId);
+  if (old && !old.bad) return;
+  if (old) drop(c, old);
+  topic(c, p.tp);
+  if (p.md?.once) p.md = { type: p.md.type, once: true };
+  if (!ev.group && p.md?.od !== 1 && (c.dis ?? 0) !== (p.ttl ?? 0)) c.dis = p.ttl ?? 0;
+  add(c, fromPayload(ev.msgId, p, ev.at, { f: ev.from, ...(p.ttl > 0 ? { x: Date.now() + p.ttl * 1000 } : {}) }));
+  c.unread = (c.unread ?? 0) + 1;
+  if (c.archived && !c.keepArch) c.archived = false;
+  keep(c);
+  readNow();
+}
+
+function receipt(ev) {
+  const c = ev.group ? [...st.chats.values()].find((x) => x.gid === ev.group) : [...st.chats.values()].find((x) => x.peer === ev.from);
+  for (const id of ev.msgIds ?? []) {
+    const m = c && find(c, id);
+    if (!m) {
+      if (early.size > 500) early.delete(early.keys().next().value);
+      early.set(id, [...(early.get(id) ?? []), { ...ev, msgIds: [id] }]);
+      continue;
+    }
+    if (!m.me) continue;
+    let s = ev.status === 'read' && st.rr ? 3 : 2;
+    if (ev.group) {
+      const seen = (k) => (m[k] = [...new Set([...(m[k] ?? []), ev.from])]);
+      seen('db');
+      if (ev.status === 'read') seen('rb');
+      const others = (c.mem ?? []).filter((u) => u !== st.me.id);
+      const every = (k) => others.length && others.every((u) => m[k]?.includes(u));
+      s = every('rb') && st.rr ? 3 : every('db') ? 2 : 0;
+    }
+    if (s > (m.s ?? 0)) m.s = s;
+    keep(c, m);
+  }
+}
+
+/** From my phone: what I do there, and what changed in my chats. */
+async function onSelf(ev) {
+  const x = await C.open(mine, ev.body, mine.pub);
+  if (x.k === 'out') {
+    const c = x.g ? await group(x.g) : await direct(x.u);
+    if (!c || closed(c)) return;
+    const p = x.p ?? {};
+    if (controlOf(p)) return control(c, st.me.id, p, ev.at);
+    if (!safeId(x.id) || find(c, x.id)) return;
+    topic(c, p.tp);
+    add(c, fromPayload(x.id, p, ev.at, { me: true, s: 1, ...(p.ttl > 0 ? { x: (p.ts ?? ev.at) + p.ttl * 1000 } : {}) }));
+    (early.get(x.id) ?? []).forEach(receipt);
+    early.delete(x.id);
+  } else if (x.k === 'read') {
+    const c = st.chats.get(x.c);
+    if (c) (c.unread = 0), keep(c);
+  } else if (x.k === 'chats') {
+    (x.c ?? []).forEach(meta);
+    for (const id of x.gone ?? []) {
+      const c = st.chats.get(id);
+      if (c) empty(c), st.chats.delete(id), keep(c);
+      if (st.open === id) st.open = null;
+    }
+  } else if (x.k === 'rm') {
+    const c = st.chats.get(x.c);
+    if (!c) return;
+    if (x.all) return empty(c);
+    const gone = new Set(x.m);
+    c.msgs.filter((m) => gone.has(m.id)).forEach((m) => drop(c, m));
+  } else if (x.k === 'set') st.rr = x.rr !== false, dirty.add('sync');
+}
+
+/** A chat as it is on the phone now. */
+function meta(j) {
+  if (!j || typeof j.id !== 'string') return;
+  const old = st.chats.get(j.id) ?? [...st.chats.values()].find((c) => (j.gid && c.gid === j.gid) || (j.peer && c.peer === j.peer));
+  const { msgs: _, ...x } = j;
+  const c = { ...x, unread: j.unread ?? old?.unread ?? 0, msgs: old?.msgs ?? [], ...(old ? { names: old.names, as: old.as, at2: old.at2, typing: old.typing, presence: old.presence } : {}) };
+  if (old && old.id !== c.id) st.chats.delete(old.id), dirty.add(`c:${old.id}`);
+  st.chats.set(c.id, c);
+  if (closed(c)) {
+    if (st.open === c.id && c.hide) st.open = null;
+    empty(c);
+  }
+  keep(c);
+  return c;
+}
+
+async function onSync(ev) {
+  let blob;
+  try {
+    blob = await bytes(`/v1/web/sync/${ev.n}`);
+  } catch (e) {
+    if (e.status !== 404) throw e; // offline: later
+  }
+  if (blob) {
+    const j = JSON.parse(new TextDecoder().decode(await C.gunzip(await C.unlock(blob, sk))));
+    const put = (c, l) => {
+      if (!c || closed(c) || !Array.isArray(l)) return;
+      const have = new Set(c.msgs.map((m) => m.id));
+      const fresh = l.filter((m) => safeId(m?.id) && typeof m.at === 'number' && !have.has(m.id));
+      fresh.forEach((m) => keep(c, m));
+      c.msgs = [...c.msgs, ...fresh].sort((a, b) => a.at - b.at);
+    };
+    if (ev.n === 0) {
+      st.rr = j.rr !== false;
+      st.people = { ...j.people };
+      dirty.add('people');
+      for (const x of j.chats ?? []) {
+        // What came in meanwhile is counted here already, and may be in there too.
+        const since = [...st.chats.values()].find((c) => c.id === x.id || (x.peer && c.peer === x.peer))?.unread ?? 0;
+        const c = meta(x);
+        const before = new Set((x.msgs ?? []).map((m) => m.id));
+        if (c && since) c.unread = (x.unread ?? 0) + c.msgs.filter((m) => !m.me && !before.has(m.id)).length;
+        put(c, x.msgs);
+      }
+    } else for (const [id, l] of Object.entries(j.m ?? {})) put(st.chats.get(id), l);
+  }
+  if (ev.n === 0) st.loaded = true;
+  st.sync = { n: Math.max(st.sync.n, ev.n + 1), of: ev.of };
+  dirty.add('sync');
+  await flush();
+  await api('DELETE', `/v1/web/sync/${ev.n}`).catch(() => {});
+}
+
+const line = (ev, c) => {
+  const who = nameOf(ev.actor, c), t = ev.targets ?? [], names = t.map((x) => nameOf(x, c)).join(', '), be = t.includes(st.me.id) || t.length > 1 ? 'are' : 'is';
+  return {
+    created: `${who} created group "${ev.name ?? c.name}"`, added: `${who} added ${names}`, joined: `${names} joined using an invite link`, removed: `${who} removed ${names}`, left: `${names} left`,
+    renamed: `${who} changed the group name to "${ev.name}"`, about: `${who} changed the group description`, photo: `${who} changed this group's icon`, photo_removed: `${who} deleted this group's icon`,
+    admin: `${names} ${be} now an admin`, unadmin: `${names} ${be} no longer an admin`, number: ev.actor === st.me.id ? null : `${who} changed their phone number`,
+    send_messages: ev.value === 'admins' ? `${who} allowed only admins to send messages` : `${who} allowed all members to send messages`,
+  }[ev.action];
+};
+
+const presenceText = (d) => {
+  if (d.online) return 'online';
+  if (typeof d.lastSeen !== 'number') return '';
+  const t = new Date(d.lastSeen), day = (x) => new Date(x).toDateString();
+  const at = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return 'last seen ' + (day(t) === day(Date.now()) ? `today at ${at}` : day(t) === day(Date.now() - 86400_000) ? `yesterday at ${at}` : t.toLocaleDateString());
+};
+
+const HANDLE = {
+  msg: onMessage,
+  receipt,
+  self: onSelf,
+  sync: onSync,
+  async group(ev) {
+    const c = await group(ev.group, true);
+    const t = c && !closed(c) && line(ev, c);
+    if (t && !find(c, 'sys_' + ev.id)) add(c, { id: 'sys_' + ev.id, t, at: ev.at, k: 4 });
+  },
+  profile: (ev) => void peers.delete(ev.user),
+  number: (ev) => void peers.delete(ev.user),
+  presence(ev) {
+    for (const c of st.chats.values()) if (c.peer === ev.user) c.presence = presenceText(ev);
+  },
+  typing: (ev) => typing(ev, ev.typing !== false),
+  typing_stop: (ev) => typing(ev, false),
+};
+function typing(ev, on) {
+  const c = [...st.chats.values()].find((x) => (ev.group ? x.gid === ev.group : x.peer === ev.from));
+  if (!c) return;
+  c.typing ??= {};
+  if (on) {
+    const t = (c.typing[ev.from] = Date.now());
+    setTimeout(() => c.typing?.[ev.from] === t && (delete c.typing[ev.from], onChange()), 7000);
+  } else delete c.typing[ev.from];
+}
+
+// ------------------------------------------------------------------ connection
+let ws, running = false, tries = 0, heard = 0, retry;
+const queue = [], known = new Set();
+let pumping = false;
+
+export function start() {
+  running = true;
+  connect();
+}
+export function stop() {
+  running = false;
+  clearTimeout(retry);
+  ws?.close();
+  ws = null;
+  queue.length = 0;
+  known.clear();
+  st.online = false;
+}
+
+function connect() {
+  if (!running) return;
+  clearTimeout(retry);
+  const w = (ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/v1/ws`));
+  w.onopen = () => {
+    if (w !== ws) return;
+    tries = 0;
+    heard = Date.now();
+    st.online = true;
+    lastSeen = null;
+    tellSeen();
+    onChange();
+    fetchInbox().then(() => (resend(), watch()), () => {});
+  };
+  w.onmessage = (e) => {
+    heard = Date.now();
+    if (e.data === 'pong') return;
+    let ev;
+    try {
+      ev = JSON.parse(e.data);
+    } catch {
+      return;
+    }
+    if (ev.type === 'signed_out') return void out('phone');
+    take([ev]);
+  };
+  w.onclose = () => {
+    if (w !== ws) return;
+    st.online = false;
+    onChange();
+    if (!running) return;
+    // A refused connection doesn't say why: ask, in case the login has ended.
+    if (tries++ === 1) api('GET', '/v1/me').catch(() => {});
+    retry = setTimeout(connect, Math.min(30_000, 1000 * 2 ** Math.min(tries, 5)) * (0.7 + Math.random() * 0.6));
+  };
+}
+setInterval(() => {
+  if (!running || ws?.readyState !== 1) return;
+  if (Date.now() - heard > 45_000 && document.visibilityState === 'visible') return ws.close();
+  ws.send('ping');
+}, 15_000);
+addEventListener('online', () => running && !st.online && connect());
+
+async function fetchInbox() {
+  for (let after = ''; running; ) {
+    const d = await api('GET', `/v1/inbox?limit=500${after ? `&after=${encodeURIComponent(after)}` : ''}`);
+    take(d.events);
+    if (!(after = d.next)) return;
+  }
+}
+
+function take(evs) {
+  for (const ev of evs) {
+    if (ev.id && known.has(ev.id)) continue;
+    if (ev.id) known.add(ev.id);
+    queue.push(ev);
+  }
+  pump();
+}
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    while (queue.length && running) {
+      const now = queue.splice(0, 50), ok = [];
+      for (const ev of now) {
+        try {
+          await HANDLE[ev.type]?.(ev);
+          if (ev.id) ok.push(ev.id);
+        } catch (e) {
+          // No connection: it is still on the server. Anything else won't get better by trying again.
+          if (e instanceof ApiError && (e.status === 0 || e.status >= 500 || e.status === 429 || e.status === 401)) {
+            if (ev.id) known.delete(ev.id);
+            setTimeout(() => running && st.online && fetchInbox().catch(() => {}), 5000);
+          } else {
+            console.warn('skipped', ev.type, e?.name);
+            if (ev.id) ok.push(ev.id);
+          }
+        }
+      }
+      changed();
+      if (!ok.length) continue;
+      await flush(); // on disk before the server lets go of it
+      await api('POST', '/v1/inbox/ack', { ids: ok }).catch(() => ok.forEach((id) => known.delete(id)));
+      if (known.size > 5000) known.clear();
+    }
+  } catch (e) {
+    console.warn('not saved', e?.name);
+    setTimeout(() => known.clear(), 1000);
+  } finally {
+    pumping = false;
+  }
+}
+
+// ------------------------------------------------------------------ in front of me
+let lastSeen = null;
+const inFront = () => document.visibilityState === 'visible' && document.hasFocus();
+function tellSeen() {
+  const on = inFront();
+  if (on === lastSeen || ws?.readyState !== 1) return;
+  lastSeen = on;
+  ws.send(JSON.stringify({ type: 'seen', on }));
+}
+for (const e of ['visibilitychange', 'focus', 'blur']) (e === 'visibilitychange' ? document : window).addEventListener(e, () => (tellSeen(), readNow(), watch()));
+
+let watched = 0;
+/** Who I talk to: online, typing. */
+async function watch() {
+  const c = st.chats.get(st.open);
+  if (!c?.peer || !st.online || !inFront()) return;
+  watched = Date.now();
+  try {
+    c.presence = presenceText(await api('POST', `/v1/users/${c.peer}/presence`, {}));
+    onChange();
+  } catch {}
+}
+setInterval(() => running && Date.now() - watched > 110_000 && watch(), 30_000);
+
+export function openChat(id) {
+  st.open = id;
+  const c = st.chats.get(id);
+  readNow();
+  onChange();
+  if (c?.peer) watch();
+  if (c?.gid && !c.hide) group(c.gid, !c.names).then(() => onChange(), () => {});
+}
+
+/** The open chat is being read. */
+function readNow() {
+  const c = st.chats.get(st.open);
+  if (!c?.unread || !running || !inFront() || c.reading) return;
+  const n = c.unread;
+  c.unread = 0;
+  keep(c);
+  changed();
+  const unread = c.msgs.filter((m) => !m.me && m.k !== 4).slice(-n);
+  if (st.rr && !closed(c)) {
+    const by = Map.groupBy ? Map.groupBy(unread, (m) => m.f ?? c.peer) : unread.reduce((a, m) => a.set(m.f ?? c.peer, [...(a.get(m.f ?? c.peer) ?? []), m]), new Map());
+    for (const [to, l] of by) if (to) again(() => api('POST', '/v1/receipts', { to, msgIds: l.map((m) => m.id), status: 'read', ...(c.gid ? { group: c.gid } : {}) }));
+  }
+  note({ k: 'read', c: c.id });
+}
+
+/** A few tries, for small things nobody waits for. */
+async function again(f, n = 4) {
+  for (let i = 0; i < n; i++) {
+    try {
+      return await f();
+    } catch (e) {
+      if (e.status && e.status < 500 && e.status !== 429) return;
+      await new Promise((r) => setTimeout(r, 1500 * 2 ** i));
+    }
+  }
+}
+const note = async (x) => {
+  const body = await C.seal(mine, x, mine.pub);
+  if (body.length < 120_000) return again(() => api('POST', '/v1/self', { body }), 6);
+};
+
+let typed = 0, typedIn = null;
+export function typingIn(c, on) {
+  if (!on && !typedIn) return;
+  if (on && typedIn === c.id && Date.now() - typed < 3000) return;
+  typed = Date.now();
+  typedIn = on ? c.id : null;
+  (c.gid ? api('POST', `/v1/groups/${c.gid}/typing`, { typing: on }) : api('POST', '/v1/typing', { to: c.peer, typing: on })).catch(() => {});
+}
+
+// ------------------------------------------------------------------ sending
+async function post(c, id, payload, silent) {
+  const flags = silent ? { silent: true } : {};
+  if (c.gid) {
+    const g = await group(c.gid, Date.now() - (c.at2 ?? 0) > 60_000);
+    if (!g || g.left) throw new ApiError(403, 'NOT_IN_GROUP', "You're not in this group any more");
+    const bodies = {};
+    await Promise.all(g.mem.filter((u) => u !== st.me.id).map(async (u) => {
+      const k = peers.get(u)?.key ?? (await peer(u)).key;
+      if (k) bodies[u] = await C.seal(mine, payload, k);
+    }));
+    await api('POST', `/v1/groups/${c.gid}/messages`, { msgId: id, bodies, ...flags, ...(silent ? { control: true } : {}) });
+  } else {
+    const { key } = await peer(c.peer, 60_000);
+    if (!key) throw new ApiError(400, 'NO_KEY', "Their phone can't receive messages yet.");
+    await api('POST', '/v1/messages', { to: c.peer, msgId: id, body: await C.seal(mine, payload, key), ...flags });
+  }
+  await note({ k: 'out', id, ...(c.gid ? { g: c.gid } : { u: c.peer }), p: payload, ...(silent ? { s: 1 } : {}) });
+}
+
+const lanes = new Map(); // messages of one chat go out in the order they were written
+function deliver(c, m) {
+  if (m.busy) return;
+  m.busy = true;
+  delete m.err;
+  const file = m.file && !m.md.id ? sendFile(m) : null;
+  file?.catch(() => {});
+  const job = (lanes.get(c.id) ?? Promise.resolve()).then(async () => {
+    try {
+      if (file) await file;
+      const ttl = m.x ? Math.round((m.x - m.at) / 1000) : 0;
+      await post(c, m.id, { t: m.t, ts: m.at, ...(ttl ? { ttl } : {}), ...(m.md ? { md: m.md } : {}) });
+      if (!m.s) m.s = 1;
+      delete m.file;
+    } catch (e) {
+      // No internet: goes out by itself later.
+      if (e.status && e.status !== 429 && e.status < 500) m.err = e.message;
+    }
+    m.busy = false;
+    delete m.p;
+    keep(c, m);
+    changed();
+  });
+  lanes.set(c.id, job);
+}
+function resend() {
+  for (const c of st.chats.values())
+    for (const m of c.msgs.slice(-200)) {
+      if (!m.me || m.s || m.busy || m.err || m.k === 4 || m.dl) continue;
+      if (KIND[m.md?.type] && !m.md.id && !m.file) {
+        m.err = 'Not sent. Choose the file again.';
+        keep(c, m);
+      } else deliver(c, m);
+    }
+}
+setInterval(() => st.online && resend(), 20_000);
+export const tryAgain = (c, m) => (deliver(c, m), changed());
+
+export function send(c, text, md, file) {
+  const at = Math.max(Date.now(), (c.msgs.at(-1)?.at ?? 0) < Date.now() + 60_000 ? (c.msgs.at(-1)?.at ?? 0) + 1 : 0);
+  const m = { id: C.newId(), t: text, me: true, at, s: 0, ...(md ? { md, k: KIND[md.type] } : {}), ...(md?.dur ? { vs: md.dur } : {}), ...(c.dis > 0 ? { x: at + c.dis * 1000 } : {}) };
+  if (file) m.file = file;
+  if (c.archived) (c.archived = false), keep(c);
+  add(c, m);
+  typedIn = null;
+  deliver(c, m);
+  changed();
+  return m;
+}
+
+async function sendFile(m) {
+  const f = m.file, md = m.md;
+  if (f.size > 2 * 1024 ** 3) throw new ApiError(413, 'TOO_LARGE', 'Files up to 2 GB can be sent.');
+  if (!f.size) throw new ApiError(400, 'EMPTY', 'This file is empty.');
+  const show = (n) => ((m.p = Math.min(1, n)), onChange());
+  show(0);
+  if (f.size <= 2 * C.PIECE) {
+    const { key, blob } = await C.lock(await f.arrayBuffer());
+    const { id } = await upload('POST', '/v1/media', blob, (n) => show(n / blob.length));
+    Object.assign(md, { id, k: C.b64(key), size: f.size });
+    return;
+  }
+  const key = C.random(32), n = Math.ceil(f.size / C.PIECE), box = await C.pieces(key);
+  const { id, upload: u } = await api('POST', '/v1/media/big', { size: f.size + n * 16 });
+  const parts = [], done = Array(n).fill(0);
+  let next = 0;
+  const lane = async () => {
+    while (next < n) {
+      const i = next++;
+      const data = await box.lock(await f.slice(i * C.PIECE, (i + 1) * C.PIECE).arrayBuffer(), i);
+      for (let t = 0; ; t++) {
+        try {
+          const r = await upload('PUT', `/v1/media/big/${id}/${i + 1}?u=${encodeURIComponent(u)}`, data, (x) => ((done[i] = x), show(done.reduce((a, b) => a + b, 0) / f.size)));
+          parts.push({ n: i + 1, etag: r.etag });
+          break;
+        } catch (e) {
+          if (t > 4 || (e.status >= 400 && e.status < 500 && e.status !== 429)) throw e;
+          await new Promise((r) => setTimeout(r, 1000 * 2 ** t));
+        }
+      }
+    }
+  };
+  await Promise.all([lane(), lane(), lane()]);
+  await api('POST', `/v1/media/big/${id}/done`, { upload: u, parts });
+  Object.assign(md, { id, k: C.b64u(key), cv: 2, cs: C.PIECE, size: f.size });
+}
+
+export function react(c, m, e) {
+  const gone = m.r === e || !e;
+  gone ? delete m.r : (m.r = e);
+  keep(c, m);
+  changed();
+  post(c, C.newId(), { rx: { m: m.id, e: gone ? '' : e }, ts: Date.now() }, !!c.gid || gone).catch(() => {});
+}
+export const young = (m) => m.me && !m.dl && m.s > 0 && Date.now() - m.at < 5 * 60_000;
+export async function edit(c, m, t) {
+  await post(c, C.newId(), { edit: { id: m.id, t }, ts: Date.now() }, true);
+  m.t = t;
+  m.md = { ...m.md, ed: true };
+  keep(c, m);
+  changed();
+}
+export async function deleteForAll(c, m) {
+  const media = m.md?.id;
+  await post(c, C.newId(), { del: m.id, ts: Date.now() }, true);
+  await again(() => api('POST', '/v1/messages/recall', { msgId: m.id, ...(c.gid ? { group: c.gid } : { to: [c.peer] }), media: media ? [media] : [] }));
+  wipe(m);
+  keep(c, m);
+  changed();
+}
+export function giveUp(c, m) {
+  drop(c, m);
+  changed();
+}
+
+// Messages that disappear do so here too.
+setInterval(() => {
+  const t = Date.now();
+  let n = 0;
+  for (const c of st.chats.values())
+    for (const m of c.msgs.filter((m) => m.x && m.x < t)) n++, drop(c, m);
+  if (n) changed();
+}, 10_000);
+
+// ------------------------------------------------------------------ files and photos
+const files = new Map(); // message id -> { url, size }
+const coming = new Map();
+/** Only what a browser shows as a picture, a sound or a film. Everything else is just bytes to save. */
+const SHOWN = /^(image\/(jpeg|png|gif|webp|avif|bmp)|video\/(mp4|webm|quicktime|3gpp)|audio\/(mp4|aac|mpeg|ogg|webm|wav|x-m4a|amr))$/;
+export const typeOf = (md) => {
+  const t = String(md?.mime ?? '').split(';')[0].toLowerCase();
+  if (SHOWN.test(t)) return t === 'audio/x-m4a' ? 'audio/mp4' : t;
+  return { image: 'image/jpeg', video: 'video/mp4', voice: 'audio/mp4' }[md?.type] ?? 'application/octet-stream';
+};
+export const ready = (m) => files.get(m.id)?.url;
+export function fetchFile(m) {
+  if (files.has(m.id)) return Promise.resolve(files.get(m.id).url);
+  if (coming.has(m.id)) return coming.get(m.id);
+  const job = (async () => {
+    const md = m.md;
+    let blob = m.file;
+    if (!blob && md.cv === 2) {
+      const box = await C.pieces(C.unb64(md.k)), cs = md.cs ?? C.PIECE, n = Math.ceil(md.size / cs), got = [];
+      let next = 0, have = 0;
+      const lane = async () => {
+        while (next < n) {
+          const i = next++, from = i * (cs + 16), len = Math.min(cs, md.size - i * cs) + 16;
+          got[i] = new Blob([await box.unlock(await bytes(`/v1/media/${md.id}`, `bytes=${from}-${from + len - 1}`), i)]);
+          m.p = ++have / n;
+          onChange();
+        }
+      };
+      await Promise.all([lane(), lane(), lane()]);
+      blob = new Blob(got, { type: typeOf(md) });
+    } else if (!blob) {
+      m.p = 0;
+      onChange();
+      blob = new Blob([await C.unlock(await bytes(`/v1/media/${md.id}`), C.unb64(md.k))], { type: typeOf(md) });
+    }
+    const url = URL.createObjectURL(blob.slice(0, blob.size, typeOf(md)));
+    files.set(m.id, { url });
+    if (files.size > 150) {
+      const [k, f] = files.entries().next().value;
+      if (k !== m.id) URL.revokeObjectURL(f.url), files.delete(k);
+    }
+    return url;
+  })().finally(() => {
+    coming.delete(m.id);
+    if (!m.me || m.s) delete m.p;
+    onChange();
+  });
+  coming.set(m.id, job);
+  return job;
+}
+
+const faces = new Map(); // `<id>:<version>` -> url | null | promise
+/** A profile or group photo: its address, or null for now. */
+export function face(id, ver, isGroup, inGroup) {
+  if (!ver) return null;
+  const k = `ph:${inGroup ?? ''}${id}_${ver}`;
+  const f = faces.get(k);
+  if (f !== undefined) return typeof f === 'string' ? f : null;
+  faces.set(k, null);
+  (async () => {
+    let b = await store.get(k);
+    if (!b) {
+      b = (await api('GET', isGroup ? `/v1/groups/${id}/photo` : `/v1/users/${id}/photo`)).photo;
+      await store.write([[k, b]]);
+    }
+    faces.set(k, URL.createObjectURL(new Blob([C.unb64(b)], { type: 'image/jpeg' })));
+    onChange();
+  })().catch((e) => e.status === 0 && setTimeout(() => faces.delete(k), 20_000));
+  return null;
+}

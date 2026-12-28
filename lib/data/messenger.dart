@@ -1,3 +1,5 @@
+import 'sticker_packs.dart';
+import 'web_link.dart';
 import 'downloads.dart';
 import 'day_profile.dart';
 import 'assistant.dart';
@@ -259,7 +261,9 @@ class Messenger {
     unawaited(Capsules.keepAll());
     _ensureNotes();
     unawaited(_syncScheduled());
+    unawaited(WebLink.instance.start(uid));
     unawaited(Downloads.instance.restore());
+    unawaited(StickerPacks.instance.load());
     unawaited(_fetchWelcomes());
     unawaited(Assistant.catchUp());
     unawaited(DayProfile.instance.sync());
@@ -538,6 +542,7 @@ class Messenger {
     await _saveNow();
     SideLinks.instance.stop();
     Downloads.instance.stop();
+    WebLink.instance.stop();
     _closeSocket();
     _retry?.cancel();
     _uid = null;
@@ -792,6 +797,7 @@ class Messenger {
     });
     _watchNetwork();
     await sync();
+    WebLink.instance.online();
     if (_listPresence != null) unawaited(_pullListPresence());
   }
 
@@ -892,6 +898,14 @@ class Messenger {
         ok = false;
       case 'group':
         ok = await _onGroupEvent(ev);
+      case 'self':
+        ok = await _onSelf(ev);
+      case 'web_linked':
+        WebLink.instance.onLinked(ev);
+        ok = false;
+      case 'web_gone':
+        WebLink.instance.onGone();
+        ok = false;
       case 'number':
         ok = await _onNumber(ev);
       case 'call':
@@ -2018,6 +2032,7 @@ class Messenger {
     final r = await _seal(chat, msgId, payload, silent: silent, onlyTo: onlyTo);
     if (r == null) return false;
     await _post(r.$1, r.$2);
+    if (onlyTo == null) WebLink.instance.sent(chat, msgId, payload, silent: silent);
     // No key saved = it was just fetched, nothing to check.
     used.removeWhere((_, k) => k == null);
     unawaited(_fixKey(chat, msgId, payload, used, silent: silent, onlyTo: onlyTo));
@@ -2182,6 +2197,7 @@ class Messenger {
         m = Message.fromJson({...m.toJson(), 'at': un, if (m.expiresAt != null) 'x': un + m.expiresAt!.difference(m.time).inMilliseconds});
         final sent = _heldSent.remove(msgId);
         if (sent != null) unawaited(_fixKey(c, msgId, sent.$1, sent.$2));
+        if (sent != null) WebLink.instance.sent(c, msgId, sent.$1);
       }
       if (m.media?['wo'] == true) {
         // It is from the moment it went out, for both of us.
@@ -3010,6 +3026,90 @@ class Messenger {
     _s.changed();
     await _saveNow();
     return true;
+  }
+
+  // ------------------------------------------------------------------ BAATLY Web
+  /// id -> name (and colour) of everyone the browser may have to name.
+  Map<String, dynamic> peopleForWeb() => {for (final p in _peers.values) p.id: nameFor(p.id)};
+
+  /// I did something in the browser.
+  Future<bool> _onSelf(Map<String, dynamic> ev) async {
+    final Map<String, dynamic> x;
+    try {
+      x = await E2E.instance.open(ev['body'] as String, E2E.instance.publicKey);
+    } catch (_) {
+      return true; // from before this phone had this key
+    }
+    if (x['k'] == 'read') {
+      final c = _s.chats.where((c) => c.id == x['c']).firstOrNull;
+      if (c == null) return true;
+      // The browser has told them already.
+      for (final m in c.messages) {
+        if (!m.fromMe && !c.inBranch(m)) m.readSent = true;
+      }
+      c.unread = c.branchUnread;
+      for (final t in c.topics) {
+        if (t.from == null) t.unread = 0;
+      }
+      unawaited(Notifier.instance.clear(c.groupId ?? c.peerId ?? c.id));
+      _s.changed();
+      await _saveNow();
+      return true;
+    }
+    if (x['k'] != 'out' || !safeId('${x['id']}')) return true;
+    final Chat? chat;
+    if (x['g'] is String) {
+      chat = await _groupChat(x['g'] as String);
+    } else {
+      try {
+        chat = _chatFor(await _peer('${x['u']}'));
+      } catch (_) {
+        return false; // offline: later
+      }
+    }
+    if (chat == null) return false;
+    final p = (x['p'] as Map).cast<String, dynamic>();
+    if (x['s'] == 1) {
+      _ownControl(chat, p);
+    } else if (!chat.messages.any((m) => m.id == x['id'])) {
+      final md = (p['md'] as Map?)?.cast<String, dynamic>(), ttl = (p['ttl'] as num?)?.toInt() ?? 0;
+      final at = DateTime.fromMillisecondsSinceEpoch((p['ts'] as num?)?.toInt() ?? ev['at'] as int);
+      chat.messages.add(Message(
+        id: x['id'] as String,
+        text: p['t'] as String? ?? '',
+        fromMe: true,
+        time: at,
+        status: MsgStatus.sent,
+        kind: kindOf(md?['type'] as String?),
+        voiceSeconds: (md?['dur'] as num?)?.toInt() ?? 0,
+        media: md,
+        expiresAt: ttl > 0 ? at.add(Duration(seconds: ttl)) : null,
+      )..topic = chat.takeTopic(p['tp']));
+      chat.messages.sort((a, b) => a.time.compareTo(b.time));
+      // Its ticks may have been faster.
+      unawaited(sync());
+    }
+    _s.changed();
+    await _saveNow();
+    return true;
+  }
+
+  /// An edit, a reaction or a delete of mine, made in the browser and already sent from there.
+  void _ownControl(Chat chat, Map<String, dynamic> c) {
+    Message? find(Object? id) => chat.messages.where((m) => m.id == id).firstOrNull;
+    if (c['rx'] is Map) {
+      final m = find((c['rx'] as Map)['m']), e = '${(c['rx'] as Map)['e'] ?? ''}';
+      if (m != null && !m.deleted && e.length <= 16) m.reaction = e.isEmpty ? null : e;
+    } else if (c['del'] is String) {
+      final m = find(c['del']);
+      if (m != null && m.fromMe && !m.deleted) _wipe(m);
+    } else if (c['edit'] is Map) {
+      final v = c['edit'] as Map, m = find(v['id']);
+      if (m != null && m.fromMe && !m.deleted) {
+        m.text = '${v['t'] ?? m.text}';
+        (m.media ??= <String, dynamic>{})['ed'] = true;
+      }
+    }
   }
 
   // ------------------------------------------------------------------ change number

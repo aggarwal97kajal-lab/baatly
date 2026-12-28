@@ -102,10 +102,10 @@ jobs:
         if: steps.cf.outputs.ok == 'true'
         run: |
           V=$(npx wrangler deployments status --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s.slice(s.indexOf("{")));console.log((j.versions||[])[0]?.version_id||"")}catch{console.log("")}})')
-          node ops/smoke.mjs https://baatly-api.pitaragames.workers.dev "$V"
+          node ops/smoke.mjs https://baatly-api.baatly.workers.dev "$V"
       - name: Roll back
         if: failure() && steps.smoke.outcome == 'failure' && steps.prev.outputs.version != ''
         run: |
           npx wrangler rollback "${{ steps.prev.outputs.version }}" --yes --message "Automatic: the new version failed its health check"
           sleep 10
-          curl -fsS -m 20 https://baatly-api.pitaragames.workers.dev/ > /dev/null && echo "::warning::The new version was unhealthy, so the previous one is live again."
+          curl -fsS -m 20 https://baatly-api.baatly.workers.dev/ > /dev/null && echo "::warning::The new version was unhealthy, so the previous one is live again."

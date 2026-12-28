@@ -19,9 +19,12 @@ function hub(env: Env, userId: string) {
 }
 
 /** Pushes to live sockets; returns how many phones got it live. */
-export async function push(env: Env, to: string, event: unknown): Promise<number> {
+export const push = (env: Env, to: string, event: unknown) => hubPush(env, to, event);
+
+/** `only`: just the phone, or just the browser. The number counts phones. */
+export async function hubPush(env: Env, to: string, event: unknown, only?: 'phone' | 'web'): Promise<number> {
   try {
-    const r = await hub(env, to).fetch('https://hub/push', { method: 'POST', body: JSON.stringify(event) });
+    const r = await hub(env, to).fetch(`https://hub/push${only ? `?only=${only}` : ''}`, { method: 'POST', body: JSON.stringify(event) });
     return ((await r.json()) as { live: number }).live ?? 0;
   } catch (e) {
     log.error('push failed', { err: e });
@@ -64,14 +67,14 @@ export async function queueSend(env: Env, me: Me, path: string, b: unknown) {
 }
 
 /** Store an event for `to` and push it live if they are connected. */
-export async function deliver(env: Env, to: string, event: Record<string, unknown>) {
+export async function deliver(env: Env, to: string, event: Record<string, unknown>, only?: 'phone') {
   const id = randomId();
   const ev = { ...event, id, at: now() };
   // Store (for offline phones) and push live at the same time. The phone
   // de-duplicates if it gets the same event both ways.
   const [, live] = await Promise.all([
     env.DB.prepare('INSERT INTO inbox (id, to_user, event, created_at) VALUES (?,?,?,?)').bind(id, to, JSON.stringify(ev), ev.at).run(),
-    push(env, to, ev),
+    hubPush(env, to, ev, only),
   ]);
   return { ...ev, live };
 }
@@ -110,7 +113,7 @@ function e164(raw: string): string | null {
   return null;
 }
 
-export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId: string): Promise<Response | null> {
+export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId: string, web = false): Promise<Response | null> {
   const env = c.env;
 
   if (m === 'PUT' && p === '/v1/keys') {
@@ -438,6 +441,9 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
       )
         .bind(...part, msgId, me.id)
         .run();
+      await env.DB.prepare(`DELETE FROM web_inbox WHERE to_user IN (${part.map(() => '?').join(',')}) AND json_extract(event, '$.msgId') = ? AND json_extract(event, '$.from') = ?`)
+        .bind(...part, msgId, me.id)
+        .run();
       waiting += r.meta.changes ?? 0;
     }
     const files = await deleteOwnMedia(env, me.id, (Array.isArray(b.media) ? b.media : []).map(String).slice(0, 50));
@@ -489,8 +495,10 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     // Page by page: `next` is where the following page starts, missing on the last one.
     const size = Math.min(500, Math.max(1, Number(c.url.searchParams.get('limit')) || 500));
     const [at, id] = (c.url.searchParams.get('after') ?? '').split('~');
-    const r = await env.DB.prepare('SELECT id, event, created_at FROM inbox WHERE to_user = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT ?')
-      .bind(me.id, Number(at) || 0, id ?? '', size + 1)
+    const r = await (web
+      ? env.DB.prepare('SELECT id, event, created_at FROM web_inbox WHERE to_user = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT ?')
+      : env.DB.prepare('SELECT id, event, created_at FROM inbox WHERE to_user = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT ?')
+    ).bind(me.id, Number(at) || 0, id ?? '', size + 1)
       .all<{ id: string; event: string; created_at: number }>();
     const page = r.results.slice(0, size);
     const last = page[page.length - 1];
@@ -508,6 +516,10 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
   if (m === 'POST' && p === '/v1/inbox/ack') {
     const b = await readJson<{ ids: string[] }>(c.req);
     const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).slice(0, 500);
+    if (web) {
+      await env.DB.prepare('DELETE FROM web_inbox WHERE to_user = ? AND id IN (SELECT value FROM json_each(?))').bind(me.id, JSON.stringify(ids)).run();
+      return json({ ok: true });
+    }
     for (let i = 0; i < ids.length; i += 90) {
       const chunk = ids.slice(i, i + 90);
       await env.DB.prepare(`DELETE FROM inbox WHERE to_user = ? AND id IN (${chunk.map(() => '?').join(',')})`)
@@ -543,6 +555,8 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     const req = new Request(c.req);
     req.headers.set('x-user', me.id);
     req.headers.set('x-session', sessionId);
+    if (web) req.headers.set('x-web', '1');
+    else req.headers.delete('x-web');
     // The hub sends messages for this user straight from the socket.
     req.headers.set('x-me', encodeURIComponent(JSON.stringify({ id: me.id, phone: me.phone, name: me.name, username: me.username, about: me.about })));
     return hub(env, me.id).fetch(req);

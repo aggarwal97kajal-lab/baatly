@@ -16,6 +16,7 @@ import {
 import type { AuthenticationResponseJSON, AuthenticatorTransportFuture, RegistrationResponseJSON } from '@simplewebauthn/server';
 
 import { numberRoute } from './number';
+import { expireWeb, webEnded, webLinkRoute, webMay, webRoute, wipeSync } from './web';
 import { publicPage } from './pages';
 import { checkOtp, otpBy, sendOtp } from './otp';
 import {
@@ -81,24 +82,26 @@ async function createSession(env: Env, userId: string, method: 'otp' | 'passkey'
   return token;
 }
 
-async function requireUser(c: Ctx): Promise<{ user: User; sessionId: string }> {
+async function requireUser(c: Ctx): Promise<{ user: User; sessionId: string; web: boolean }> {
   const h = c.req.headers.get('authorization') ?? '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : '';
   if (!token) throw new HttpError(401, 'UNAUTHENTICATED');
   const hash = await sha256Hex(token);
   if (c.env.RL_USER && !(await c.env.RL_USER.limit({ key: hash.slice(0, 32) })).success) throw new HttpError(429, 'SLOW_DOWN', 'Too many requests. Please wait a moment.');
   const row = await c.env.DB.prepare(
-    'SELECT s.id AS sid, s.last_seen_at AS seen, u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?',
+    'SELECT s.id AS sid, s.last_seen_at AS seen, s.kind AS kind, u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?',
   )
     .bind(hash)
-    .first<User & { sid: string; seen: number }>();
+    .first<User & { sid: string; seen: number; kind: string }>();
   if (!row) throw new HttpError(401, 'UNAUTHENTICATED');
-  const { sid, seen, ...user } = row;
+  const { sid, seen, kind, ...user } = row;
+  const web = kind === 'web';
+  if (web && !webMay(c.req.method, c.url.pathname.replace(/\/+$/, ''))) throw new HttpError(403, 'PHONE_ONLY', 'Do this on your phone.');
   const ctx = logCtx.getStore();
   if (ctx) ctx.user = user.id;
   // "Last active" needn't be exact: one write in 5 minutes instead of one per request.
   if (now() - seen > 300_000) await c.env.DB.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').bind(now(), sid).run();
-  return { user, sessionId: sid };
+  return { user, sessionId: sid, web };
 }
 
 // --------------------------------------------------------------- OTP
@@ -427,17 +430,24 @@ async function usernameAvailable(c: Ctx) {
 
 async function listSessions(c: Ctx) {
   const { user, sessionId } = await requireUser(c);
-  const rows = await c.env.DB.prepare('SELECT id, device, method, created_at, last_seen_at FROM sessions WHERE user_id = ? ORDER BY last_seen_at DESC')
+  const rows = await c.env.DB.prepare('SELECT id, device, method, kind, created_at, last_seen_at FROM sessions WHERE user_id = ? ORDER BY last_seen_at DESC')
     .bind(user.id)
     .all();
   return json({ sessions: rows.results.map((r) => ({ ...r, current: r.id === sessionId })) });
 }
 
 async function logout(c: Ctx) {
-  const { user, sessionId } = await requireUser(c);
-  await c.env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(sessionId).run();
+  const { user, sessionId, web } = await requireUser(c);
+  if (web) {
+    await c.env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(sessionId).run();
+    await signOutSockets(c.env, user.id, { only: sessionId });
+    await webEnded(c.env, user.id);
+    return json({ ok: true });
+  }
+  // Without its phone the browser has nobody to log it out again.
+  await c.env.DB.prepare("DELETE FROM sessions WHERE id = ? OR (user_id = ? AND kind = 'web')").bind(sessionId, user.id).run();
   await c.env.DB.prepare('DELETE FROM push_tokens WHERE session_id = ?').bind(sessionId).run();
-  await signOutSockets(c.env, user.id, { only: sessionId });
+  await signOutSockets(c.env, user.id, {});
   return json({ ok: true });
 }
 
@@ -448,6 +458,7 @@ async function revokeSession(c: Ctx, id: string) {
     c.env.DB.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').bind(id, user.id),
   ]);
   await signOutSockets(c.env, user.id, { only: id });
+  c.later?.(wipeSync(c.env, user.id));
   return json({ ok: true });
 }
 
@@ -524,7 +535,7 @@ async function route(c: Ctx): Promise<Response> {
     await c.env.DB.prepare('SELECT COUNT(*) FROM (SELECT 1 FROM users LIMIT 1)').first();
     return json({ name: 'baatly-api', ok: true, version: c.env.VERSION?.id ?? '', maps: mapsConfigured(c.env), otp: otpBy(c.env), push: pushConfigured(c.env), media: mediaConfigured(c.env), rpId: url.hostname });
   }
-  if (p.startsWith('/v1/auth/') || p === '/v1/username/available') {
+  if (p.startsWith('/v1/auth/') || p === '/v1/web/link' || p === '/v1/username/available') {
     const ip = clientIp(c.req);
     if (ip && c.env.RL_AUTH && !(await c.env.RL_AUTH.limit({ key: ip })).success) throw new HttpError(429, 'SLOW_DOWN', 'Too many requests. Please wait a moment.');
   }
@@ -539,6 +550,15 @@ async function route(c: Ctx): Promise<Response> {
   if (p.startsWith('/v1/admin/')) {
     const { user } = await requireUser(c);
     const r = await adminRoute(c, user, m, p);
+    if (r) return r;
+  }
+  if (p === '/v1/web/link' || p === '/v1/web/claim') {
+    const r = await webLinkRoute(c, m, p);
+    if (r) return r;
+  }
+  if (p === '/v1/self' || p.startsWith('/v1/web/')) {
+    const { user, web } = await requireUser(c);
+    const r = await webRoute(c, user, web, m, p);
     if (r) return r;
   }
   if (m === 'POST' && p === '/v1/auth/otp/send') return otpSend(c);
@@ -576,7 +596,7 @@ async function route(c: Ctx): Promise<Response> {
   if (m === 'GET' && cl) {
     const v = c.url.searchParams.get('v') === '1' ? '1' : '0';
     const deep = `baatly://call/${cl[1]}?v=${v}`;
-    const intent = `intent://call/${cl[1]}?v=${v}#Intent;scheme=baatly;package=app.baatly.baatly;S.browser_fallback_url=${encodeURIComponent('https://baatly-api.pitaragames.workers.dev/get')};end`;
+    const intent = `intent://call/${cl[1]}?v=${v}#Intent;scheme=baatly;package=app.baatly.baatly;S.browser_fallback_url=${encodeURIComponent('https://baatly-api.baatly.workers.dev/get')};end`;
     const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Join BAATLY ${v === '1' ? 'video' : 'voice'} call</title>
 <style>body{margin:0;font-family:system-ui,sans-serif;background:#181210;color:#f3e9e4;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}
 .b{display:inline-block;margin:10px;padding:14px 28px;border-radius:28px;background:#e06a4e;color:#fff;text-decoration:none;font-weight:700}.l{color:#bda;}</style></head>
@@ -589,7 +609,7 @@ async function route(c: Ctx): Promise<Response> {
   const ul = p.match(/^\/u\/([\w-]{6,64})$/);
   if (m === 'GET' && ul) {
     const deep = `baatly://u/${ul[1]}`;
-    const intent = `intent://u/${ul[1]}#Intent;scheme=baatly;package=app.baatly.baatly;S.browser_fallback_url=${encodeURIComponent('https://baatly-api.pitaragames.workers.dev/get')};end`;
+    const intent = `intent://u/${ul[1]}#Intent;scheme=baatly;package=app.baatly.baatly;S.browser_fallback_url=${encodeURIComponent('https://baatly-api.baatly.workers.dev/get')};end`;
     const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Chat on BAATLY</title>
 <style>body{margin:0;font-family:system-ui,sans-serif;background:#181210;color:#f3e9e4;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}
 .b{display:inline-block;margin:10px;padding:14px 28px;border-radius:28px;background:#e06a4e;color:#fff;text-decoration:none;font-weight:700}.l{color:#bda;}</style></head>
@@ -602,7 +622,7 @@ async function route(c: Ctx): Promise<Response> {
   const jl = p.match(/^\/j\/([\w-]{8,64})$/);
   if (m === 'GET' && jl) {
     const deep = `baatly://j/${jl[1]}`;
-    const intent = `intent://j/${jl[1]}#Intent;scheme=baatly;package=app.baatly.baatly;S.browser_fallback_url=${encodeURIComponent('https://baatly-api.pitaragames.workers.dev/get')};end`;
+    const intent = `intent://j/${jl[1]}#Intent;scheme=baatly;package=app.baatly.baatly;S.browser_fallback_url=${encodeURIComponent('https://baatly-api.baatly.workers.dev/get')};end`;
     const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Join a group on BAATLY</title>
 <style>body{margin:0;font-family:system-ui,sans-serif;background:#181210;color:#f3e9e4;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center}
 .b{display:inline-block;margin:10px;padding:14px 28px;border-radius:28px;background:#e06a4e;color:#fff;text-decoration:none;font-weight:700}.l{color:#bda;}</style></head>
@@ -695,8 +715,8 @@ async function route(c: Ctx): Promise<Response> {
     if (r) return r;
   }
   if (/^\/v1\/(keys|contacts|users|messages|receipts|typing|inbox|ws|push|scheduled|reminders|share)(\/|$)/.test(p) || /^\/v1\/(me\/(photo|photo\/live|cover|privacy)|mutes)$/.test(p)) {
-    const { user, sessionId } = await requireUser(c);
-    const r = await chatRoute(c, user, m, p, sessionId);
+    const { user, sessionId, web } = await requireUser(c);
+    const r = await chatRoute(c, user, m, p, sessionId, web);
     if (r) return r;
   }
   const s = p.match(/^\/v1\/me\/sessions\/([\w-]+)$/);
@@ -723,6 +743,7 @@ export default {
       const jobs: [string, () => Promise<unknown>][] = [
         ['statuses', () => expireStatuses(env)],
         ['media', () => expireMedia(env)],
+        ['browsers', () => expireWeb(env)],
         ['rate limits', () => cleanupRateLimits(env)],
         // 2:30 at night in India.
         ['old rows', async () => void (new Date(ev.scheduledTime).getUTCHours() === 21 && (await cleanOld(env)))],

@@ -209,7 +209,17 @@ class _NewNumberScreenState extends State<NewNumberScreen> {
             onChanged: (_) => setState(() => _wrong = null),
             onSubmitted: (_) => _ready ? _next() : null,
             style: TextStyle(fontSize: 18, letterSpacing: 0.3, color: bc.text),
-            decoration: const InputDecoration(prefixText: '+91  ', hintText: 'Phone number'),
+            decoration: InputDecoration(
+              hintText: 'Phone number',
+              filled: true,
+              fillColor: bc.surface,
+              contentPadding: const EdgeInsets.symmetric(vertical: 17),
+              prefixIcon: Padding(padding: const EdgeInsets.only(left: 18, right: 12), child: Text('+91', style: TextStyle(fontSize: 18, color: bc.text))),
+              prefixIconConstraints: const BoxConstraints(),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide(color: bc.line)),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide(color: context.primary, width: 1.5)),
+            ),
           ),
         ]);
     return Scaffold(

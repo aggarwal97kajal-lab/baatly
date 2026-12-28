@@ -1,0 +1,364 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'api.dart';
+import 'app_state.dart';
+import 'e2e.dart';
+import 'messenger.dart';
+import 'models.dart';
+
+/// BAATLY Web, this phone's side: hands the browser what it needs to be me, brings it the chats
+/// that are here, and tells it what I do on the phone from then on. The server only ever sees
+/// encrypted boxes.
+class WebLink extends ChangeNotifier {
+  WebLink._();
+  static final instance = WebLink._();
+
+  static const site = 'web.baatly.workers.dev';
+  /// How much older history the browser gets. The rest is on the phone.
+  static const maxHistory = 15000, perChunk = 500, first = 30;
+
+  bool linked = false;
+  String device = '';
+  /// 0..1 while older messages are on their way to the browser, null when nothing is.
+  double? syncing;
+
+  String? _of;
+  List<int>? _key;
+  int _next = 0, _total = 0, _until = 0;
+  String _k(String what) => 'web_${what}_$_of';
+
+  static final _x = X25519();
+  static String _b64(List<int> b) => base64Url.encode(b).replaceAll('=', '');
+  static List<int> _unb64(String s) => base64Url.decode(s.padRight((s.length + 3) ~/ 4 * 4, '='));
+
+  Future<void> start(String uid) async {
+    if (_of != uid) {
+      _of = uid;
+      linked = false;
+      device = '';
+      syncing = null;
+      _key = null;
+      _metas.clear();
+      _unreadWas.clear();
+      _idsWas.clear();
+      _late.clear();
+    }
+    final p = await SharedPreferences.getInstance();
+    if (_of != uid || linked) return unawaited(_goOn());
+    final raw = p.getString(_k('link'));
+    if (raw == null) return;
+    try {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      device = j['d'] as String? ?? '';
+      _key = base64Decode(j['k'] as String);
+      _next = (j['n'] as num?)?.toInt() ?? 0;
+      _total = (j['of'] as num?)?.toInt() ?? 0;
+      _until = (j['at'] as num?)?.toInt() ?? 0;
+      linked = true;
+    } catch (_) {
+      return;
+    }
+    _listen();
+    notifyListeners();
+    unawaited(_goOn());
+  }
+
+  void stop() {
+    AppState.instance.removeListener(_soon);
+    _of = null;
+    linked = false;
+    _key = null;
+    syncing = null;
+    notifyListeners();
+  }
+
+  Future<void> _save() async {
+    if (_of == null) return;
+    final p = await SharedPreferences.getInstance();
+    if (!linked || _key == null) {
+      await p.remove(_k('link'));
+    } else {
+      await p.setString(_k('link'), jsonEncode({'d': device, 'k': base64Encode(_key!), 'n': _next, 'of': _total, 'at': _until}));
+    }
+  }
+
+  // ------------------------------------------------------------------ linking
+  /// What the code on the computer says: (link id, its one-time key). Null: some other code.
+  static (String, String)? parseQr(String? raw) {
+    final m = RegExp(r'^baatly-web:1:([\w-]{8,40}):([\w-]{43})$').firstMatch(raw ?? '');
+    return m == null ? null : (m[1]!, m[2]!);
+  }
+
+  /// Shared by both sides and nobody else: the box can only be opened by the browser with [pub].
+  @visibleForTesting
+  static Future<SecretKey> boxKey(KeyPair mine, List<int> theirs, List<int> eph, List<int> pub) async {
+    final dh = await _x.sharedSecretKey(keyPair: mine, remotePublicKey: SimplePublicKey(theirs, type: KeyPairType.x25519));
+    return Hkdf(hmac: Hmac.sha256(), outputLength: 32).deriveKey(secretKey: SecretKey(await dh.extractBytes()), nonce: [...eph, ...pub], info: utf8.encode('baatly-web-v1'));
+  }
+
+  /// Proves that [pub] belongs to the browser that shows [code].
+  @visibleForTesting
+  static Future<String> tagOf(String code, String pub) async {
+    final k = await Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: 200000, bits: 256).deriveKey(secretKey: SecretKey(utf8.encode(code)), nonce: utf8.encode('baatly-web:$pub'));
+    final mac = await Hmac.sha256().calculateMac(utf8.encode(pub), secretKey: k);
+    return _b64(mac.bytes);
+  }
+
+  Completer<void>? _claimed;
+
+  /// Links the browser. Done when it has really logged in.
+  Future<void> approve(String id, String pub) async {
+    final uid = _of, seed = uid == null ? null : await E2E.instance.exportSeed(uid);
+    if (uid == null || seed == null) throw ApiException(-1, 'NOT_READY', 'Open your chats once, then try again.');
+    final r = Random.secure();
+    final key = List<int>.generate(32, (_) => r.nextInt(256));
+    final eph = await _x.newKeyPair();
+    final ephPub = (await eph.extractPublicKey()).bytes, to = _unb64(pub);
+    final box = await AesGcm.with256bits().encrypt(
+      utf8.encode(jsonEncode({'v': 1, 'uid': uid, 'seed': seed, 'sk': base64Encode(key), 'name': AppState.instance.name})),
+      secretKey: await boxKey(eph, to, ephPub, to),
+    );
+    final claimed = _claimed = Completer<void>();
+    final d = await Api.instance.request('POST', '/v1/web/approve', {'id': id, 'eph': _b64(ephPub), 'box': _b64([...box.nonce, ...box.cipherText, ...box.mac.bytes])});
+    _pending = (key, '${d['device'] ?? ''}');
+    await claimed.future.timeout(const Duration(seconds: 40), onTimeout: () => throw ApiException(-1, 'NO_BROWSER', "Your computer didn't answer. Check its internet and try again."));
+  }
+
+  (List<int>, String)? _pending;
+
+  /// The browser is in: it gets the chats now.
+  void onLinked(Map<String, dynamic> ev) {
+    final p = _pending;
+    if (p == null) return;
+    _pending = null;
+    linked = true;
+    device = p.$2;
+    _key = p.$1;
+    _next = 0;
+    _total = 0;
+    _until = DateTime.now().millisecondsSinceEpoch;
+    _metas.clear();
+    _unreadWas.clear();
+    _idsWas.clear();
+    _late.clear();
+    _listen();
+    unawaited(_save());
+    notifyListeners();
+    if (_claimed?.isCompleted == false) _claimed!.complete();
+    unawaited(_goOn());
+  }
+
+  void onGone() {
+    if (!linked) return;
+    linked = false;
+    device = '';
+    syncing = null;
+    AppState.instance.removeListener(_soon);
+    unawaited(_save());
+    notifyListeners();
+  }
+
+  /// Linking by number: finds the browser that shows [code].
+  Future<void> byCode(String code) async {
+    final d = await Api.instance.request('GET', '/v1/web/links');
+    for (final x in (d['links'] as List? ?? [])) {
+      final l = (x as Map).cast<String, dynamic>();
+      final pub = '${l['pub']}';
+      if (await tagOf(code, pub) == l['tag']) return approve('${l['id']}', pub);
+    }
+    throw ApiException(-1, 'WRONG_CODE', "That code isn't right, or it is too old. Check your computer.");
+  }
+
+  // ------------------------------------------------------------------ history
+  static const _mdHere = {...Messenger.localKeys, 'wo'};
+
+  /// Not for the browser: chats behind a lock, and those that leave nothing behind.
+  static bool hidden(Chat c) => c.locked || c.vanishKeep != null || c.request;
+  /// Sharing is stopped: a computer can't promise that, so its messages stay on the phone.
+  static bool _closed(Chat c) => hidden(c) || c.noShare;
+  static bool _goes(Chat c) => c.isReal && !c.isNotes && !c.isBroadcast && !c.leaving;
+
+  static Map<String, dynamic>? wire(Message m) {
+    if (m.leaving || m.media?['un'] != null || m.media?['sched'] != null || m.status == MsgStatus.sending && m.fromMe) return null;
+    final j = m.toJson()..removeWhere((k, _) => const {'mp', 'er', 'hv', 'rs', 'ra', 'db'}.contains(k));
+    if (m.media != null) {
+      // Seen once, on the phone.
+      j['md'] = m.media!['once'] == true ? {'type': m.media!['type'], 'once': true} : ({...m.media!}..removeWhere((k, _) => _mdHere.contains(k)));
+    }
+    return j;
+  }
+
+  static Map<String, dynamic> meta(Chat c) {
+    if (hidden(c)) return {'id': c.id, 'hide': 1, if (c.peerId != null) 'peer': c.peerId, if (c.groupId != null) 'gid': c.groupId};
+    final j = c.toJson();
+    return {
+      for (final k in const ['id', 'name', 'initials', 'color', 'about', 'peer', 'gid', 'group', 'mem', 'adm', 'left', 'pv', 'sm', 'pin', 'pinned', 'archived', 'dis', 'mute', 'tps', 'fav', 'ns1', 'ns2'])
+        if (j[k] != null) k: j[k],
+      if (Messenger.instance.isBlocked(c.peerId)) 'blk': 1,
+    };
+  }
+
+  bool _busy = false;
+
+  /// Everything as it was when the browser was linked: first every chat with its newest messages, then
+  /// the older ones, newest first. Stopped on the way (BAATLY closed), it goes on from there.
+  Future<void> _goOn() async {
+    if (_busy || !linked || _key == null || (_total > 0 && _next >= _total)) return;
+    _busy = true;
+    final uid = _of, key = _key!;
+    try {
+      final chats = [for (final c in AppState.instance.chats) if (_goes(c)) c]..sort((a, b) => b.sortTime.compareTo(a.sortTime));
+      final open = [for (final c in chats) if (!_closed(c)) c];
+      final older = <(Chat, Message)>[];
+      final newest = <Chat, List<Message>>{};
+      for (final c in open) {
+        final l = [for (final m in c.messages) if (m.time.millisecondsSinceEpoch <= _until) m];
+        final cut = max(0, l.length - first);
+        newest[c] = l.sublist(cut);
+        older.addAll([for (final m in l.take(cut)) (c, m)]);
+      }
+      older.sort((a, b) => b.$2.time.compareTo(a.$2.time));
+      if (older.length > maxHistory) older.removeRange(maxHistory, older.length);
+      _total = 1 + (older.length + perChunk - 1) ~/ perChunk;
+      while (linked && _of == uid && _next < _total) {
+        final Map<String, dynamic> piece;
+        if (_next == 0) {
+          piece = {
+            'v': 1,
+            'me': {'id': uid, 'name': AppState.instance.name},
+            'rr': AppState.instance.readReceipts,
+            'chats': [for (final c in chats) {...meta(c), if (!hidden(c)) 'unread': c.unread, if (!_closed(c)) 'msgs': [for (final m in newest[c]!) ?wire(m)]}],
+            'people': Messenger.instance.peopleForWeb(),
+          };
+          for (final c in chats) {
+            _metas[c.id] = jsonEncode(meta(c));
+            _unreadWas[c.id] = c.unread;
+            _idsWas[c.id] = {for (final m in c.messages) m.id};
+          }
+        } else {
+          final by = <String, List<Map<String, dynamic>>>{};
+          for (final (c, m) in older.skip((_next - 1) * perChunk).take(perChunk)) {
+            final w = wire(m);
+            if (w != null) by.putIfAbsent(c.id, () => []).add(w);
+          }
+          piece = {'m': by};
+        }
+        final blob = await E2E.lockWith(await compute(_pack, piece), key);
+        final web = await Api.instance.putBytes('/v1/web/sync/$_next?of=$_total', blob);
+        if (web['web'] != true) return onGone();
+        _next++;
+        syncing = _next < _total ? _next / _total : null;
+        await _save();
+        notifyListeners();
+      }
+    } catch (_) {
+      // Offline: goes on when there is a connection again.
+    } finally {
+      _busy = false;
+    }
+  }
+
+  static List<int> _pack(Map<String, dynamic> j) => gzip.encode(utf8.encode(jsonEncode(j)));
+
+  // ------------------------------------------------------------------ what I do here
+  final _late = <Map<String, dynamic>>[];
+  bool _telling = false;
+
+  void _tell(Map<String, dynamic> what) {
+    if (!linked) return;
+    _late.add(what);
+    if (_late.length > 500) _late.removeAt(0);
+    unawaited(_flush());
+  }
+
+  Future<void> _flush() async {
+    if (_telling) return;
+    _telling = true;
+    try {
+      while (linked && _late.isNotEmpty) {
+        final x = _late.first;
+        final body = await E2E.instance.seal(x, E2E.instance.publicKey);
+        // Too big for a note (a photo's preview, mostly): it still shows in the chat, without it.
+        final d = body.length > 120000 ? null : await Api.instance.request('POST', '/v1/self', {'body': body});
+        if (d != null && d['web'] == false) return onGone();
+        _late.remove(x);
+      }
+    } catch (_) {
+      // Offline: with the next one, or when the connection is back.
+    } finally {
+      _telling = false;
+    }
+  }
+
+  /// The connection is back.
+  void online() {
+    if (!linked) return;
+    unawaited(_flush());
+    unawaited(_goOn());
+  }
+
+  /// I sent something from this phone ([silent]: an edit, a reaction, a delete…).
+  void sent(Chat c, String id, Map<String, dynamic> payload, {bool silent = false}) {
+    // Where I am right now changes every few seconds, and is on the phone.
+    if (!linked || !_goes(c) || _closed(c) || payload.containsKey('live') || payload.containsKey('nsh') || payload.containsKey('vz')) return;
+    final md = payload['md'];
+    if (md is Map && md['once'] == true) {
+      payload = {...payload, 'md': {'type': md['type'], 'once': true}};
+    }
+    _tell({'k': 'out', 'id': id, if (c.groupId != null) 'g': c.groupId else 'u': c.peerId, 'p': payload, if (silent) 's': 1});
+  }
+
+  final _metas = <String, String>{}, _unreadWas = <String, int>{}, _idsWas = <String, Set<String>>{};
+  bool? _receipts;
+  Timer? _timer;
+  void _listen() {
+    AppState.instance
+      ..removeListener(_soon)
+      ..addListener(_soon);
+  }
+
+  void _soon() => _timer ??= Timer(const Duration(seconds: 1), _look);
+
+  /// Something changed on the phone: what of it does the browser show?
+  void _look() {
+    _timer = null;
+    if (!linked || _next == 0) return;
+    final news = <Map<String, dynamic>>[];
+    for (final c in AppState.instance.chats) {
+      if (!_goes(c)) continue;
+      final m = meta(c), s = jsonEncode(m);
+      if (_metas[c.id] != s) {
+        _metas[c.id] = s;
+        news.add(m);
+      }
+      final was = _unreadWas[c.id] ?? 0;
+      _unreadWas[c.id] = c.unread;
+      if (was > 0 && c.unread == 0 && !hidden(c)) _tell({'k': 'read', 'c': c.id});
+      // Deleted for me, or the whole chat cleared: gone from the computer too.
+      final before = _idsWas[c.id];
+      if (before == null || before.length != c.messages.length) {
+        final now = _idsWas[c.id] = {for (final m in c.messages) m.id};
+        final out = before == null ? const <String>[] : [for (final id in before) if (!now.contains(id)) id];
+        if (out.isNotEmpty && !_closed(c)) _tell({'k': 'rm', 'c': c.id, if (now.isEmpty) 'all': 1 else 'm': out.take(2000).toList()});
+      }
+    }
+    final rr = AppState.instance.readReceipts;
+    if (_receipts != null && _receipts != rr) _tell({'k': 'set', 'rr': rr});
+    _receipts = rr;
+    final here = {for (final c in AppState.instance.chats) c.id};
+    final gone = [for (final id in _metas.keys) if (!here.contains(id)) id];
+    for (final id in gone) {
+      _metas.remove(id);
+      _idsWas.remove(id);
+      _unreadWas.remove(id);
+    }
+    if (news.isNotEmpty || gone.isNotEmpty) _tell({'k': 'chats', 'c': news, if (gone.isNotEmpty) 'gone': gone});
+  }
+}

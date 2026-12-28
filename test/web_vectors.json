@@ -1,0 +1,16 @@
+{
+ "seedA": "5Jb8roITP28MEQ6j/SeEwcICHSRs8irKFJXxaSCceZo=",
+ "seedB": "l7Djxyn6TY4rBheYahGLhlA4LQJ4I6Bi5FnOBv3dVxg=",
+ "pubA": "-lpBa12abNxiVywBFs4ju6Zxb4NeglXodxUOS37WPAI",
+ "pubB": "ytp_y-vwNJcPDpVgsCyT4sy8-KTqtCs6FLTJCQTlujc",
+ "sealed": "{\"v\":1,\"e\":\"_IIY5G-uNM6tIe35WcZiOqFgGc7FQt5UUr7kEtkilVU\",\"n\":\"jeQXuJlFa9qrpnhW\",\"c\":\"TDfLDgLzSejj1NxpmtKtxCrHWraugP67ar4v38zuTIdAuw\",\"m\":\"xAyCOF0SeJG8qV-BO9hw_Q\"}",
+ "msg": {
+  "t": "Namaste 👋 ₹500",
+  "ts": 1
+ },
+ "code": "BX4K7M2P",
+ "tag": "mfFjn7JkW1fIVYO6YSeZTfVqwGGZ8fdcFa2fTbXHWWU",
+ "data": "6FiKbD2xJ25Lccv/qG8px9gnZEs0kSEkCgnrX/RuYtXW+P7vVGcz/b7ZgTPAZQZIclPU/xToXcp4sE+3sI69Eb11AYoOYsyz9C/JIxL6sH0f0HUuNJLddyUAdExe3tnMnkGXWA==",
+ "key": "BWPmmS4KjCp6+dq8oGMktKr4GEyAwEluMeoDXMLsH/Y=",
+ "blob": "I1m80klNSwjA4dxgPOcCEz2jvES7WUlG6l948isIwWivIhMbTT+2EQcUL2UqGeYDDwcpABzwQ3qjftzML7IQS7rr1NeExlaq+huen3creOEQ7EhXyfEtcmoFuk2OS8S9/O2Y3W9XGmTjUndI50yijpHnXTpAKgGt0oe3Ktf4tk8="
+}

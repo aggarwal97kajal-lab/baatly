@@ -1,3 +1,6 @@
+import 'package:baatly/data/sticker_packs.dart';
+import 'package:baatly/screens/chat/sticker_panel.dart';
+import 'package:baatly/screens/settings/web_devices.dart';
 import 'package:baatly/screens/settings/change_number.dart';
 import 'package:baatly/screens/settings/downloads_screen.dart';
 import 'package:baatly/screens/home/channels_ui.dart';
@@ -175,15 +178,42 @@ void main() {
 
   Chat rk(List<Message> l) => Chat(id: 'rk', name: 'Rakesh Verma', initials: 'RV', colorIndex: 2, peerId: 'p_rk')..presence = 'online'..messages.addAll(l);
   Message say(String id, String t, bool me, {int ago = 5, Map<String, dynamic>? md, MsgStatus st = MsgStatus.read}) => Message(id: id, text: t, fromMe: me, time: DateTime.now().subtract(Duration(minutes: ago)), media: md, status: st);
-  one('num_account', () => const AccountScreen());
-  one('num_intro', () => const ChangeNumberScreen());
-  one('num_intro_dark', () => const ChangeNumberScreen(), dark: true);
-  one('num_new', () => const NewNumberScreen(), then: (t) async {
-    AppState.instance.phone = '+919876543210';
-    await t.enterText(find.byType(TextField).first, '9876543211'); await t.enterText(find.byType(TextField).last, '9123456780'); await t.pump();
-    await t.tap(find.text('Next')); await t.pump();
+
+  Future<void> bring(WidgetTester t) async {
+    await t.runAsync(() => StickerPacks.instance.load());
+    for (var i = 0; i < 4; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 250)));
+      await t.pump(const Duration(milliseconds: 200));
+    }
+  }
+  Message st(String id, String f, bool me) => Message(id: id, text: '', fromMe: me, time: DateTime.now(), kind: MsgKind.image, status: MsgStatus.read, media: {'type': 'image', 'stk': true, 'bs': f});
+  Widget panel() => Scaffold(body: Column(children: [const Spacer(), SizedBox(height: 420, child: StickerPanel(onSend: (_, {pack}) {}, onCreate: () {}))]));
+  for (final dark in [false, true]) {
+    final d = dark ? '_dark' : '';
+    one('stk_panel$d', panel, dark: dark, then: bring);
+    one('stk_chat$d', () => ChatScreen(chat: rk([say('1', 'Chai peene chale?', false), st('a', '03_chai_break_1.webp', true), st('b', '06_ca_gang_9.webp', false)])), dark: dark, then: bring);
+    one('stk_hold$d', panel, dark: dark, then: (t) async {
+      await bring(t);
+      await t.longPress(find.byKey(const ValueKey('a:01_baatu_bolta_hai_1.webp')));
+      await bring(t);
+    });
+    one('web_none$d', () => const LinkedDevicesScreen(start: []), dark: dark);
+  }
+  one('stk_recent', panel, then: (t) async {
+    for (final f in ['a:02_lyra_ka_mood_2.webp', 'a:14_cricket_fever_1.webp', 'a:03_chai_break_8.webp']) {
+      await StickerPacks.instance.used(Stk(f, ''));
+    }
+    await bring(t);
+    await t.tap(find.bySemanticsLabel('Recent').first);
+    await bring(t);
   });
-  one('num_tell', () => const TellScreen(number: '9123456780'));
-  one('num_done', () => const NumberChangedScreen());
-  one('num_card', () => ChatScreen(chat: rk([say('1', 'Kal ka plan pakka?', false), Message(id: 'n', text: 'Rakesh Verma has a new number', fromMe: false, time: DateTime.now(), kind: MsgKind.system, media: {'nn': '+919123456780'}), Message(id: 'n2', text: 'Rakesh Verma changed their phone number', fromMe: false, time: DateTime.now(), kind: MsgKind.system, media: {'nn': ''})])));
+  one('web_linked', () => LinkedDevicesScreen(start: [{'id': 's', 'kind': 'web', 'device': 'Chrome on Windows', 'last_seen_at': DateTime.now().millisecondsSinceEpoch, 'created_at': DateTime.now().millisecondsSinceEpoch}]), then: (t) async {});
+  one('web_sheet', () => LinkedDevicesScreen(start: [{'id': 's', 'kind': 'web', 'device': 'Chrome on Windows', 'last_seen_at': DateTime.now().millisecondsSinceEpoch, 'created_at': DateTime.now().millisecondsSinceEpoch}]), then: (t) async {
+    await t.tap(find.text('Chrome on Windows'));
+    await t.pump(const Duration(milliseconds: 500));
+  });
+  one('web_code', () => const WebCodeScreen(), then: (t) async {
+    await t.enterText(find.byType(TextField), 'bx4k-7');
+    await t.pump();
+  });
 }
