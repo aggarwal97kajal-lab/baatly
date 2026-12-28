@@ -59,7 +59,7 @@ class ChatsSettingsScreen extends StatelessWidget {
             leading: const Icon(Icons.undo_rounded),
             title: const Text('Undo time'),
             subtitle: Text(s.undoSeconds == 0 ? 'Off' : 'Messages wait ${s.undoSeconds} seconds before they go out'),
-            onTap: () => go(UndoTimeScreen(now: s.undoSeconds, onPick: (v) => s.toggle(() => s.undoSeconds = v))),
+            onTap: () => go(const UndoTimeScreen()),
           ),
           SwitchListTile(
             secondary: const Icon(Icons.auto_awesome_outlined),

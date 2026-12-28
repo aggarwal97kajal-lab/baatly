@@ -1,3 +1,4 @@
+import '../../data/app_state.dart';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -84,9 +85,7 @@ class _UndoPillState extends State<UndoPill> with SingleTickerProviderStateMixin
 
 /// "Undo time" in Chats settings.
 class UndoTimeScreen extends StatelessWidget {
-  final int now;
-  final void Function(int) onPick;
-  const UndoTimeScreen({super.key, required this.now, required this.onPick});
+  const UndoTimeScreen({super.key});
 
   static const choices = [0, 5, 10, 15];
   static String label(int s) => s == 0 ? 'Off' : '$s seconds';
@@ -94,12 +93,13 @@ class UndoTimeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bc = context.bc;
-    var v = now;
     return Scaffold(
       backgroundColor: bc.bg,
       appBar: AppBar(title: const Text('Undo time')),
-      body: StatefulBuilder(
-        builder: (context, set) => ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+      // Straight from the setting: a copy kept here was lost whenever the app redrew.
+      body: ListenableBuilder(
+        listenable: AppState.instance,
+        builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(6, 0, 6, 16),
             child: Text('A message you send waits this long. Until then you can take it back, and they never get it.', style: TextStyle(fontSize: 15, height: 1.45, color: bc.muted)),
@@ -114,11 +114,8 @@ class UndoTimeScreen extends StatelessWidget {
                 ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
                   title: Text(label(s), style: const TextStyle(fontSize: 16.5)),
-                  trailing: Icon(s == v ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: s == v ? context.primary : bc.muted),
-                  onTap: () {
-                    set(() => v = s);
-                    onPick(s);
-                  },
+                  trailing: Icon(s == AppState.instance.undoSeconds ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: s == AppState.instance.undoSeconds ? context.primary : bc.muted),
+                  onTap: () => AppState.instance.toggle(() => AppState.instance.undoSeconds = s),
                 ),
               ],
             ]),
