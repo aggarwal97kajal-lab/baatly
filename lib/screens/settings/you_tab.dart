@@ -1,3 +1,4 @@
+import 'dynamic_profile.dart';
 import 'dart:async';
 
 import 'dart:io';
@@ -223,6 +224,7 @@ class YouTab extends StatelessWidget {
               _Group(children: [
                 _row(context, Icons.key_rounded, 'Account', trailing: s.phone.isEmpty ? null : s.phone, onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountScreen()))),
                 _row(context, Icons.lock_outline_rounded, 'Privacy', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PrivacyScreen()))),
+                _row(context, Icons.wb_twilight_rounded, 'Dynamic profile', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const DynamicProfileScreen()))),
                 _row(context, Icons.theater_comedy_outlined, 'Split Identity', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SplitIdentityScreen()))),
                 _row(context, Icons.fingerprint_rounded, 'Fingerprint login',
                     trailing: !kHasBackend ? 'Not in demo' : (Api.instance.hasFingerprint ? 'On' : 'Turn on'),

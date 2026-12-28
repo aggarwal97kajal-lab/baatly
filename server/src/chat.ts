@@ -1,3 +1,4 @@
+import { dayShown } from './day';
 import { log } from './log';
 import { deleteOwnMedia } from './media';
 import { notify, pushConfigured } from './fcm';
@@ -226,6 +227,12 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     if (!row) throw new HttpError(404, 'NO_PHOTO');
     const v = await publicView(env, row, me.id);
     if (!v.photo_ver) throw new HttpError(404, 'NO_PHOTO');
+    if (row.id === me.id) {
+      // My own phone keeps my usual photo.
+      const d = await env.DB.prepare('SELECT usual FROM day_profiles WHERE user_id = ? AND shown >= 0').bind(me.id).first<{ usual: string | null }>();
+      if (d && !d.usual) throw new HttpError(404, 'NO_PHOTO');
+      if (d) return json({ photo: d.usual, ver: row.photo_ver });
+    }
     const face = await faceFor(env, row.id, me.id);
     if (face) {
       const f = await env.DB.prepare('SELECT photo FROM identities WHERE user_id = ? AND kind = ?').bind(row.id, face.kind).first<{ photo: string | null }>();
@@ -242,6 +249,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     await limit(env, 'photo', me.id, 60, 3600);
     const mini = String((await readJson<{ mini: string }>(c.req)).mini ?? '');
     if (!/^[A-Za-z0-9+/=]{40,16000}$/.test(mini)) throw new HttpError(400, 'BAD_PHOTO');
+    if (await dayShown(env, me.id)) return json({ ok: true });
     const users = await photoViewers(env, me.id);
     const event = { type: 'photo', user: me.id, mini };
     await Promise.all(users.slice(0, 30).map((u) => push(env, u, event)));
@@ -290,13 +298,18 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     const b = await readJson<{ photo: string }>(c.req);
     const photo = String(b.photo ?? '');
     if (photo.length < 100 || photo.length > 1_200_000) throw new HttpError(413, 'PHOTO_TOO_LARGE', 'This photo is too large.');
-    await env.DB.prepare('UPDATE users SET photo = ?, photo_ver = photo_ver + 1 WHERE id = ?').bind(photo, me.id).run();
+    // Dynamic profile shows another one now: this one waits for its turn.
+    const held = await env.DB.prepare('UPDATE day_profiles SET usual = ? WHERE user_id = ? AND shown >= 0').bind(photo, me.id).run();
+    if (held.meta.changes) return json({ ver: 0, later: true });
+    await env.DB.prepare('UPDATE users SET photo = ?, photo_ver = MAX(photo_ver + 1, ?) WHERE id = ?').bind(photo, Math.floor(now() / 1000), me.id).run();
     const r = await env.DB.prepare('SELECT photo_ver FROM users WHERE id = ?').bind(me.id).first<{ photo_ver: number }>();
     await profileChanged(env, me.id);
     return json({ ver: r?.photo_ver ?? 1 });
   }
 
   if (m === 'DELETE' && p === '/v1/me/photo') {
+    const held = await env.DB.prepare('UPDATE day_profiles SET usual = NULL WHERE user_id = ? AND shown >= 0').bind(me.id).run();
+    if (held.meta.changes) return json({ ok: true });
     await env.DB.prepare('UPDATE users SET photo = NULL, photo_ver = 0 WHERE id = ?').bind(me.id).run();
     await profileChanged(env, me.id);
     return json({ ok: true });

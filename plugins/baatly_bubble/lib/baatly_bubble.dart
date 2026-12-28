@@ -48,6 +48,12 @@ class BaatlyBubble {
   static Future<void> clear(String key) => _call<void>('clear', key);
   static Future<void> clearAll() => _call<void>('clearAll');
 
+  /// Gives the notification [look] names (its id) a coloured panel, a face and a moving Baatu or Lyra.
+  static Future<bool> dress(Map<String, Object?> look) async => await _call<bool>('dress', look) ?? false;
+
+  /// Plays a notification sound ('' = the phone's own) and/or a vibration pattern once.
+  static Future<void> tryOut({String? sound, List<int>? vibration}) => _call<void>('tryOut', {'sound': sound, 'vibration': vibration});
+
   /// The chat to open in the app, after "open" or "call" in a bubble.
   static Future<({String chat, bool call})?> takeOpen() async {
     final m = await _call<Map<Object?, Object?>>('takeOpen');

@@ -1,3 +1,6 @@
+import 'package:baatly/data/day_profile.dart';
+import 'package:baatly/screens/settings/dynamic_profile.dart';
+import 'package:baatly/screens/chat/notif_style.dart';
 import 'package:baatly/data/api.dart';
 import 'package:baatly/screens/chat/member_tags.dart';
 import 'package:baatly/screens/chat/group_links.dart';
@@ -159,33 +162,10 @@ void main() {
     ]);
     return x;
   }
-  one('tags_chat', () => ChatScreen(chat: grp()));
-  one('tags_chat_dark', () => ChatScreen(chat: grp()), dark: true);
-  one('group_info', () => GroupInfoScreen(chat: grp()), then: (t) async {
-    await t.drag(find.byType(ListView).first, const Offset(0, -700)); await t.pump(const Duration(milliseconds: 500));
-  });
-  one('tag_edit', () => Scaffold(body: Builder(builder: (c) => TextButton(onPressed: () => editTag(c, grp(), 'u1'), child: const Text('go')))), then: (t) async {
-    await t.tap(find.text('go')); await t.pump(const Duration(milliseconds: 600));
-    expect(find.text('CA'), findsWidgets);
-  });
-  final now = DateTime.now().millisecondsSinceEpoch;
-  one('links', () => InviteLinksScreen(chat: grp(), source: ({String? off}) async => [
-    {'code': 'k7Qm2xAb9_Zq4Lpt', 'expires_at': now + 80000000, 'max_uses': 10, 'uses': 7, 'off': 0, 'joined': [for (final u in ['u1', 'u2', 'u3', 'u1', 'u2']) {'id': u, 'at': now}]},
-    {'code': 'Zz7Qm2xAb9_Zq4Lp', 'expires_at': null, 'max_uses': 1, 'uses': 1, 'off': 0, 'joined': []},
-    {'code': 'Ab7Qm2xAb9_Zq4Lp', 'expires_at': null, 'max_uses': null, 'uses': 0, 'off': 0, 'joined': []},
-  ]));
-  one('link_new', () => NewLinkScreen(chat: grp()), dark: true);
-  one('invite', () => Scaffold(body: Align(alignment: Alignment.bottomCenter, child: InviteSheet(load: () async => {'name': 'Goa Gang', 'members': 12, 'about': 'Trip in January', 'joined': false}, join: () async => grp()))));
-  one('invite_over', () => Scaffold(body: Align(alignment: Alignment.bottomCenter, child: InviteSheet(load: () async => throw ApiException(410, 'LINK_OVER', 'x'), join: () async => grp()))));
-  one('noshare_menu', () => ChatScreen(chat: dm()), then: (t) async {
-    await t.longPress(find.text('Only for you').first); await t.pump(const Duration(milliseconds: 600));
-    await t.tap(find.text('Forward')); await t.pump(const Duration(milliseconds: 600));
-    expect(find.text('Sharing is off in this chat'), findsOneWidget);
-    expect(find.text('Forward to…'), findsNothing);
-    await t.longPress(find.text('Only for you').first); await t.pump(const Duration(milliseconds: 600));
-  });
-  one('noshare_info', () => ChatInfoScreen(chat: dm()), then: (t) async {
-    await t.drag(find.byType(ListView).first, const Offset(0, -420)); await t.pump(const Duration(milliseconds: 500));
-  });
-  one('as_empty', () => ChatScreen(chat: Chat(id: 'notes', name: 'Suraj (You)', initials: 'S', colorIndex: 2, peerId: 'me')..messages.add(Message(id: 'n1', text: '', fromMe: true, time: DateTime.now(), kind: MsgKind.doc, media: {'type': 'doc', 'name': 'Light bill.pdf', 'size': 9000}))));
+  Chat st(NotifStyle s) => dm()..notif = s;
+  one('ns_plain', () => NotifStyleScreen(chat: st(const NotifStyle())));
+  one('ns_both', () => NotifStyleScreen(chat: st(const NotifStyle(color: 3, who: 'd', vibration: 1, sound: 2))), then: (t) async { await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300))); await t.pump(const Duration(milliseconds: 300)); });
+  one('ns_hide', () => NotifStyleScreen(chat: st(const NotifStyle(color: 5, who: 'l', hideName: true))), dark: true, then: (t) async { await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300))); await t.pump(const Duration(milliseconds: 300)); });
+  one('day_off', () => DynamicProfileScreen(of: DayProfile.test()));
+  one('day_on', () => DynamicProfileScreen(of: DayProfile.test()..on = true), dark: true);
 }

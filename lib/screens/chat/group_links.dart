@@ -216,7 +216,7 @@ class _LinkCard extends StatelessWidget {
                 ? 'Full, no one else can join'
                 : end == null
                     ? 'No end date'
-                    : 'Expires ${dayTime(end)} ${end.hour < 12 ? 'AM' : 'PM'}';
+                    : 'Expires ${dayTime(end).replaceFirst('To', 'to')} ${end.hour < 12 ? 'AM' : 'PM'}';
     return Material(
       color: bc.surface,
       borderRadius: BorderRadius.circular(26),

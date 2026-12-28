@@ -1,3 +1,4 @@
+import 'notif_style.dart';
 import '../../widgets/scroll_blur.dart';
 import 'dart:io';
 import 'photo_screen.dart';
@@ -268,6 +269,13 @@ class ChatInfoScreen extends StatelessWidget {
                 trailing: Switch(value: chat.muted, onChanged: (_) => showMuteDialog(context, chat)),
                 onTap: () => showMuteDialog(context, chat),
               ),
+              if (chat.isReal && !chat.isNotes)
+                ListTile(
+                  leading: Icon(Icons.palette_outlined, color: bc.text),
+                  title: const Text('Notification style'),
+                  trailing: chat.notif == null ? null : Text('Own style', style: TextStyle(color: bc.muted)),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => NotifStyleScreen(chat: chat))),
+                ),
               SwitchListTile(
                 secondary: Icon(Icons.push_pin_outlined, color: bc.text),
                 title: const Text('Pin chat'),

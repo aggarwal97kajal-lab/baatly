@@ -285,6 +285,8 @@ class Chat {
   /// "Stop sharing": I turned it on / they did. Nothing from here can be forwarded, copied or saved while either has.
   bool noShareMine = false, noShareTheirs = false;
   bool get noShare => noShareMine || noShareTheirs;
+  /// How this chat's notifications look and sound. Null: like all others.
+  NotifStyle? notif;
   /// Group members' tags: "CA" and its colour.
   Map<String, (String, int)> tags = {};
   String? themePhoto;
@@ -379,6 +381,7 @@ class Chat {
         if (themeWallpaper != null) 'tw': themeWallpaper,
         if (themePhoto != null) 'tph': themePhoto,
         if (vanishKeep != null) 'vk': vanishKeep,
+        if (notif != null) 'nst': notif!.toJson(),
         if (noShareMine) 'ns1': true,
         if (noShareTheirs) 'ns2': true,
         if (tags.isNotEmpty) 'tg': {for (final e in tags.entries) e.key: [e.value.$1, e.value.$2]},
@@ -434,6 +437,7 @@ class Chat {
     c.themeWallpaper = j['tw'] as int?;
     c.themePhoto = j['tph'] as String? ?? (tp is String ? tp : null);
     c.vanishKeep = (j['vk'] as List?)?.cast<String>();
+    c.notif = NotifStyle.fromJson(j['nst']);
     c.noShareMine = j['ns1'] == true;
     c.noShareTheirs = j['ns2'] == true;
     c.tags = {for (final e in (j['tg'] as Map? ?? {}).entries) '${e.key}': ('${(e.value as List)[0]}', (e.value[1] as num).toInt())};
@@ -576,4 +580,36 @@ class StatusItem {
   /// Real statuses: the owner's BAATLY id.
   final String? ownerId;
   StatusItem(this.name, this.initials, this.colorIndex, this.when, this.slides, {this.seen = false, this.ownerId});
+}
+
+/// Notification style of one chat.
+class NotifStyle {
+  /// -1: no panel. Otherwise one of [colors].
+  final int color;
+  /// '' none, 'b' Baatu, 'l' Lyra, 'd' both.
+  final String who;
+  final int vibration, sound;
+  final bool hideName;
+  const NotifStyle({this.color = -1, this.who = '', this.vibration = 0, this.sound = 0, this.hideName = false});
+
+  static const colors = [0xFFC8553D, 0xFF2F6F8F, 0xFF2E7D55, 0xFF7A4E9E, 0xFFB83E74, 0xFFA66A12];
+  static const vibrations = <(String, List<int>?)>[('Default', null), ('Heartbeat', [0, 60, 110, 60, 500, 60, 110, 60]), ('Double', [0, 180, 140, 180]), ('Long', [0, 900])];
+  /// Name, and the file in the app ('' = the phone's own sound).
+  static const sounds = [('Default', ''), ('Chime', 'bb_chime'), ('Soft bell', 'bb_bell'), ('Drop', 'bb_drop')];
+
+  bool get panel => color >= 0 || who.isNotEmpty;
+  int get ink => colors[color < 0 ? 0 : color];
+  bool get plain => !panel && vibration == 0 && sound == 0 && !hideName;
+
+  NotifStyle copyWith({int? color, String? who, int? vibration, int? sound, bool? hideName}) =>
+      NotifStyle(color: color ?? this.color, who: who ?? this.who, vibration: vibration ?? this.vibration, sound: sound ?? this.sound, hideName: hideName ?? this.hideName);
+
+  Map<String, dynamic> toJson() => {'c': color, if (who.isNotEmpty) 'w': who, if (vibration > 0) 'v': vibration, if (sound > 0) 's': sound, if (hideName) 'h': true};
+
+  static NotifStyle? fromJson(Object? j) {
+    if (j is! Map) return null;
+    int at(String k, int from, int to) => ((j[k] as num?)?.toInt() ?? from).clamp(from, to);
+    final w = j['w'];
+    return NotifStyle(color: at('c', -1, colors.length - 1), who: const {'b', 'l', 'd'}.contains(w) ? w as String : '', vibration: at('v', 0, vibrations.length - 1), sound: at('s', 0, sounds.length - 1), hideName: j['h'] == true);
+  }
 }

@@ -1,3 +1,4 @@
+import 'day_profile.dart';
 import 'assistant.dart';
 import '../screens/chat/ghost_send.dart' show slowLabel;
 import '../widgets/dust.dart';
@@ -254,6 +255,7 @@ class Messenger {
     _ensureNotes();
     unawaited(_syncScheduled());
     unawaited(Assistant.catchUp());
+    unawaited(DayProfile.instance.sync());
     // Keeps "My contacts" privacy and contact names up to date.
     unawaited(ContactBook.instance.load().then((_) {}, onError: (_) {}));
     unawaited(_refreshPeers());
