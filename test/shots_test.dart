@@ -129,43 +129,6 @@ void main() {
   final c = AppState.instance.chats;
   void one(String n, Widget Function() w, {bool dark = false, int palette = 0, Size size = const Size(390, 844), Future<void> Function(WidgetTester t)? then}) =>
       testWidgets(n, (t) => shot(t, n, w(), dark: dark, palette: palette, size: size, then: then == null ? null : () => then(t)));
-  Chat cb() {
-    final c = top()..topics.clear()..messages.clear();
-    c.messages.addAll([
-      Message(id: 'q1', text: 'Bhai salary ka kuch hua?', fromMe: false, time: DateTime.now()),
-      Message(id: 'call-1', text: 'Voice call', fromMe: true, time: DateTime.now(), kind: MsgKind.call, media: {'v': false, 'missed': true, 'dur': 0, 'ab': {'r': 'Regarding your pending salary payment', 'm': 2, 'p': 1}}),
-      Message(id: 'q2', text: "I'll call you back: today, 8:00 PM", fromMe: false, time: DateTime.now(), media: {'cb': {'at': DateTime.now().add(const Duration(hours: 3)).millisecondsSinceEpoch, 'r': 'Regarding your pending salary payment', 'm': 2}}),
-      Message(id: 'q3', text: "I'll call you back: tomorrow", fromMe: true, time: DateTime.now(), media: {'cb': {'at': DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch}}),
-    ]);
-    return c;
-  }
-  CallSession inc({bool out = false, bool plain = false}) => CallSession(id: 'x', peerId: 'p_s', peerName: 'Suraj Kumar', outgoing: out, video: false, state: out ? CallState.ringing : CallState.incoming)..about = plain ? null : const CallAbout(reason: 'Regarding your pending salary payment', minutes: 2, priority: 1);
-  one('ca_sheet', () => ChatScreen(chat: cb()), then: (t) async { await t.tap(find.byTooltip('Voice call')); await t.pump(const Duration(milliseconds: 500)); await t.enterText(find.byType(TextField).last, 'Regarding your pending salary payment'); await t.tap(find.text('2 min')); await t.tap(find.text('Important')); });
-  one('ca_in', () => CallScreen(session: inc()));
-  one('ca_in_small', () => CallScreen(session: inc()), size: const Size(320, 600));
-  one('ca_out', () => CallScreen(session: inc(out: true)));
-  one('ca_when', () => ChatScreen(chat: cb()), then: (t) async { unawaited(showModalBottomSheet<DateTime>(context: t.element(find.byType(ChatScreen)), showDragHandle: true, isScrollControlled: true, builder: (_) => const CallBackSheet(name: 'Suraj Kumar'))); await t.pump(const Duration(milliseconds: 500)); await t.tap(find.text('In 1 hour')); });
-  one('ca_chat', () => ChatScreen(chat: cb()));
-  FoundFile ff(String n, int s) => FoundFile(name: n, size: s, at: DateTime.now().subtract(const Duration(days: 1)), path: '/nowhere');
-  Chat docs() {
-    final c = cb();
-    final d = Directory.systemTemp.createTempSync();
-    for (final n in ['BalanceSheet_2026.xlsx', 'BalanceSheet_2026.pdf']) {
-      final p = (File('${d.path}/$n')..writeAsStringSync('Item,2025,2026')).path;
-      c.messages.insert(0, Message(id: n, text: '', fromMe: true, time: DateTime.now().subtract(const Duration(days: 1)), kind: MsgKind.doc, mediaPath: p, media: {'name': n, 'type': 'doc', 'size': 188000}));
-    }
-    AppState.instance.chats.insert(0, c);
-    return c;
-  }
-  one('fs_found', () => ChatScreen(chat: docs()), then: (t) async { await t.enterText(find.byType(TextField).first, 'Kal wali balance sheet bhej raha hoon'); });
-  one('fs_attached', () => ChatScreen(chat: docs()), then: (t) async {
-    await t.enterText(find.byType(TextField).first, 'Kal wali balance sheet bhej raha hoon');
-    for (var i = 0; i < 6; i++) { await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150))); await t.pump(const Duration(milliseconds: 200)); }
-    await t.tap(find.text('Attach').first);
-  });
-  one('fs_settings', () { FileFinder.instance.folders = [(uri: 'a', name: 'Documents'), (uri: 'b', name: 'Work')]; return const SuggestFilesScreen(); });
-  one('fs_look', () => Scaffold(body: Builder(builder: (c) => FileSuggestions(files: [ff('BalanceSheet_2026.xlsx', 188000), ff('A very long name of a report for the board meeting.pdf', 96000)], onAttach: (_) {}, onClose: () {}))), dark: true, size: const Size(320, 300));
-
   one('ns_settings', () => const NotificationsScreen());
   one('ns_all', () { AppState.instance.notifAll = const NotifStyle(color: 3, who: 'd', vibration: 1, sound: 2); return const NotifStyleScreen(chat: null); });
   one('ns_all_dark', () => const NotifStyleScreen(chat: null), dark: true);
@@ -239,7 +202,46 @@ void main() {
   one('vr_group_dark', () { final c = grp(); open(c, isIn: true, muted: true); return ChatScreen(chat: c); }, dark: true, size: const Size(320, 640));
   one('vr_two', () { final c = top()..topics.clear(); open(c); return ChatScreen(chat: c); });
   one('vr_sheet', () { final c = grp(); shut(c); return ChatScreen(chat: c); }, then: (t) async { await t.tap(find.byTooltip('Voice call')); });
-  one('vr_top', () { final c = grp(); open(c, isIn: true); RoomPlace.instance.didPush(MaterialPageRoute(builder: (_) => const SizedBox()), null); RoomPlace.instance.didPush(MaterialPageRoute(builder: (_) => const SizedBox()), null); return const RoomTop(child: NotificationsScreen()); }, then: (t) async { shut(grp()); });
+  one('vr_top', () { final c = grp(); open(c, isIn: true); RoomPlace.instance.didPush(MaterialPageRoute(builder: (_) => const SizedBox()), null); RoomPlace.instance.didPush(MaterialPageRoute(builder: (_) => const SizedBox()), null); return const RoomTop(child: NotificationsScreen()); });
+
+  Chat cb() {
+    shut(grp());
+    final c = top()..topics.clear()..messages.clear();
+    c.messages.addAll([
+      Message(id: 'q1', text: 'Bhai salary ka kuch hua?', fromMe: false, time: DateTime.now()),
+      Message(id: 'call-1', text: 'Voice call', fromMe: true, time: DateTime.now(), kind: MsgKind.call, media: {'v': false, 'missed': true, 'dur': 0, 'ab': {'r': 'Regarding your pending salary payment', 'm': 2, 'p': 1}}),
+      Message(id: 'q2', text: "I'll call you back: today, 8:00 PM", fromMe: false, time: DateTime.now(), media: {'cb': {'at': DateTime.now().add(const Duration(hours: 3)).millisecondsSinceEpoch, 'r': 'Regarding your pending salary payment', 'm': 2}}),
+      Message(id: 'q3', text: "I'll call you back: tomorrow", fromMe: true, time: DateTime.now(), media: {'cb': {'at': DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch}}),
+    ]);
+    return c;
+  }
+  CallSession inc({bool out = false, bool plain = false}) => CallSession(id: 'x', peerId: 'p_s', peerName: 'Suraj Kumar', outgoing: out, video: false, state: out ? CallState.ringing : CallState.incoming)..about = plain ? null : const CallAbout(reason: 'Regarding your pending salary payment', minutes: 2, priority: 1);
+  one('ca_sheet', () => ChatScreen(chat: cb()), then: (t) async { await t.tap(find.byTooltip('Voice call')); await t.pump(const Duration(milliseconds: 500)); await t.enterText(find.byType(TextField).last, 'Regarding your pending salary payment'); await t.tap(find.text('2 min')); await t.tap(find.text('Important')); });
+  one('ca_in', () => CallScreen(session: inc()));
+  one('ca_in_small', () => CallScreen(session: inc()), size: const Size(320, 600));
+  one('ca_out', () => CallScreen(session: inc(out: true)));
+  one('ca_when', () => ChatScreen(chat: cb()), then: (t) async { unawaited(showModalBottomSheet<DateTime>(context: t.element(find.byType(ChatScreen)), showDragHandle: true, isScrollControlled: true, builder: (_) => const CallBackSheet(name: 'Suraj Kumar'))); await t.pump(const Duration(milliseconds: 500)); await t.tap(find.text('In 1 hour')); });
+  one('ca_chat', () => ChatScreen(chat: cb()));
+  FoundFile ff(String n, int s) => FoundFile(name: n, size: s, at: DateTime.now().subtract(const Duration(days: 1)), path: '/nowhere');
+  Chat docs() {
+    final c = cb();
+    final d = Directory.systemTemp.createTempSync();
+    for (final n in ['BalanceSheet_2026.xlsx', 'BalanceSheet_2026.pdf']) {
+      final p = (File('${d.path}/$n')..writeAsStringSync('Item,2025,2026')).path;
+      c.messages.insert(0, Message(id: n, text: '', fromMe: true, time: DateTime.now().subtract(const Duration(days: 1)), kind: MsgKind.doc, mediaPath: p, media: {'name': n, 'type': 'doc', 'size': 188000}));
+    }
+    AppState.instance.chats.insert(0, c);
+    return c;
+  }
+  one('fs_found', () => ChatScreen(chat: docs()), then: (t) async { await t.enterText(find.byType(TextField).first, 'Kal wali balance sheet bhej raha hoon'); });
+  one('fs_attached', () => ChatScreen(chat: docs()), then: (t) async {
+    await t.enterText(find.byType(TextField).first, 'Kal wali balance sheet bhej raha hoon');
+    for (var i = 0; i < 6; i++) { await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150))); await t.pump(const Duration(milliseconds: 200)); }
+    await t.tap(find.text('Attach').first);
+  });
+  one('fs_settings', () { FileFinder.instance.folders = [(uri: 'a', name: 'Documents'), (uri: 'b', name: 'Work')]; return const SuggestFilesScreen(); });
+  one('fs_look', () => Scaffold(body: Builder(builder: (c) => FileSuggestions(files: [ff('BalanceSheet_2026.xlsx', 188000), ff('A very long name of a report for the board meeting.pdf', 96000)], onAttach: (_) {}, onClose: () {}))), dark: true, size: const Size(320, 300));
+
 
   Chat dm() {
     final x = top();

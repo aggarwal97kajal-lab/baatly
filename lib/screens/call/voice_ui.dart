@@ -163,15 +163,17 @@ class VoiceBar extends StatelessWidget {
     // Me first, once I'm in.
     final faces = [if (s != null) 'me', if (s != null) ...s.peers.keys else for (final p in people) if (p != me) p];
     Widget face(String u) {
-      final name = u == 'me' ? AppState.instance.name : Messenger.instance.nameIn(chat, u);
+      final two = u != 'me' && !chat.isRealGroup;
+      final name = u == 'me' ? AppState.instance.name : two ? chat.name : Messenger.instance.nameIn(chat, u);
       return Container(
         padding: const EdgeInsets.all(2),
         decoration: BoxDecoration(shape: BoxShape.circle, color: s?.speaking.contains(u) == true ? context.primary : bc.surface),
-        child: Avatar(initials: Messenger.initialsOf(name), colorIndex: u.codeUnits.fold<int>(0, (a, b) => a + b) % 7, photo: u == 'me' ? AppState.instance.myPhoto : (chat.isRealGroup ? Messenger.instance.photoIn(chat, u) : chat.photo), size: 34),
+        child: Avatar(initials: Messenger.initialsOf(name), colorIndex: two ? chat.colorIndex : u.codeUnits.fold<int>(0, (a, b) => a + b) % 7, photo: u == 'me' ? AppState.instance.myPhoto : (chat.isRealGroup ? Messenger.instance.photoIn(chat, u) : chat.photo), size: 34),
       );
     }
 
-    final shown = faces.take(s == null ? 3 : 4).toList();
+    final wide = MediaQuery.sizeOf(context).width / MediaQuery.textScalerOf(context).scale(1);
+    final shown = faces.take(wide < 350 ? 2 : wide < 385 || s == null ? 3 : 4).toList();
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
       child: Container(

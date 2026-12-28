@@ -123,12 +123,10 @@ class FileFinder extends ChangeNotifier {
   // ------------------------------------------------------------------ matching
   /// Says that something is being sent.
   static const _sends = {
-    'send', 'sending', 'sent', 'attach', 'attached', 'attaching', 'attachment', 'share', 'sharing', 'file', 'files', 'document', 'documents', 'doc', 'pdf', 'excel', 'xlsx', 'word', 'here', 'enclosed',
-    'bhej', 'bhejta', 'bhejti', 'bhejo', 'bhejna', 'bheja', 'bheji', 'bhejunga', 'bhejungi', 'bhejdo', 'bhejdiya', 'dekho', 'dekh', 'dekhlo', 'lo', 'le', 'yeh', 'ye', 'yahi', 'rahi', 'raha',
+    'send', 'sending', 'sent', 'attach', 'attached', 'attaching', 'attachment', 'share', 'sharing', 'file', 'files', 'document', 'documents', 'doc', 'pdf', 'excel', 'xlsx', 'word', 'here', 'enclosed', 'bhej', 'bhejta', 'bhejti', 'bhejo', 'bhejna', 'bheja', 'bheji', 'bhejunga', 'bhejungi', 'bhejdo', 'bhejdiya', 'dekho', 'dekh', 'dekhlo', 'lo', 'le', 'yeh', 'ye', 'yahi', 'rahi', 'raha',
   };
   static const _small = {
-    ..._sends, 'the', 'a', 'an', 'is', 'are', 'was', 'of', 'for', 'to', 'in', 'on', 'at', 'it', 'and', 'or', 'my', 'your', 'our', 'me', 'you', 'we', 'i', 'am', 'this', 'that', 'with', 'from', 'please', 'pls', 'new', 'old', 'final', 'copy', 'image', 'img', 'scan',
-    'hai', 'hain', 'ho', 'hoon', 'hu', 'hun', 'tha', 'thi', 'the', 'ka', 'ki', 'ke', 'ko', 'se', 'mein', 'me', 'par', 'pe', 'aur', 'bhi', 'to', 'toh', 'kya', 'kal', 'aaj', 'wali', 'wala', 'wale', 'main', 'mai', 'mujhe', 'tum', 'aap', 'kar', 'karo', 'diya', 'dena', 'dunga', 'dungi', 'de', 'do', 'yesterday', 'today',
+    ..._sends, 'the', 'a', 'an', 'is', 'are', 'was', 'of', 'for', 'to', 'in', 'on', 'at', 'it', 'and', 'or', 'my', 'your', 'our', 'me', 'you', 'we', 'i', 'am', 'this', 'that', 'with', 'from', 'please', 'pls', 'new', 'old', 'final', 'copy', 'image', 'img', 'scan', 'hai', 'hain', 'ho', 'hoon', 'hu', 'hun', 'tha', 'thi', 'ka', 'ki', 'ke', 'ko', 'se', 'mein', 'par', 'pe', 'aur', 'bhi', 'toh', 'kya', 'kal', 'aaj', 'wali', 'wala', 'wale', 'main', 'mai', 'mujhe', 'tum', 'aap', 'kar', 'karo', 'diya', 'dena', 'dunga', 'dungi', 'de', 'do', 'yesterday', 'today',
   };
 
   static List<String> words(String s) => s
