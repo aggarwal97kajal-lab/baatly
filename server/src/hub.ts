@@ -1,18 +1,22 @@
 import { applyDay } from './day';
 import { DurableObject } from 'cloudflare:workers';
-import { chatRoute, userExists } from './chat';
-import { notify, pushConfigured } from './fcm';
+import { ACK_MS, chatRoute, userExists } from './chat';
+import { freshToken, notify, pushConfigured } from './fcm';
 import { groupRoute } from './groups';
-import { JobQueue, type Job } from './jobs';
+import { enqueue, JobQueue, type Job } from './jobs';
 import { log, logCtx } from './log';
 import { record, routeOf } from './metrics';
-import { presenceFor } from './privacy';
+import { presenceFor, shownName, waiting } from './privacy';
 import { blocked } from './safety';
 import { HttpError } from './util';
 import type { Env } from './util';
 
 const WATCH_MS = 150_000;
 const GATE_MS = 10 * 60_000;
+
+type Me = { id: string; phone: string; name: string; username: string | null; about: string };
+type Gated = { at: number; exists: boolean; blocked: boolean; title: string; ask: boolean };
+type Note = { title: string; body: string; data: Record<string, string> };
 
 /**
  * One instance per user. Holds that user's live WebSocket(s), pushes events
@@ -99,6 +103,7 @@ export class UserHub extends DurableObject<Env> {
     }
     if (url.pathname === '/signout') {
       const { keep, only } = (await req.json()) as { keep?: string; only?: string };
+      await this.ctx.storage.delete('phones'); // that login's phone gets nothing any more
       for (const ws of this.ctx.getWebSockets(only)) {
         if (keep && this.ctx.getTags(ws).includes(keep)) continue;
         try {
@@ -115,10 +120,26 @@ export class UserHub extends DurableObject<Env> {
       this.ctx.waitUntil(this.run(key));
       return Response.json({ ok: true });
     }
-    if (url.pathname === '/shelf') {
-      if (req.method === 'GET') return Response.json((await this.ctx.storage.get('shelf')) ?? null);
-      await this.ctx.storage.put('shelf', await req.json());
+    if (url.pathname === '/shelf') return Response.json(await this.shelf());
+    if (url.pathname === '/phones-changed') {
+      await this.ctx.storage.delete('phones');
       return Response.json({ ok: true });
+    }
+    if (url.pathname === '/msg') {
+      // A message for me, and what to say about it if BAATLY isn't open: all from here, so nobody waits.
+      const { to, ev, note, live } = (await req.json()) as { to: string; ev: { id: string; at: number }; note?: Note; live?: number };
+      let n = live ?? 0;
+      if (live === undefined) {
+        const out = JSON.stringify(ev);
+        for (const ws of this.openSockets()) {
+          try {
+            ws.send(out);
+            if (!this.isWeb(ws)) n++;
+          } catch {}
+        }
+      }
+      if (note) this.ctx.waitUntil(this.wake(to, ev, note, n > 0));
+      return Response.json({ live: n });
     }
     if (url.pathname === '/jobs') {
       const b = (await req.json()) as { jobs: Job[]; delayMs: number };
@@ -152,7 +173,9 @@ export class UserHub extends DurableObject<Env> {
     }
     if (url.pathname === '/gate-reset') {
       const { other } = (await req.json()) as { other: string };
-      await this.ctx.storage.delete('g:' + other);
+      // '*': how I appear to people has changed.
+      if (other === '*') await this.ctx.storage.delete([...(await this.ctx.storage.list({ prefix: 'g:', limit: 128 })).keys()]);
+      else await this.ctx.storage.delete('g:' + other);
       return Response.json({ ok: true });
     }
     if (url.pathname === '/presence') {
@@ -172,6 +195,35 @@ export class UserHub extends DurableObject<Env> {
     const sr = url.pathname.match(/^\/(scheduled|reminders)(?:\/([\w-]+))?$/);
     if (sr) return this.timed(req, sr[1] === 'scheduled' ? 's:' : 'r:', sr[2]);
     return new Response('not found', { status: 404 });
+  }
+
+  /** The key to Google's push service, asked for before the old one ends. Only the instance named 'fcm' does this. */
+  private async shelf() {
+    const kept = await this.ctx.storage.get<{ token: string; exp: number }>('shelf');
+    if (kept && kept.exp * 1000 - 660_000 > Date.now()) return kept;
+    const v = await freshToken(this.env);
+    if (!v) return null;
+    await this.ctx.storage.put('shelf', v);
+    await this.ctx.storage.setAlarm(v.exp * 1000 - 600_000);
+    return v;
+  }
+
+  /** Wakes my phone. `live`: something was connected, which may be a phone that has just gone: a moment to answer first. */
+  private async wake(uid: string, ev: { id: string; at: number }, note: Note, live: boolean) {
+    if (live) {
+      await new Promise((r) => setTimeout(r, ACK_MS));
+      if (!(await this.env.DB.prepare('SELECT 1 FROM inbox WHERE id = ?').bind(ev.id).first())) return; // it has it
+    }
+    let left: string[] | undefined;
+    try {
+      left = await notify(this.env, uid, note.title, note.body, note.data, undefined, this.ctx.storage);
+      record(this.env, (p) => this.ctx.waitUntil(p), 'TICK handed-to-google', Date.now() - ev.at, 200);
+    } catch (err) {
+      log.warn('notification failed', { err });
+    }
+    if (left && !left.length) return;
+    // Google was busy: the queue tries again later, if it is still needed.
+    await enqueue(this.env, [{ t: 'notify', body: note.body, data: note.data, to: [{ user: uid, title: note.title, ev: ev.id, ...(left ? { tokens: left } : {}) }] }], 5000).catch((err) => log.error('notify failed', { err }));
   }
 
   // ------------------------------------------------------------ scheduled messages / reminders
@@ -351,8 +403,8 @@ export class UserHub extends DurableObject<Env> {
     } catch {
       return;
     }
-    if (web) {
-      // Its page came to the front, or went away. Everything it sends comes as requests.
+    if (web && m.type !== 'send') {
+      // Its page came to the front, or went away.
       const now = (m as { on?: boolean }).on === true;
       if (m.type !== 'seen' || now === seen) return;
       const was = this.here();
@@ -364,7 +416,7 @@ export class UserHub extends DurableObject<Env> {
     }
     if (m.type !== 'send' || !m.rid || !m.path) return;
     const path = String(m.path);
-    if (path !== '/v1/messages' && !/^\/v1\/groups\/[\w-]+\/messages$/.test(path)) {
+    if (path !== '/v1/messages' && path !== '/v1/receipts' && !/^\/v1\/groups\/[\w-]+\/messages$/.test(path)) {
       ws.send(JSON.stringify({ type: 'ack', rid: m.rid, ok: false }));
       return;
     }
@@ -376,20 +428,28 @@ export class UserHub extends DurableObject<Env> {
 
   private sent: number[] = [];
 
-  /** Is `to` a real user who hasn't blocked me (or I them)? Kept here for 10 minutes; blocking clears it at once. */
-  private async gate(me: string, to: string) {
+  /**
+   * Is `to` a real user who hasn't blocked me (or I them), and how do I appear there? Kept here: blocking and
+   * accepting clear it at once, and anything else is looked up again behind a message that uses it.
+   */
+  private async gate(me: Me, to: string, free = false) {
     // Same limit as before (120 a minute), counted in memory.
     const t = Date.now();
     this.sent = this.sent.filter((x) => t - x < 60_000);
-    if (this.sent.length >= 120) throw new HttpError(429, 'SLOW_DOWN', "You're sending too fast. Please wait a moment.");
-    this.sent.push(t);
+    if (!free && this.sent.length >= 120) throw new HttpError(429, 'SLOW_DOWN', "You're sending too fast. Please wait a moment.");
+    if (!free) this.sent.push(t);
     const k = 'g:' + to;
-    const saved = await this.ctx.storage.get<{ at: number; exists: boolean; blocked: boolean }>(k);
-    if (saved && t - saved.at < GATE_MS) return saved;
-    const [exists, isBlocked] = await Promise.all([userExists(this.env, to), blocked(this.env, me, to)]);
-    const v = { at: t, exists, blocked: isBlocked };
-    if (exists) await this.ctx.storage.put(k, v);
-    return v;
+    const saved = await this.ctx.storage.get<Gated>(k);
+    const look = async () => {
+      const [exists, isBlocked, title, ask] = await Promise.all([userExists(this.env, to), blocked(this.env, me.id, to), shownName(this.env, me, to), waiting(this.env, to, me.id)]);
+      const v: Gated = { at: t, exists, blocked: isBlocked, title, ask };
+      if (exists) await this.ctx.storage.put(k, v);
+      else await this.ctx.storage.delete(k);
+      return v;
+    };
+    if (!saved || saved.title === undefined || t - saved.at > 12 * 3600_000) return look();
+    if (t - saved.at > GATE_MS) this.ctx.waitUntil(look().then(() => {}, () => {}));
+    return saved;
   }
 
   private async run(key: string) {
@@ -404,7 +464,7 @@ export class UserHub extends DurableObject<Env> {
       env: this.env,
       url,
       later: (p: Promise<unknown>) => this.ctx.waitUntil(p.catch(() => {})),
-      gate: (to: string) => this.gate(me.id, to),
+      gate: (to: string, free?: boolean) => this.gate(me, to, free),
     };
     // Messages come in over the open connection, not as requests: time them here.
     const route = routeOf('LIVE', item.path);
@@ -412,7 +472,7 @@ export class UserHub extends DurableObject<Env> {
     const done = (status: number) => record(this.env, (p) => this.ctx.waitUntil(p), route, Date.now() - start, status);
     try {
       await logCtx.run({ rid: item.rid, route, user: me.id }, async () => {
-        if (item.path === '/v1/messages') await chatRoute(c, me, 'POST', item.path, '');
+        if (item.path === '/v1/messages' || item.path === '/v1/receipts') await chatRoute(c, me, 'POST', item.path, '');
         else await groupRoute(c, me, 'POST', item.path);
       });
       done(200);
@@ -445,6 +505,7 @@ export class UserHub extends DurableObject<Env> {
     if (this.env.MAINTENANCE) return void (await this.ctx.storage.setAlarm(Date.now() + 60_000));
     // The instances named jobs:N are queues; the others belong to a person.
     if ((await this.ctx.storage.list({ prefix: 'job:', limit: 1 })).size) return logCtx.run({ rid: `job-${Date.now()}` }, () => this.jobs.run());
+    if (await this.ctx.storage.get('shelf')) return void (await this.shelf());
     await this.fireDue();
     const pending = await this.ctx.storage.list({ prefix: 'q:' });
     for (const key of pending.keys()) await this.run(key);

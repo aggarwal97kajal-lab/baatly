@@ -356,7 +356,7 @@ async function onMessage(ev) {
   if (c.archived && !c.keepArch) c.archived = false;
   keep(c);
   // Two ticks for them at once, also when my phone is off. Blue ones if I am looking.
-  if (!(st.open === c.id && inFront())) again(() => api('POST', '/v1/receipts', { to: ev.from, msgIds: [ev.msgId], status: 'delivered', ...(c.gid ? { group: c.gid } : {}) }), 2);
+  if (!(st.open === c.id && inFront())) again(() => quick('/v1/receipts', { to: ev.from, msgIds: [ev.msgId], status: 'delivered', ...(c.gid ? { group: c.gid } : {}) }), 2);
   readNow();
 }
 
@@ -560,6 +560,8 @@ function connect() {
       return;
     }
     if (ev.type === 'signed_out') return void out('phone');
+    if (ev.type === 'ack') return acks.get(ev.rid)?.(ev.ok === true);
+    if (ev.type === 'send_failed') return refused(ev);
     take([ev]);
   };
   w.onclose = () => {
@@ -674,7 +676,7 @@ function readNow() {
   const unread = c.msgs.filter((m) => !m.me && m.k !== 4).slice(-n);
   if (st.rr && !closed(c)) {
     const by = Map.groupBy ? Map.groupBy(unread, (m) => m.f ?? c.peer) : unread.reduce((a, m) => a.set(m.f ?? c.peer, [...(a.get(m.f ?? c.peer) ?? []), m]), new Map());
-    for (const [to, l] of by) if (to) again(() => api('POST', '/v1/receipts', { to, msgIds: l.map((m) => m.id), status: 'read', ...(c.gid ? { group: c.gid } : {}) }));
+    for (const [to, l] of by) if (to) again(() => quick('/v1/receipts', { to, msgIds: l.map((m) => m.id), status: 'read', ...(c.gid ? { group: c.gid } : {}) }));
   }
   note({ k: 'read', c: c.id });
 }
@@ -721,7 +723,7 @@ async function post(c, id, payload, silent) {
         const k = peers.get(u)?.key;
         if (k) (used[u] = C.b64u(k)), (bodies[u] = await C.seal(mine, payload, k));
       }));
-      if (l.length) await api('POST', `/v1/groups/${c.gid}/messages`, { msgId: id, bodies, ...flags, ...(silent ? { control: true } : {}) });
+      if (l.length) await quick(`/v1/groups/${c.gid}/messages`, { msgId: id, bodies, ...flags, ...(silent ? { control: true } : {}) });
     };
     await give(to);
     // Someone has a new phone, or has just joined: once more, for them.
@@ -733,17 +735,33 @@ async function post(c, id, payload, silent) {
   } else {
     const known = await peer(c.peer), { key } = known.key ? known : await peer(c.peer, 0);
     if (!key) throw new ApiError(400, 'NO_KEY', "Their phone can't receive messages yet.");
-    await api('POST', '/v1/messages', { to: c.peer, msgId: id, body: await C.seal(mine, payload, key), ...flags });
+    await quick('/v1/messages', { to: c.peer, msgId: id, body: await C.seal(mine, payload, key), ...flags });
     // The key I had may be from their old phone. Asked after sending, so nobody waits for it.
     if (Date.now() - (peers.get(c.peer)?.at ?? 0) > 60_000)
       again(async () => {
         const fresh = (await peer(c.peer, 0)).key;
-        if (fresh && C.b64u(fresh) !== C.b64u(key)) await api('POST', '/v1/messages', { to: c.peer, msgId: id, body: await C.seal(mine, payload, fresh), ...flags });
+        if (fresh && C.b64u(fresh) !== C.b64u(key)) await quick('/v1/messages', { to: c.peer, msgId: id, body: await C.seal(mine, payload, fresh), ...flags });
       });
   }
   note({ k: 'out', id, ...(c.gid ? { g: c.gid } : { u: c.peer }), p: payload, ...(silent ? { s: 1 } : {}) });
 }
 
+const acks = new Map();
+/** Over the open connection it is there in a moment; a request of its own takes most of a second. */
+async function quick(path, body) {
+  const w = ws;
+  if (w?.readyState === 1 && st.online) {
+    const rid = C.newId();
+    const ok = await new Promise((done) => {
+      acks.set(rid, done);
+      setTimeout(() => done(false), 2500);
+      w.send(JSON.stringify({ type: 'send', rid, path, body }));
+    });
+    acks.delete(rid);
+    if (ok) return;
+  }
+  return api('POST', path, body);
+}
 const lanes = new Map(); // messages of one chat go out in the order they were written
 function deliver(c, m) {
   if (m.busy) return;
@@ -835,6 +853,18 @@ async function sendFile(m) {
   await Promise.all([lane(), lane(), lane()]);
   await api('POST', `/v1/media/big/${id}/done`, { upload: u, parts });
   Object.assign(md, { id, k: C.b64u(key), cv: 2, cs: C.PIECE, size: f.size });
+}
+
+/** The server took it, and then couldn't pass it on. */
+function refused(ev) {
+  for (const c of st.chats.values()) {
+    const m = c.msgs.findLast((x) => x.me && x.id === ev.msgId);
+    if (!m) continue;
+    m.s = 0;
+    m.err = { ADMINS_ONLY_MESSAGES: 'Only admins can send messages to this group.', SLOW_MODE: 'Slow mode is on. Wait a little before the next message.', NOT_IN_GROUP: "You're not in this group any more." }[ev.error] ?? 'Not sent.';
+    keep(c, m);
+    changed();
+  }
 }
 
 export function react(c, m, e) {

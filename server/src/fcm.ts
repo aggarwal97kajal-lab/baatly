@@ -32,13 +32,28 @@ const b64u = (b: ArrayBuffer | Uint8Array) => {
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 };
 
-async function accessToken(env: Env, a: ServiceAccount): Promise<string> {
+/** Something that remembers: a person's own hub, so that a message needn't look anywhere else first. */
+type Near = { get<T>(k: string): Promise<T | undefined>; put(k: string, v: unknown): Promise<void> };
+
+async function accessToken(env: Env, a: ServiceAccount, near?: Near): Promise<string> {
   const t = Math.floor(Date.now() / 1000);
-  if (cached && cached.email === a.client_email && cached.exp - 60 > t) return cached.token;
-  // Asking Google takes half a second, and this place may have just started: another one has probably asked already.
-  const shelf = env.HUB.get(env.HUB.idFromName('fcm'));
-  const kept = (await shelf.fetch('https://hub/shelf').then((r) => r.json()).catch(() => null)) as typeof cached;
-  if (kept && kept.email === a.client_email && kept.exp - 60 > t) return (cached = kept).token;
+  const good = (x: typeof cached | undefined) => !!x && x.email === a.client_email && x.exp - 60 > t;
+  if (good(cached)) return cached!.token;
+  const mine = await near?.get<NonNullable<typeof cached>>('fcm-token');
+  if (good(mine)) return (cached = mine!).token;
+  // One place asks Google, which takes half a second, and does so before it is needed.
+  const kept = (await env.HUB.get(env.HUB.idFromName('fcm')).fetch('https://hub/shelf').then((r) => (r.ok ? r.json() : null)).catch(() => null)) as typeof cached;
+  cached = good(kept) ? kept : await freshToken(env);
+  if (!cached) throw new Error('FCM auth failed');
+  await near?.put('fcm-token', cached);
+  return cached.token;
+}
+
+/** From Google, for an hour. */
+export async function freshToken(env: Env): Promise<typeof cached> {
+  const a = sa(env);
+  if (!a) return null;
+  const t = Math.floor(Date.now() / 1000);
   const aud = a.token_uri ?? 'https://oauth2.googleapis.com/token';
   const enc = new TextEncoder();
   const header = b64u(enc.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
@@ -56,9 +71,7 @@ async function accessToken(env: Env, a: ServiceAccount): Promise<string> {
   }, 8000);
   const j = (await r.json()) as { access_token?: string; expires_in?: number; error?: string };
   if (!j.access_token) throw new Error(`FCM auth failed: ${j.error ?? r.status}`);
-  cached = { token: j.access_token, exp: t + (j.expires_in ?? 3600), email: a.client_email };
-  await shelf.fetch('https://hub/shelf', { method: 'POST', body: JSON.stringify(cached) }).catch(() => {});
-  return j.access_token;
+  return { token: j.access_token, exp: t + (j.expires_in ?? 3600), email: a.client_email };
 }
 
 /**
@@ -67,16 +80,12 @@ async function accessToken(env: Env, a: ServiceAccount): Promise<string> {
  * Google and the server never see the plain text.
  * Returns the phones to try again later (Google was busy or didn't answer).
  */
-export async function notify(env: Env, userId: string, title: string, body: string, data: Record<string, string>, only?: string[]): Promise<string[]> {
+export async function notify(env: Env, userId: string, title: string, body: string, data: Record<string, string>, only?: string[], near?: Near): Promise<string[]> {
   const a = sa(env);
   if (!a) return [];
-  const [muted, rows, at] = await Promise.all([
-    data.chat ? env.DB.prepare('SELECT 1 FROM mutes WHERE user_id = ? AND peer_id = ? AND until > ?').bind(userId, data.chat, Date.now()).first() : null,
-    env.DB.prepare('SELECT token FROM push_tokens WHERE user_id = ?').bind(userId).all<{ token: string }>(),
-    accessToken(env, a),
-  ]);
-  if (muted) return [];
-  const phones = rows.results.map((x) => x.token).filter((x) => !only || only.includes(x));
+  const [p, at] = await Promise.all([phonesOf(env, userId, near), accessToken(env, a, near)]);
+  if (data.chat && (p.mutes[data.chat] ?? 0) > Date.now()) return [];
+  const phones = p.tokens.filter((x) => !only || only.includes(x));
   if (!phones.length) return [];
   // "from" is a reserved FCM key (the whole push is rejected), so it travels as "fromId".
   const { from, ...rest } = data;
@@ -109,6 +118,7 @@ export async function notify(env: Env, userId: string, title: string, body: stri
       // Only forget the phone when FCM says the token itself is dead, never for a bad payload.
       if (/UNREGISTERED|registration-token-not-registered|not a valid FCM registration token/i.test(t)) {
         await env.DB.prepare('DELETE FROM push_tokens WHERE token = ?').bind(token).run();
+        await phonesChanged(env, userId);
       } else {
         log.error('FCM send failed', { status: r.status, answer: t.slice(0, 300) });
       }
@@ -119,3 +129,28 @@ export async function notify(env: Env, userId: string, title: string, body: stri
   }));
   return again;
 }
+
+type Phones = { at: number; tokens: string[]; mutes: Record<string, number> };
+
+/** Where to wake someone, and which chats they muted. Their hub keeps it; [phonesChanged] makes it look again. */
+async function phonesOf(env: Env, userId: string, near?: Near): Promise<Phones> {
+  const kept = await near?.get<Phones>('phones');
+  if (kept && Date.now() - kept.at < 3600_000) return kept;
+  const [t, m] = await env.DB.batch([
+    env.DB.prepare('SELECT token FROM push_tokens WHERE user_id = ?').bind(userId),
+    env.DB.prepare('SELECT peer_id, until FROM mutes WHERE user_id = ? AND until > ? LIMIT 2000').bind(userId, Date.now()),
+  ]);
+  const p: Phones = {
+    at: Date.now(),
+    tokens: (t.results as { token: string }[]).map((x) => x.token),
+    mutes: Object.fromEntries((m.results as { peer_id: string; until: number }[]).map((x) => [x.peer_id, x.until])),
+  };
+  await near?.put('phones', p);
+  return p;
+}
+
+/** After a login, a logout, a new push token or a mute. */
+export const phonesChanged = (env: Env, userId: string) =>
+  env.HUB.get(env.HUB.idFromName(userId))
+    .fetch('https://hub/phones-changed', { method: 'POST' })
+    .then(() => {}, (err) => log.error('hub not told about phones', { err }));

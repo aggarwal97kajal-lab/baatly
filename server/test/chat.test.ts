@@ -106,8 +106,7 @@ describe('notifications (job queue)', () => {
     await wait(1200);
     const p = await sent('n1');
     expect(p).toHaveLength(1);
-    console.log(`push left after ${p[0].at - t} ms`);
-    expect(p[0].at - t).toBeLessThan(700);
+    expect(p[0].at - t).toBeLessThan(500);
     expect(p[0].data).toMatchObject({ title: 'Asha', body: 'sealed', fromId: a.id, chat: a.id });
   });
 
@@ -125,6 +124,25 @@ describe('notifications (job queue)', () => {
     await wait(1700);
     expect(await sent('n3')).toHaveLength(1);
     w.close();
+  });
+
+  it('go only to phones that are still logged in, and not for a muted chat', async () => {
+    const d = await login('9700000061', 'Dev');
+    await phone(d, 'dev');
+    await call('POST', '/v1/messages', { to: d.id, msgId: 'm1', body: 'x' }, a);
+    await call('PUT', '/v1/mutes', { peer: a.id, until: Date.now() + 60_000 }, d);
+    await call('POST', '/v1/messages', { to: d.id, msgId: 'm2', body: 'x' }, a);
+    await call('PUT', '/v1/mutes', { peer: a.id, until: null }, d);
+    await call('POST', '/v1/messages', { to: d.id, msgId: 'm3', body: 'x' }, a);
+    await phone(d, 'second');
+    await call('POST', '/v1/messages', { to: d.id, msgId: 'm4', body: 'x' }, a);
+    await wait(500);
+    await call('POST', '/v1/auth/logout', {}, d);
+    await call('POST', '/v1/messages', { to: d.id, msgId: 'm5', body: 'x' }, a);
+    await wait(900);
+    const n = [];
+    for (const id of ['m1', 'm2', 'm3', 'm4', 'm5']) n.push((await sent(id)).length);
+    expect(n).toEqual([1, 0, 1, 2, 0]);
   });
 
   it('let the phone say "it is here" by itself, for that message only', async () => {

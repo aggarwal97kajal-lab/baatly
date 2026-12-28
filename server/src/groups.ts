@@ -1,4 +1,4 @@
-import { ACK_MS, deliverMany, messageId, push } from './chat';
+import { ACK_MS, deliverMany, messageId, push, tellHub } from './chat';
 import { enqueue } from './jobs';
 import { pushConfigured } from './fcm';
 import { allowed, facesFor, photoAllowed, privacyOf, shownNames, numbersFor } from './privacy';
@@ -312,6 +312,9 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     // Only a control message gets this far from a non-admin here; flag it so apps never show it as chat.
     const ctl = !admin && (settings.send_messages === 'admins' || (slow > 0 && b.control === true));
     const sealed = Object.entries(b.bodies ?? {}).filter(([u, body]) => u !== me.id && members.has(u) && typeof body === 'string' && body.length < 64 * 1024);
+    // Asked at the same time as the message goes out.
+    const nameJob = !b.silent && !ctl && pushConfigured(env) ? shownNames(env, me, gid) : null;
+    nameJob?.catch(() => {});
     const sent = await deliverMany(
       env,
       sealed.map(([to, body]) => ({ to, event: { type: 'msg', from: me.id, group: gid, msgId, body, ...(b.silent ? { silent: true } : {}), ...(ctl ? { ctl: true } : {}) } })),
@@ -320,7 +323,7 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
     if (!b.silent && !ctl && pushConfigured(env)) {
       bg(
         (async () => {
-          const names = await shownNames(env, me, gid);
+          const names = await nameJob!;
           const bodies = new Map(sealed);
           const to = (list: typeof sent) =>
             list.map((x) => {
@@ -328,6 +331,13 @@ export async function groupRoute(c: Ctx, me: Me, m: string, p: string): Promise<
               const body = bodies.get(x.to)!;
               return { user: x.to, title: name, ev: x.id, body: `${sender}: New message`, data: { sender, body: body.length < 3000 ? body : '' } };
             });
+          if (sent.length <= 60) {
+            await Promise.all(
+              to(sent).map((x, i) => tellHub(env, x.user, { ev: { id: x.ev, at }, live: sent[i].live, note: { title: x.title, body: x.body, data: { type: 'msg', chat: gid, group: gid, from: me.id, msgId, ...x.data } } })),
+            );
+            return;
+          }
+          // Too many for one go: the queue, piece by piece.
           const job = { t: 'notify' as const, body: 'New message', data: { type: 'msg', chat: gid, group: gid, from: me.id, msgId } };
           await enqueue(env, [{ ...job, sure: true, to: to(sent.filter((x) => !x.live)) }]);
           await enqueue(env, [{ ...job, to: to(sent.filter((x) => x.live)) }], ACK_MS);
