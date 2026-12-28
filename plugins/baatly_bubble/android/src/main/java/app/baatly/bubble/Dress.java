@@ -96,7 +96,7 @@ final class Dress {
         b.setColor(color);
         if (c.argument("alert") == Boolean.TRUE) {
             // The plain one was posted without a sound: this is the one that pops up.
-            b.setGroup(null);
+            b.setGroup(c.argument("group"));
             b.setGroupAlertBehavior(Notification.GROUP_ALERT_ALL);
             b.setOnlyAlertOnce(false);
         }

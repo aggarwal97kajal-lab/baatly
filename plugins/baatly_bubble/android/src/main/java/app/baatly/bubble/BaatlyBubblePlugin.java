@@ -93,6 +93,9 @@ public class BaatlyBubblePlugin implements FlutterPlugin, MethodChannel.MethodCa
                 Dress.own(app, c);
                 r.success(null);
                 break;
+            case "sdk":
+                r.success(android.os.Build.VERSION.SDK_INT);
+                break;
             case "heard":
                 r.success(Dress.quiet(app, (String) c.arguments));
                 break;

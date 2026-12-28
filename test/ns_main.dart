@@ -43,6 +43,7 @@ void main() async {
     await w(10);
     await gone('7 gone middle', 'u1', 'Wrong message, sorry');
     await gone('8 gone only one', 'u2', 'On my way');
+    await say('9 plain after', 'u4', 'Plain', 'Again', look(null, 5));
     print('NS shot-after');
     await w(8);
     print('NS done');

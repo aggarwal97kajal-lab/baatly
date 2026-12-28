@@ -60,6 +60,9 @@ class BaatlyBubble {
   /// Null when a notification on [channel] can be heard. Otherwise why not: 'off', 'silent', 'dnd', 'volume' or 'muted'.
   static Future<String?> heard(String channel) => _call<String>('heard', channel);
 
+  /// Android's version as a number: 36 is Android 16.
+  static Future<int> sdk() async => await _call<int>('sdk') ?? 0;
+
   /// The phone's own settings of [channel].
   static Future<void> channelSettings(String channel) => _call<void>('channel', channel);
 

@@ -759,7 +759,10 @@ class Notifier {
         final how = prefs.getString('notif_how_$key');
         if (rows.isEmpty || how == null || !await _inTray(key)) {
           await _forget(prefs, key);
-          await _plugin.cancel(_idFor(key));
+          try {
+            await _plugin.cancel(_idFor(key));
+          } catch (_) {}
+          await _noEmptyGroup();
           return;
         }
         await _keepRows(prefs, key, rows);
@@ -805,6 +808,28 @@ class Notifier {
     await _post(chat, how, [for (final r in rows) r.line], silent: silent);
   });
 
+  // Android 16 groups an app's notifications by itself, and by mistake makes the second chat's silent.
+  // There BAATLY has a group of its own. (Fixed in Android 17.)
+  static const _groupKey = 'chats', _groupId = 0x6261a7;
+  static bool? _own;
+  static Future<bool> _ownGroup() async => _own ??= await BaatlyBubble.sdk() == 36;
+
+  Future<void> _groupHead() => _plugin.show(
+        _groupId,
+        'BAATLY',
+        'New messages',
+        NotificationDetails(android: AndroidNotificationDetails(_channel.id, _channel.name, channelDescription: _channel.description, importance: Importance.high, groupKey: _groupKey, setAsGroupSummary: true, silent: true, groupAlertBehavior: GroupAlertBehavior.children)),
+      );
+
+  /// The last chat is gone: the group's own line too.
+  Future<void> _noEmptyGroup() async {
+    try {
+      if (!await _ownGroup()) return;
+      final there = await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.getActiveNotifications() ?? const <ActiveNotification>[];
+      if (there.any((n) => n.id == _groupId) && !there.any((n) => n.id != _groupId && n.groupKey == _groupKey)) await _plugin.cancel(_groupId);
+    } catch (_) {}
+  }
+
   /// Puts a chat's notification in the tray. [silent]: it is there, without a sound.
   Future<void> _post(String chat, Map<String, dynamic> how, List<String> lines, {required bool silent}) async {
     final title = how['title'] as String, line = lines.last, quiet = how['quiet'] == true;
@@ -812,6 +837,7 @@ class Notifier {
     final style = how['request'] == true ? null : NotifStyle.fromJson(look?['style']);
     final ch = _channelFor(style, quiet: quiet);
     final buzz = NotifStyle.vibrations[style?.vibration ?? 0].$2;
+    final group = await _ownGroup() ? _groupKey : null;
     // With a panel: posted without a sound, and heard once it has its look, so it never pops up half done.
     final dressed = style?.panel == true;
     AndroidNotificationDetails make({required bool silent}) => AndroidNotificationDetails(
@@ -822,6 +848,7 @@ class Notifier {
       importance: ch.importance,
       sound: ch.sound,
       enableVibration: ch.enableVibration,
+      groupKey: group,
       priority: quiet ? Priority.defaultPriority : Priority.high,
       color: Color(style?.panel == true ? style!.ink : 0xFFC8553D),
       category: AndroidNotificationCategory.message,
@@ -845,6 +872,7 @@ class Notifier {
       final shades = avatarShades((look?['color'] as num?)?.toInt() ?? chat.length);
       final ok = await BaatlyBubble.dress({
         'alert': !silent,
+        'group': group,
         'id': _idFor(chat),
         'color': style!.ink,
         'who': style.who,
@@ -854,6 +882,7 @@ class Notifier {
       });
       if (!ok && !silent) await post(false); // then the plain one, with its sound
     }
+    if (group != null) await _groupHead();
     if (!silent && buzz != null) await BaatlyBubble.buzz(channel: ch.id, vibration: buzz);
   }
 
@@ -1121,6 +1150,7 @@ class Notifier {
     try {
       await _plugin.cancel(_idFor(chat));
     } catch (_) {}
+    await _noEmptyGroup();
     try {
       final prefs = await SharedPreferences.getInstance();
       if (!bubble) return;
