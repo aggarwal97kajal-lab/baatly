@@ -1,8 +1,9 @@
+import 'links.dart';
+import '../../data/secure_screen.dart';
 import '../../widgets/states.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/app_state.dart';
 import '../../data/media.dart';
@@ -135,10 +136,26 @@ void _forwardTo(Chat c, Message m) {
   }
 }
 
+/// "Stop sharing" is on here: says so. True: don't go on.
+bool sharingIsOff(BuildContext context, Chat? chat) {
+  if (chat == null || !chat.noShare) return false;
+  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sharing is off in this chat'), duration: Duration(seconds: 2)));
+  return true;
+}
+
+/// The chat a message is in.
+Chat? chatOf(Message m) {
+  for (final c in AppState.instance.chats) {
+    if (c.messages.any((x) => identical(x, m))) return c;
+  }
+  return null;
+}
+
 Future<void> forwardMessage(BuildContext context, Message m) => forwardMany(context, [m]);
 
 /// Pick chats once, forward every message to each of them.
 Future<void> forwardMany(BuildContext context, List<Message> list) async {
+  if (list.any((m) => sharingIsOff(context, chatOf(m)))) return;
   final picked = await Navigator.of(context).push<List<Chat>>(MaterialPageRoute(builder: (_) => _ForwardPicker()));
   if (picked == null || picked.isEmpty) return;
   for (final c in picked) {
@@ -213,7 +230,7 @@ class ChatMediaScreen extends StatelessWidget {
         if (!m.deleted)
           for (final u in _url.allMatches(m.text)) (u.group(0)!, m),
     ];
-    return DefaultTabController(
+    return NoShots(on: chat.noShare, child: DefaultTabController(
       length: 3,
       child: Scaffold(
         appBar: AppBar(
@@ -268,11 +285,11 @@ class ChatMediaScreen extends StatelessWidget {
                       leading: Icon(Icons.link_rounded, color: context.primary),
                       title: Text(l.$1, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.primary)),
                       subtitle: Text(chatTime(l.$2.time)),
-                      onTap: () => launchUrl(Uri.parse(l.$1), mode: LaunchMode.externalApplication),
+                      onTap: () => openLink(context, l.$1),
                     ),
                 ]),
         ]),
       ),
-    );
+    ));
   }
 }

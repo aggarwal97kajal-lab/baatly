@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:no_screenshot/no_screenshot.dart';
 
 import 'app_state.dart';
@@ -37,4 +38,44 @@ class SecureScreen {
     if (_holds > 0) _holds--;
     return _apply();
   }
+}
+
+/// No screenshots while this is on screen.
+class NoShots extends StatefulWidget {
+  final bool on;
+  final Widget child;
+  const NoShots({super.key, required this.on, required this.child});
+  @override
+  State<NoShots> createState() => _NoShotsState();
+}
+
+class _NoShotsState extends State<NoShots> {
+  bool _held = false;
+
+  void _set(bool on) {
+    if (on == _held) return;
+    _held = on;
+    on ? SecureScreen.hold() : SecureScreen.release();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _set(widget.on);
+  }
+
+  @override
+  void didUpdateWidget(NoShots old) {
+    super.didUpdateWidget(old);
+    _set(widget.on);
+  }
+
+  @override
+  void dispose() {
+    _set(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

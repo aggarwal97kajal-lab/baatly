@@ -282,6 +282,11 @@ class Chat {
   /// Vanish mode is on when set: ids of the messages that were already there.
   /// Everything else is removed when it is turned off.
   List<String>? vanishKeep;
+  /// "Stop sharing": I turned it on / they did. Nothing from here can be forwarded, copied or saved while either has.
+  bool noShareMine = false, noShareTheirs = false;
+  bool get noShare => noShareMine || noShareTheirs;
+  /// Group members' tags: "CA" and its colour.
+  Map<String, (String, int)> tags = {};
   String? themePhoto;
   /// Translate: show their messages in this language / send mine in this language (codes, null = off).
   String? autoTranslate;
@@ -374,6 +379,9 @@ class Chat {
         if (themeWallpaper != null) 'tw': themeWallpaper,
         if (themePhoto != null) 'tph': themePhoto,
         if (vanishKeep != null) 'vk': vanishKeep,
+        if (noShareMine) 'ns1': true,
+        if (noShareTheirs) 'ns2': true,
+        if (tags.isNotEmpty) 'tg': {for (final e in tags.entries) e.key: [e.value.$1, e.value.$2]},
         if (autoTranslate != null) 'atr': autoTranslate,
         if (sendTranslate != null) 'str': sendTranslate,
         if (lists.isNotEmpty) 'ls': lists.toList(),
@@ -426,6 +434,9 @@ class Chat {
     c.themeWallpaper = j['tw'] as int?;
     c.themePhoto = j['tph'] as String? ?? (tp is String ? tp : null);
     c.vanishKeep = (j['vk'] as List?)?.cast<String>();
+    c.noShareMine = j['ns1'] == true;
+    c.noShareTheirs = j['ns2'] == true;
+    c.tags = {for (final e in (j['tg'] as Map? ?? {}).entries) '${e.key}': ('${(e.value as List)[0]}', (e.value[1] as num).toInt())};
     c.autoTranslate = j['atr'] as String?;
     c.sendTranslate = j['str'] as String?;
     c.lists = {for (final x in (j['ls'] as List? ?? [])) x.toString()};

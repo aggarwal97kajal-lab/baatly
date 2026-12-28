@@ -8,26 +8,26 @@ import '../../data/assistant.dart';
 import '../../data/media.dart';
 import '../../data/models.dart';
 import '../../theme/app_theme.dart';
-import '../../theme/tokens.dart';
 import '../../widgets/photo_viewer.dart';
 import '../../widgets/states.dart';
 import 'media_widgets.dart';
 import 'message_tools.dart';
 
-const _teal = Color(0xFF2F5D62);
+/// Lyra's colour for words and icons.
+const _clay = Color(0xFF8A5A33);
 
 /// Baatu (reminders and tasks) or Lyra (documents).
 class AssistantMark extends StatelessWidget {
   final bool lyra;
   final double size;
-  const AssistantMark({super.key, required this.lyra, this.size = 32});
+  const AssistantMark({super.key, required this.lyra, this.size = 38});
   @override
   Widget build(BuildContext context) => Container(
         width: size,
         height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(color: lyra ? _teal : Mitti.terracotta, shape: BoxShape.circle),
-        child: Text(lyra ? 'L' : 'B', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: size * 0.46, height: 1)),
+        padding: EdgeInsets.all(size * 0.09),
+        decoration: BoxDecoration(color: context.bc.raised, shape: BoxShape.circle),
+        child: Image.asset('assets/brand/${lyra ? 'lyra' : 'baatu'}.webp', filterQuality: FilterQuality.medium),
       );
 }
 
@@ -138,7 +138,7 @@ class _Say extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(15, 9, 15, 0),
-                child: Text(lyra ? 'Lyra' : 'Baatu', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: lyra ? (context.isDark ? const Color(0xFF8FC1C6) : _teal) : context.primary)),
+                child: Text(lyra ? 'Lyra' : 'Baatu', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: lyra ? (context.isDark ? const Color(0xFFE2B98C) : _clay) : context.primary)),
               ),
               child,
             ]),
@@ -422,7 +422,7 @@ class AssistantView extends StatelessWidget {
     final sorted = docs.length - (by['']?.length ?? 0);
     Widget row(String id, String name, IconData icon) => ListTile(
           contentPadding: const EdgeInsets.fromLTRB(18, 7, 14, 7),
-          leading: _tile(context, icon, color: context.isDark ? const Color(0xFF8FC1C6) : _teal),
+          leading: _tile(context, icon, color: context.isDark ? const Color(0xFFE2B98C) : _clay),
           title: Text(name, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: bc.text)),
           subtitle: Text(by[id]!.length == 1 ? '1 file' : '${by[id]!.length} files', style: TextStyle(fontSize: 14, color: bc.muted)),
           trailing: Icon(Icons.chevron_right_rounded, color: bc.muted),

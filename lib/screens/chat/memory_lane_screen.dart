@@ -1,3 +1,4 @@
+import 'chat_tools.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -177,7 +178,7 @@ class _MemoryLaneScreenState extends State<MemoryLaneScreen> with SingleTickerPr
   }
 
   Future<void> _share() async {
-    if (_sharing) return;
+    if (_sharing || sharingIsOff(context, widget.chat)) return;
     setState(() => _sharing = true);
     try {
       final box = _shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;

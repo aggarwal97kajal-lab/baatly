@@ -1304,6 +1304,11 @@ class Messenger {
       final ts = plain['ts'];
       if (ts is int) at = DateTime.fromMillisecondsSinceEpoch(ts);
       ttl = (plain['ttl'] as int?) ?? 0;
+      if (plain['ns'] == 1 && ev['group'] == null) {
+        for (final c in _s.chats) {
+          if (c.peerId == from) c.noShareTheirs = true;
+        }
+      }
       md = (plain['md'] as Map?)?.cast<String, dynamic>();
       for (final k in const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'rx', 'ss']) {
         if (plain.containsKey(k)) control = {k: plain[k], if (ts is int) 'ts': ts}; // done then, maybe sent later
@@ -1330,6 +1335,18 @@ class Messenger {
     if (control != null) {
       if (control.containsKey('vz')) {
         if (ev['group'] == null) _applyVanish(_chatFor(peer), control['vz'] == true);
+        return true;
+      }
+      if (control.containsKey('nsh')) {
+        if (ev['group'] != null) return true;
+        final c = _chatFor(peer);
+        final on = control['nsh'] == true;
+        if (c.noShareTheirs != on) {
+          c.noShareTheirs = on;
+          _noShareLine(c, c.name, on, DateTime.fromMillisecondsSinceEpoch(ev['at'] as int? ?? DateTime.now().millisecondsSinceEpoch));
+          _s.changed();
+          await _saveNow();
+        }
         return true;
       }
       if (control['tpc'] is Map) {
@@ -1883,6 +1900,8 @@ class Messenger {
   Future<(String, Map<String, dynamic>)?> _seal(Chat chat, String msgId, Map<String, dynamic> payload, {bool silent = false, String? onlyTo}) async {
     // Tells the other phone to keep the text out of its notification.
     if (!silent && chat.vanishKeep != null) payload = {...payload, 'vm': 1};
+    // Said again with every message: their phone may be a new one that never heard it.
+    if (!silent && chat.noShareMine && chat.groupId == null) payload = {...payload, 'ns': 1};
     if (chat.groupId != null && onlyTo == null) {
       if (chat.left) return null;
       final bodies = <String, String>{};
@@ -1909,6 +1928,19 @@ class Messenger {
     _applyVanish(chat, on);
     return true;
   }
+
+  /// "Stop sharing" for both sides. Only who turned it on can turn it off. False: couldn't tell the other phone.
+  Future<bool> setNoShare(Chat chat, bool on) async {
+    if (!await _sendPayload(chat, _newId(), {'nsh': on}, silent: true)) return false;
+    chat.noShareMine = on;
+    _noShareLine(chat, 'You', on, DateTime.now());
+    _s.changed();
+    await _saveNow();
+    return true;
+  }
+
+  void _noShareLine(Chat chat, String who, bool on, DateTime at) =>
+      chat.messages.add(Message(id: 'sys_${_newId()}', text: '$who turned ${on ? 'off' : 'on'} sharing in this chat', fromMe: false, time: at, kind: MsgKind.system));
 
   void _applyVanish(Chat chat, bool on) {
     if (on) {
@@ -2665,12 +2697,14 @@ class Messenger {
     chat.initials = initialsOf(name);
     final members = <String>[];
     final admins = <String>{};
+    final tags = <String, (String, int)>{};
     final faces = <String, Map<String, dynamic>>{};
     for (final x in (g['members'] as List? ?? [])) {
       final m = (x as Map).cast<String, dynamic>();
       final id = m['id'] as String;
       members.add(id);
       if (m['role'] == 'admin') admins.add(id);
+      if ('${m['tag'] ?? ''}'.isNotEmpty) tags[id] = ('${m['tag']}', (m['tag_color'] as num?)?.toInt() ?? 0);
       if (id == _uid) continue;
       final phone = _numberOf(_peers[id], m['phone'] as String? ?? '');
       final p = _peers[id] ?? Peer(id, nameFor(id, phone: phone, profileName: m['name'] as String?), phone, '', null);
@@ -2689,6 +2723,7 @@ class Messenger {
     }
     chat.members = members;
     chat.admins = admins;
+    chat.tags = tags;
     chat.faces = faces;
     if (faces.isNotEmpty) unawaited(_syncFaces(chat));
     final pv = (g['photo_ver'] as int?) ?? 0;
@@ -2762,6 +2797,7 @@ class Messenger {
     final text = switch (ev['action']) {
       'created' => '${_who(actor)} created group "${ev['name'] ?? chat.name}"',
       'added' => '${_who(actor)} added $names',
+      'joined' => '$names joined using an invite link',
       'removed' => '${_who(actor)} removed $names',
       'left' => '$names left',
       'renamed' => '${_who(actor)} changed the group name to "${ev['name']}"',
@@ -2804,6 +2840,51 @@ class Messenger {
     final d = await Api.instance.request('POST', '/v1/groups/${chat.groupId}/members', {'add': ids});
     _upsertGroup((d['group'] as Map).cast<String, dynamic>());
     _s.changed();
+  }
+
+  /// An admin gives a member a tag ('' takes it away).
+  Future<void> setTag(Chat chat, String id, String tag, int color) async {
+    final had = chat.tags[id];
+    tag.isEmpty ? chat.tags.remove(id) : chat.tags[id] = (tag, color);
+    _s.changed();
+    try {
+      await Api.instance.request('PUT', '/v1/groups/${chat.groupId}/members/$id/tag', {'tag': tag, 'color': color});
+    } catch (_) {
+      had == null ? chat.tags.remove(id) : chat.tags[id] = had;
+      _s.changed();
+      rethrow;
+    }
+  }
+
+  static List<Map<String, dynamic>> _linkList(Map<String, dynamic> d) => [for (final x in (d['links'] as List? ?? [])) (x as Map).cast<String, dynamic>()];
+
+  /// The group's invite links. [off]: first turns that one off (or, once it is, takes it off the list).
+  Future<List<Map<String, dynamic>>> groupLinks(Chat chat, {String? off}) async =>
+      _linkList(await Api.instance.request(off == null ? 'GET' : 'DELETE', '/v1/groups/${chat.groupId}/links${off == null ? '' : '/$off'}'));
+
+  Future<List<Map<String, dynamic>>> newGroupLink(Chat chat, {required int seconds, required int max}) async =>
+      _linkList(await Api.instance.request('POST', '/v1/groups/${chat.groupId}/links', {'seconds': seconds, 'max': max}));
+
+  /// What group an invite link is for.
+  Future<Map<String, dynamic>> groupBehind(String code) async {
+    final d = await Api.instance.request('GET', '/v1/join/$code');
+    final g = (d['group'] as Map).cast<String, dynamic>();
+    if (g['photo'] is String) {
+      try {
+        final f = File('${(await getTemporaryDirectory()).path}/join_$code.jpg');
+        await f.writeAsBytes(base64Decode(g['photo'] as String), flush: true);
+        g['path'] = f.path;
+      } catch (_) {} // without the photo then
+    }
+    return g;
+  }
+
+  Future<Chat> joinByLink(String code) async {
+    final d = await Api.instance.request('POST', '/v1/join/$code', {});
+    final chat = _upsertGroup((d['group'] as Map).cast<String, dynamic>());
+    _s.changed();
+    await _saveNow();
+    return chat;
   }
 
   // Group changes show instantly; the server call runs after (and undoes on error).

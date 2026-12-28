@@ -1,3 +1,6 @@
+import 'package:baatly/data/api.dart';
+import 'package:baatly/screens/chat/member_tags.dart';
+import 'package:baatly/screens/chat/group_links.dart';
 import 'package:baatly/screens/chat/ghost_send.dart';
 import 'package:baatly/screens/settings/edit_profile.dart';
 import 'package:baatly/screens/chat/topics.dart';
@@ -136,40 +139,53 @@ void main() {
     ]);
     return x;
   }
-  Chat notes({bool empty = false}) {
-    final c = Chat(id: 'notes', name: 'Suraj (You)', initials: 'S', colorIndex: 2, peerId: 'me');
-    if (empty) return c;
-    var n = 0;
-    void add(String x, [Map<String, dynamic>? md, MsgKind k = MsgKind.text]) => c.messages.add(Message(id: 'n${n++}', text: x, fromMe: true, time: DateTime.now(), kind: k, media: md));
-    final tm = DateTime.now(), at = DateTime(tm.year, tm.month, tm.day + 1, 10).millisecondsSinceEpoch;
-    add('Remind me to pay the rent tomorrow at 10', {'as': {'t': 'Pay the rent', 'at': at}});
-    Messenger.instance.reminders['n0'] = at;
-    add('Remind me to buy milk', {'as': {'t': 'Buy milk'}});
-    add('', {'type': 'doc', 'name': 'Light bill December.pdf', 'size': 240000}, MsgKind.doc);
-    add('', {'type': 'doc', 'name': 'DOC-2026-WA0004.pdf', 'size': 90000}, MsgKind.doc);
-    add('Todo: call the plumber', {'tk': 1, 'tt': 'Call the plumber'});
-    add('Pay the light bill', {'tk': 1});
-    add('Book the hall', {'tk': 1, 'dn': 1});
-    add('', {'type': 'doc', 'name': 'Aadhaar card.pdf', 'size': 90000}, MsgKind.doc);
-    add('Remind me yesterday thing', {'as': {'t': 'Call Neha', 'at': at - 3 * 86400000}});
-    c.messages.last.starred = true;
-    return c;
+  Chat grp() {
+    final g = Chat(id: 'gg', name: 'Nukkad Team', initials: 'N', colorIndex: 4, groupId: 'g9', isGroup: true)..admins.add(Messenger.instance.myId ?? 'me');
+    g.members.addAll([Messenger.instance.myId ?? 'me', 'u1', 'u2', 'u3']);
+    g.tags = {'u1': ('CA', 1), 'u2': ('Designer', 2), 'u3': ('Chartered accountant', 3)};
+    for (final (i, x) in const [('u1', 'GST return is filed'), ('u2', 'Sent the new logo, have a look'), ('u3', 'ok')].indexed) {
+      g.messages.add(Message(id: 'a$i', text: x.$2, fromMe: false, time: DateTime.now())..from = x.$1);
+    }
+    return g;
   }
-  one('as_empty', () => ChatScreen(chat: notes(empty: true)));
-  one('as_all', () => ChatScreen(chat: notes()));
-  for (final (n, tab, dark) in [('as_rem', 'Reminders', false), ('as_doc', 'Documents', true), ('as_imp', 'Important', false), ('as_task', 'Tasks', false)]) {
-    one(n, () => ChatScreen(chat: notes()), dark: dark, then: (t) async {
-      if (tab == 'Tasks') { await t.drag(find.text('Reminders'), const Offset(-300, 0)); await t.pump(const Duration(milliseconds: 400)); }
-      final f = find.text(tab);
-      await t.ensureVisible(f); await t.pump(const Duration(milliseconds: 400));
-      await t.tap(f); await t.pump(const Duration(milliseconds: 400));
-    });
+  Chat dm() {
+    final x = top();
+    x.topics.clear();
+    x.messages.clear();
+    x.noShareTheirs = true;
+    x.messages.addAll([
+      Message(id: 'sys_1', text: 'Shivani turned off sharing in this chat', fromMe: false, time: DateTime.now(), kind: MsgKind.system),
+      Message(id: 'n1', text: 'Only for you', fromMe: false, time: DateTime.now()),
+    ]);
+    return x;
   }
-  one('as_live', () => ChatScreen(chat: notes(empty: true)), then: (t) async {
-    await t.enterText(find.byType(TextField).last, 'Remind me to call Neha tomorrow at 6 pm'); await t.pump(const Duration(milliseconds: 300));
-    await t.tap(find.byIcon(Icons.arrow_upward_rounded)); await t.pump(const Duration(milliseconds: 600));
-    expect(find.text('Call Neha'), findsOneWidget);
-    expect(find.textContaining('6:00 PM'), findsOneWidget);
-    await t.tap(find.text('Call Neha')); await t.pump(const Duration(milliseconds: 600));
+  one('tags_chat', () => ChatScreen(chat: grp()));
+  one('tags_chat_dark', () => ChatScreen(chat: grp()), dark: true);
+  one('group_info', () => GroupInfoScreen(chat: grp()), then: (t) async {
+    await t.drag(find.byType(ListView).first, const Offset(0, -700)); await t.pump(const Duration(milliseconds: 500));
   });
+  one('tag_edit', () => Scaffold(body: Builder(builder: (c) => TextButton(onPressed: () => editTag(c, grp(), 'u1'), child: const Text('go')))), then: (t) async {
+    await t.tap(find.text('go')); await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('CA'), findsWidgets);
+  });
+  final now = DateTime.now().millisecondsSinceEpoch;
+  one('links', () => InviteLinksScreen(chat: grp(), source: ({String? off}) async => [
+    {'code': 'k7Qm2xAb9_Zq4Lpt', 'expires_at': now + 80000000, 'max_uses': 10, 'uses': 7, 'off': 0, 'joined': [for (final u in ['u1', 'u2', 'u3', 'u1', 'u2']) {'id': u, 'at': now}]},
+    {'code': 'Zz7Qm2xAb9_Zq4Lp', 'expires_at': null, 'max_uses': 1, 'uses': 1, 'off': 0, 'joined': []},
+    {'code': 'Ab7Qm2xAb9_Zq4Lp', 'expires_at': null, 'max_uses': null, 'uses': 0, 'off': 0, 'joined': []},
+  ]));
+  one('link_new', () => NewLinkScreen(chat: grp()), dark: true);
+  one('invite', () => Scaffold(body: Align(alignment: Alignment.bottomCenter, child: InviteSheet(load: () async => {'name': 'Goa Gang', 'members': 12, 'about': 'Trip in January', 'joined': false}, join: () async => grp()))));
+  one('invite_over', () => Scaffold(body: Align(alignment: Alignment.bottomCenter, child: InviteSheet(load: () async => throw ApiException(410, 'LINK_OVER', 'x'), join: () async => grp()))));
+  one('noshare_menu', () => ChatScreen(chat: dm()), then: (t) async {
+    await t.longPress(find.text('Only for you').first); await t.pump(const Duration(milliseconds: 600));
+    await t.tap(find.text('Forward')); await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('Sharing is off in this chat'), findsOneWidget);
+    expect(find.text('Forward to…'), findsNothing);
+    await t.longPress(find.text('Only for you').first); await t.pump(const Duration(milliseconds: 600));
+  });
+  one('noshare_info', () => ChatInfoScreen(chat: dm()), then: (t) async {
+    await t.drag(find.byType(ListView).first, const Offset(0, -420)); await t.pump(const Duration(milliseconds: 500));
+  });
+  one('as_empty', () => ChatScreen(chat: Chat(id: 'notes', name: 'Suraj (You)', initials: 'S', colorIndex: 2, peerId: 'me')..messages.add(Message(id: 'n1', text: '', fromMe: true, time: DateTime.now(), kind: MsgKind.doc, media: {'type': 'doc', 'name': 'Light bill.pdf', 'size': 9000}))));
 }

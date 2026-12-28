@@ -1,3 +1,4 @@
+import '../chat/chat_tools.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -419,7 +420,7 @@ class ChatHistoryScreen extends StatelessWidget {
         ),
       ),
     );
-    if (chat == null || !context.mounted) return;
+    if (chat == null || !context.mounted || sharingIsOff(context, chat)) return;
     final withMedia = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
