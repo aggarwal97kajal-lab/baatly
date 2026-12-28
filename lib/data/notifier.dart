@@ -17,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'accounts.dart';
 import 'bubble_lines.dart';
+import 'call_about.dart';
 import 'models.dart';
 import 'e2e.dart';
 import '../theme/palettes.dart';
@@ -233,11 +234,60 @@ class Notifier {
   );
 
   /// Rings (looping) for an incoming call while the app is open.
-  Future<void> ring(String callId, String name, bool video, {bool share = false}) =>
-      _showCall({'callId': callId, 'title': name, 'video': video ? '1' : '0', if (share) 'share': '1'}, knownName: true);
+  Future<void> ring(String callId, String name, bool video, {bool share = false, String? note, String? from}) =>
+      _showCall({'callId': callId, 'title': name, 'video': video ? '1' : '0', if (share) 'share': '1', if (note != null) 'note': note, if (from != null) 'from': from}, knownName: true);
+
+  /// Why they call, from the sealed note. Null: not said, not readable, or not to be shown outside BAATLY.
+  Future<CallAbout?> _aboutOf(String? note, String? from) async {
+    if (note == null || from == null) return null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      if (prefs.getBool('n_preview') == false) return null;
+      await Api.instance.load();
+      final uid = Api.instance.userId;
+      if (uid == null) return null;
+      final key = (((await _localData(uid))['peers'] as Map?)?[from] as Map?)?['key'] as String?;
+      if (key == null) return null;
+      await E2E.instance.load(uid);
+      return CallAbout.fromJson((await E2E.instance.open(note, key))['ca']);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The time I said I would call back has come.
+  Future<void> showCallBack(String peer, String chat, String name, CallAbout? about, bool video, String msgId) async {
+    await init();
+    final what = [about?.reason ?? '', about?.howLong ?? ''].where((x) => x.isNotEmpty).join('. ');
+    final text = what.isEmpty ? 'You said you would call back now' : what;
+    await _plugin.show(
+      _idFor('cb_$msgId'),
+      'Time to call $name',
+      text,
+      NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channel.id,
+          _channel.name,
+          channelDescription: _channel.description,
+          importance: Importance.high,
+          priority: Priority.high,
+          category: AndroidNotificationCategory.reminder,
+          styleInformation: BigTextStyleInformation(text),
+          actions: const [
+            AndroidNotificationAction('call_back', 'Call now', showsUserInterface: true),
+            AndroidNotificationAction('cb_later', 'In 10 minutes', showsUserInterface: false),
+          ],
+        ),
+      ),
+      payload: jsonEncode({'chat': peer, 'from': peer, 'cb': video ? 'v' : 'a', 'nid': 'cb_$msgId', 'rc': chat, 'msg': msgId}),
+    );
+  }
 
   /// Missed call: shown once per call (same id replaces), with Call back / Message.
-  Future<void> showMissedCall(String callId, String from, String fallbackName, bool video) async {
+  Future<void> showMissedCall(String callId, String from, String fallbackName, bool video, {CallAbout? about, String? note}) async {
+    about ??= await _aboutOf(note, from);
+    final reason = about?.reason ?? '';
     await init();
     var name = fallbackName;
     try {
@@ -257,7 +307,7 @@ class Notifier {
     await _plugin.show(
       _idFor('missed_$callId'),
       name.isEmpty ? 'BAATLY' : name,
-      video ? 'Missed video call' : 'Missed voice call',
+      '${video ? 'Missed video call' : 'Missed voice call'}${reason.isEmpty ? '' : ': $reason'}',
       NotificationDetails(
         android: AndroidNotificationDetails(
           _channel.id,
@@ -342,6 +392,7 @@ class Notifier {
       }
     } catch (_) {}
     final video = data['video'] == '1';
+    final about = await _aboutOf(data['note'] as String?, data['from'] as String?);
     await _plugin.show(
       _idFor('call'),
       name,
@@ -349,7 +400,7 @@ class Notifier {
           ? (video ? 'Incoming group video call' : 'Incoming group voice call')
           : data['share'] == '1'
               ? 'Wants to show you their screen'
-              : (video ? 'Incoming video call' : 'Incoming voice call'),
+              : '${about == null || about.reason.isEmpty ? '' : '${about.reason}\n'}${video ? 'Incoming video call' : 'Incoming voice call'}${about == null || about.details.isEmpty ? '' : '. ${about.details}'}',
       NotificationDetails(
         android: AndroidNotificationDetails(
           _callChannel.id,
@@ -358,6 +409,7 @@ class Notifier {
           importance: Importance.max,
           priority: Priority.max,
           category: AndroidNotificationCategory.call,
+          styleInformation: about == null ? null : BigTextStyleInformation('${about.reason.isEmpty ? '' : '${about.reason}\n'}${video ? 'Incoming video call' : 'Incoming voice call'}${about.details.isEmpty ? '' : '. ${about.details}'}'),
           sound: _callChannel.sound,
           audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
           fullScreenIntent: true,
@@ -511,6 +563,10 @@ class Notifier {
               final mm = (x as Map).cast<String, dynamic>();
               final md = mm['md'] as Map?;
               if (md?['tk'] == 1 && md?['dn'] != 1) tasks.add('${md?['tt'] ?? mm['t'] ?? ''}');
+              if (mm['id'] == msgId && md?['cb'] is Map && m['peer'] is String && m['lk'] != true) {
+                await showCallBack(m['peer'] as String, chatId, chatName, CallAbout.fromJson(md!['cb']), (md['cb'] as Map)['v'] == true, msgId);
+                return;
+              }
               if (mm['id'] == msgId) {
                 final t = (mm['t'] as String? ?? '').trim();
                 line = t.isEmpty ? 'Media message' : t;
@@ -530,7 +586,7 @@ class Notifier {
       return;
     }
     if (data['type'] == 'missed_call') {
-      await showMissedCall(data['callId'] as String? ?? '', data['from'] as String? ?? '', data['title'] as String? ?? '', data['video'] == '1');
+      await showMissedCall(data['callId'] as String? ?? '', data['from'] as String? ?? '', data['title'] as String? ?? '', data['video'] == '1', note: data['note'] as String?);
       return;
     }
     if (data['type'] == 'call') {
@@ -1226,6 +1282,12 @@ class Notifier {
       try {
         await _plugin.cancel(_idFor(p['nid'] as String? ?? ''));
       } catch (_) {}
+      if (r.actionId == 'cb_later') {
+        try {
+          await _as(null, 'POST', '/v1/reminders', {'id': 'rem-${p['msg']}', 'at': DateTime.now().add(const Duration(minutes: 10)).millisecondsSinceEpoch, 'chat': p['rc'], 'msgId': p['msg']});
+        } catch (_) {}
+        return;
+      }
       if (r.actionId == 'call_back') {
         pendingCallBack = (peer: chat, video: p['cb'] == 'v');
         onCallBack?.call(chat, p['cb'] == 'v');

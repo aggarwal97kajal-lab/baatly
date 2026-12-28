@@ -1,4 +1,8 @@
 import '../call/voice_ui.dart';
+import '../../data/file_finder.dart';
+import 'file_suggest.dart';
+import '../call/call_about_ui.dart';
+import '../../data/call_about.dart';
 import 'emoji_message.dart';
 import 'sticker_panel.dart';
 import '../settings/change_number.dart';
@@ -441,6 +445,34 @@ class _ChatScreenState extends State<ChatScreen> {
   Map<String, dynamic>? _lp; // link preview for the text being typed
   String? _lpFor, _lpOff;
   Timer? _lpTimer;
+
+  // Files that fit what is being written, and the one chosen.
+  List<FoundFile> _files = const [];
+  FoundFile? _file;
+  Timer? _fileTimer;
+  /// "No" was tapped: not again in this message.
+  bool _filesOff = false;
+
+  void _watchFiles() {
+    _fileTimer?.cancel();
+    final t = _ctrl.text;
+    if (t.trim().isEmpty) _filesOff = false;
+    if (_file != null || _filesOff || _editing != null || !chat.isReal || t.trim().isEmpty) {
+      if (_files.isNotEmpty) setState(() => _files = const []);
+      return;
+    }
+    _fileTimer = Timer(const Duration(milliseconds: 280), () async {
+      final found = await FileFinder.instance.find(t);
+      if (mounted && _ctrl.text == t && _file == null && !_filesOff) setState(() => _files = found);
+    });
+  }
+
+  Future<void> _sendFile(FoundFile f, String caption) async {
+    if (f.size > 2 * 1024 * 1024 * 1024) return _toast('Files up to 2 GB can be sent');
+    final kept = await FileFinder.instance.bring(f, toSend: true);
+    if (kept == null) return _toast("Couldn't open ${f.name}. It may have been moved or deleted.");
+    _sendMedia(kept, MsgKind.doc, name: f.name, caption: caption);
+  }
 
   void _watchLink() {
     final url = firstUrl(_ctrl.text);
@@ -1068,6 +1100,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (AppState.instance.activeChatId == chat.id) AppState.instance.activeChatId = null;
     Messenger.instance.closeChat(chat);
     _recTimer?.cancel();
+    _fileTimer?.cancel();
     _lpTimer?.cancel();
     _ampSub?.cancel();
     _rec.dispose();
@@ -1145,7 +1178,22 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _send({Map<String, dynamic>? flags, int? vanishIn}) {
     final text = _ctrl.text.trim();
+    final file = _file;
+    if (file != null && _editing == null) {
+      _ctrl.clear();
+      Messenger.instance.stopTyping();
+      setState(() {
+        _file = null;
+        _files = const [];
+        _filesOff = false;
+      });
+      unawaited(_sendFile(file, text));
+      return;
+    }
     if (text.isEmpty) return;
+    _fileTimer?.cancel();
+    _files = const [];
+    _filesOff = false;
     if (chat.isNotes && _tab == 'documents') setState(() => Assistant.tab = _tab = 'all'); // so it is seen
     Messenger.instance.stopTyping();
     final ed = _editing;
@@ -1400,14 +1448,14 @@ class _ChatScreenState extends State<ChatScreen> {
             RoundIconButton(
               size: 42,
               tooltip: 'Video call',
-              onTap: chat.peerId != null ? () => CallService.instance.start(chat, video: true) : () => GroupCallService.instance.start(chat, video: true),
+              onTap: chat.peerId != null ? () => chat.request ? CallService.instance.start(chat, video: true) : callSheet(context, chat, video: true) : () => GroupCallService.instance.start(chat, video: true),
               icon: Icons.videocam_rounded,
             ),
             const SizedBox(width: 7),
             RoundIconButton(
               size: 42,
               tooltip: 'Voice call',
-              onTap: chat.peerId != null ? () => CallService.instance.start(chat, video: false) : () => talkSheet(context, chat),
+              onTap: chat.peerId != null ? () => chat.request ? CallService.instance.start(chat, video: false) : callSheet(context, chat, video: false) : () => talkSheet(context, chat),
               icon: Icons.call_rounded,
             ),
           ],
@@ -1729,7 +1777,21 @@ class _ChatScreenState extends State<ChatScreen> {
               );
             },
           ),
+          if (_files.isNotEmpty && _file == null && !_recording && _editing == null)
+            FileSuggestions(
+              files: _files,
+              onAttach: (f) => setState(() {
+                _file = f;
+                _files = const [];
+              }),
+              onClose: () => setState(() {
+                _files = const [];
+                _filesOff = true;
+              }),
+            ),
+          if (_file != null && !_recording) AttachedFile(file: _file!, onRemove: () => setState(() => _file = null)),
           _Composer(
+            ready: _file != null,
             hint: chat.topicById(chat.openTopic)?.from != null ? 'Reply in branch' : 'Message',
             onAttach: _attach,
             mic: _MicState(
@@ -1769,13 +1831,14 @@ class _ChatScreenState extends State<ChatScreen> {
               });
             },
             onSend: _send,
-            onScheduleSend: chat.isReal && !chat.isBroadcast && !chat.isNotes
+            onScheduleSend: _file == null && chat.isReal && !chat.isBroadcast && !chat.isNotes
                 ? _ghost
                 : null,
             onChanged: () {
               setState(() {});
               _ctrl.text.trim().isEmpty ? Messenger.instance.stopTyping() : Messenger.instance.typing(chat);
               _watchLink();
+              _watchFiles();
             },
           ),
           ],
@@ -1954,6 +2017,8 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
       content = ViewOnceContent(chat: widget.chat, m: m, fg: fg);
     } else if (m.kind == MsgKind.voice && m.media?['once'] == true) {
       content = OnceVoiceContent(chat: widget.chat, m: m, fg: fg, accent: accent);
+    } else if (m.kind == MsgKind.text && m.media?['cb'] is Map) {
+      content = CallBackCard(chat: widget.chat, m: m, fg: fg);
     } else if (m.kind == MsgKind.text && m.media?['mr'] is List) {
       content = MultiReplyContent(m: m, fg: fg);
     } else if (m.kind == MsgKind.poll) {
@@ -2057,7 +2122,7 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
         m.media?['once'] != true &&
         m.media?['stk'] != true &&
         m.text.trim().isEmpty;
-    final short = !bare && !m.deleted && m.kind == MsgKind.text && !m.text.contains('\n') && !['sr', 'mention', 'lp', 'tr', 'orig', 'gq'].any((k) => m.media?[k] != null);
+    final short = !bare && !m.deleted && m.kind == MsgKind.text && !m.text.contains('\n') && !['sr', 'mention', 'lp', 'tr', 'orig', 'gq', 'cb'].any((k) => m.media?[k] != null);
     Widget metaRow(Color c) => Row(mainAxisSize: MainAxisSize.min, children: [
           if (m.media?['ed'] == true) ...[Text('Edited ', style: TextStyle(fontSize: 10.5, fontStyle: FontStyle.italic, color: c.withOpacity(0.7)))],
           if (m.starred) ...[Icon(Icons.star_rounded, size: 12, color: c.withOpacity(0.8)), const SizedBox(width: 3)],
@@ -2241,7 +2306,10 @@ class _Composer extends StatelessWidget {
   final FocusNode focus;
   final bool emojiOpen;
   final String hint;
+  /// Something is there to send without a word.
+  final bool ready;
   const _Composer({
+    this.ready = false,
     required this.hint,
     required this.onCamera,
     required this.onEmoji,
@@ -2372,7 +2440,7 @@ class _Composer extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              if (hasText)
+              if (hasText || ready)
                 GestureDetector(
                   onTap: onSend,
                   onLongPress: editing == null ? onScheduleSend : null,
@@ -2695,6 +2763,7 @@ class CallRecordBubble extends StatelessWidget {
     final video = m.media?['v'] == true;
     final missed = m.media?['missed'] == true;
     final dur = (m.media?['dur'] as int?) ?? 0;
+    final reason = CallAbout.fromJson(m.media?['ab'])?.reason ?? '';
     final title = !me && missed ? (video ? 'Missed video call' : 'Missed voice call') : (video ? 'Video call' : 'Voice call');
     final sub = !me && missed ? 'Tap to call back' : (missed || dur == 0 ? 'No answer' : durText(dur));
     final bg = me ? bc.outBubble : bc.inBubble;
@@ -2725,9 +2794,10 @@ class CallRecordBubble extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 120),
+                  constraints: BoxConstraints(minWidth: 120, maxWidth: chatWidth(context, 0.5)),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                     Text(title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: fg)),
+                    if (reason.isNotEmpty) Text(reason, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, height: 1.3, color: fg)),
                     const SizedBox(height: 2),
                     Text(sub, style: TextStyle(fontSize: 13, color: fg.withOpacity(0.75))),
                   ]),

@@ -12,6 +12,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
+import io.flutter.embedding.engine.plugins.activity.ActivityAware;
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
 
@@ -19,7 +21,7 @@ import io.flutter.plugin.common.MethodChannel;
  * One of these per Flutter engine: the app's own, and the background one that
  * decrypts a pushed message while BAATLY is closed. The bubbles are shared.
  */
-public class BaatlyBubblePlugin implements FlutterPlugin, MethodChannel.MethodCallHandler {
+public class BaatlyBubblePlugin implements FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler {
     static Application app;
     /** The engine that answers for the bubbles: the last one that said it is ready. */
     static BaatlyBubblePlugin ready;
@@ -28,6 +30,8 @@ public class BaatlyBubblePlugin implements FlutterPlugin, MethodChannel.MethodCa
     static Map<String, Object> toOpen;
 
     MethodChannel channel;
+    private MethodChannel files;
+    private Folders folders;
 
     @Override
     public void onAttachedToEngine(@NonNull FlutterPluginBinding b) {
@@ -37,11 +41,20 @@ public class BaatlyBubblePlugin implements FlutterPlugin, MethodChannel.MethodCa
         }
         channel = new MethodChannel(b.getBinaryMessenger(), "baatly/bubble");
         channel.setMethodCallHandler(this);
+        folders = new Folders(b.getApplicationContext());
+        files = new MethodChannel(b.getBinaryMessenger(), "baatly/folders");
+        files.setMethodCallHandler(folders);
     }
+
+    @Override public void onAttachedToActivity(@NonNull ActivityPluginBinding b) { folders.attach(b); }
+    @Override public void onReattachedToActivityForConfigChanges(@NonNull ActivityPluginBinding b) { folders.attach(b); }
+    @Override public void onDetachedFromActivity() { folders.detach(); }
+    @Override public void onDetachedFromActivityForConfigChanges() { folders.detach(); }
 
     @Override
     public void onDetachedFromEngine(@NonNull FlutterPluginBinding b) {
         channel.setMethodCallHandler(null);
+        files.setMethodCallHandler(null);
         if (ready == this) ready = null;
     }
 

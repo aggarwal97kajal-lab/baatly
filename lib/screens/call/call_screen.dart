@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'call_about_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:share_plus/share_plus.dart';
@@ -236,13 +238,27 @@ class _CallScreenState extends State<CallScreen> {
                           style: const TextStyle(color: Colors.white, fontSize: 38, height: 1.1, letterSpacing: -1.5, fontWeight: FontWeight.w600)),
                     ),
                     const SizedBox(height: 10),
-                    Text(_status == 'End-to-end encrypted' ? s.stateText : _status, style: const TextStyle(color: Color(0xD9FFFFFF), fontSize: 17)),
+                    Text(_status == 'End-to-end encrypted' ? s.stateText : _status, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xD9FFFFFF), fontSize: 17)),
+                    if (s.about != null) AboutCard(about: s.about!, incoming: !s.outgoing),
                   ]),
                 ),
               );
             }),
           ),
-          if (incoming)
+          if (incoming && s.about != null && !s.share)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 42),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final b in [
+                  _round(s.video ? Icons.videocam_rounded : Icons.call_rounded, 'Accept', cs.accept, bg: Mitti.callGreen),
+                  _round(Icons.call_end_rounded, 'Call later', () => unawaited(callLater(s)), bg: Mitti.error),
+                  _round(Icons.chat_bubble_rounded, 'Reply', () => unawaited(replyToCall(s))),
+                  _round(Icons.event_rounded, 'Schedule', () => unawaited(scheduleCall(s))),
+                ])
+                  Expanded(child: Center(child: b)),
+              ]),
+            )
+          else if (incoming)
             Padding(
               padding: const EdgeInsets.fromLTRB(40, 0, 40, 50),
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [

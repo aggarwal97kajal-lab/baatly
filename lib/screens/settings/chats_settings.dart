@@ -1,3 +1,4 @@
+import '../chat/file_suggest.dart';
 import '../chat/undo_pill.dart';
 import '../chat/chat_tools.dart';
 import 'dart:io';
@@ -81,6 +82,12 @@ class ChatsSettingsScreen extends StatelessWidget {
             title: const Text('Quick replies'),
             subtitle: Text(s.quickReplies.isEmpty ? 'Type "/" in a chat to use saved texts' : '${s.quickReplies.length} saved'),
             onTap: () => go(const QuickRepliesScreen()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.attach_file_rounded),
+            title: const Text('Suggest files'),
+            subtitle: const Text('Files that fit what you are writing'),
+            onTap: () => go(const SuggestFilesScreen()),
           ),
           ListTile(
             leading: const Icon(Icons.do_not_disturb_on_outlined),

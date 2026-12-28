@@ -39,17 +39,19 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
   if (m === 'GET' && p === '/v1/calls/ice') return json({ iceServers: await iceServers(env), turn: !!(env.TURN_KEY_ID && env.TURN_KEY_TOKEN) });
 
   if (m === 'POST' && p === '/v1/calls') {
-    const b = await readJson<{ to: string; callId: string; video?: boolean; share?: boolean; offer: string }>(c.req);
+    const b = await readJson<{ to: string; callId: string; video?: boolean; share?: boolean; offer: string; note?: string }>(c.req);
     const to = String(b.to ?? '');
     const id = String(b.callId ?? '').slice(0, 64);
     const offer = String(b.offer ?? '');
+    // Why they call, sealed for the other phone. Too long: the call matters more.
+    const note = b.note && String(b.note).length <= 2000 ? String(b.note) : null;
     if (!id || !offer || offer.length > 60_000) throw new HttpError(400, 'BAD_CALL');
     if (to === me.id || !(await env.DB.prepare('SELECT 1 FROM users WHERE id = ?').bind(to).first())) throw new HttpError(404, 'USER_NOT_FOUND');
     await limit(env, 'call', me.id, 20, 600);
     if (await blocked(env, me.id, to)) throw new HttpError(403, 'CANT_CALL', "Couldn't place this call.");
     if (await waiting(env, to, me.id)) throw new HttpError(403, 'NOT_ACCEPTED', "You can call once they accept your message request.");
-    await env.DB.prepare('INSERT INTO calls (id, caller, callee, video, offer, created_at) VALUES (?,?,?,?,?,?)').bind(id, me.id, to, b.video ? 1 : 0, offer, t).run();
-    const live = await push(env, to, { type: 'call', action: 'offer', callId: id, from: me.id, video: !!b.video, offer });
+    await env.DB.prepare('INSERT INTO calls (id, caller, callee, video, offer, created_at, note) VALUES (?,?,?,?,?,?,?)').bind(id, me.id, to, b.video ? 1 : 0, offer, t, note).run();
+    const live = await push(env, to, { type: 'call', action: 'offer', callId: id, from: me.id, video: !!b.video, offer, ...(note ? { note } : {}) });
     if (pushConfigured(env)) {
       try {
         await notify(env, to, await shownName(env, me, to), b.share ? 'Wants to show you their screen' : b.video ? 'Incoming video call' : 'Incoming voice call', {
@@ -59,6 +61,7 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
           video: b.video ? '1' : '0',
           live: String(live),
           ...(b.share ? { share: '1' } : {}),
+          ...(note ? { note } : {}),
         });
       } catch {}
     }
@@ -69,8 +72,8 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
   if (m === 'GET' && p === '/v1/calls/recent') {
     const since = Number(c.url.searchParams.get('since') ?? 0) || 0;
     const rows = await env.DB.prepare(
-      'SELECT id, caller, callee, video, status, created_at, answered_at, ended_at FROM calls WHERE (caller = ? OR callee = ?) AND created_at > ? ORDER BY created_at DESC LIMIT 100',
-    ).bind(me.id, me.id, since).all<{ id: string; caller: string; callee: string; video: number; status: string; created_at: number; answered_at: number | null; ended_at: number | null }>();
+      'SELECT id, caller, callee, video, status, created_at, answered_at, ended_at, note FROM calls WHERE (caller = ? OR callee = ?) AND created_at > ? ORDER BY created_at DESC LIMIT 100',
+    ).bind(me.id, me.id, since).all<{ id: string; caller: string; callee: string; video: number; status: string; created_at: number; answered_at: number | null; ended_at: number | null; note: string | null }>();
     const calls = rows.results
       .map((r) => ({
         ...r,
@@ -84,14 +87,14 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
   const g = p.match(/^\/v1\/calls\/([\w-]+)(\/signal)?$/);
   if (!g) return null;
   const call = await env.DB.prepare('SELECT * FROM calls WHERE id = ?').bind(g[1]).first<{
-    id: string; caller: string; callee: string; video: number; offer: string; status: string; created_at: number;
+    id: string; caller: string; callee: string; video: number; offer: string; status: string; created_at: number; note: string | null;
   }>();
   if (!call || (call.caller !== me.id && call.callee !== me.id)) throw new HttpError(404, 'CALL_NOT_FOUND');
   const other = call.caller === me.id ? call.callee : call.caller;
 
   if (m === 'GET' && !g[2]) {
     const ringing = call.status === 'ringing' && t - call.created_at < RING_MS;
-    return json({ call: { id: call.id, caller: call.caller, video: call.video === 1, status: ringing ? 'ringing' : call.status, offer: ringing ? call.offer : null } });
+    return json({ call: { id: call.id, caller: call.caller, video: call.video === 1, status: ringing ? 'ringing' : call.status, offer: ringing ? call.offer : null, note: ringing ? call.note : null } });
   }
 
   if (m === 'POST' && g[2]) {
@@ -112,6 +115,7 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
             from: me.id,
             video: call.video === 1 ? '1' : '0',
             at: String(call.created_at),
+            ...(call.note ? { note: call.note } : {}),
           });
         } catch {}
       }

@@ -36,6 +36,7 @@ import 'notifier.dart';
 import 'side_link.dart';
 import 'capsules.dart';
 import 'calls.dart';
+import 'call_about.dart';
 import 'group_calls.dart';
 import 'voice_rooms.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -1232,7 +1233,7 @@ class Messenger {
   /// Puts a call into the chat history ("Voice call · 4 min", "Missed video call").
   /// Same call id twice is ignored.
   Future<void> addCallRecord(String peerId, String callId,
-      {required bool video, required bool outgoing, required bool missed, int seconds = 0, DateTime? at, bool countUnread = true}) async {
+      {required bool video, required bool outgoing, required bool missed, int seconds = 0, DateTime? at, bool countUnread = true, CallAbout? about}) async {
     final chat = await chatForUser(peerId);
     if (chat == null) return;
     final id = 'call-$callId';
@@ -1245,7 +1246,7 @@ class Messenger {
       time: when,
       kind: MsgKind.call,
       readSent: true,
-      media: {'cid': callId, 'v': video, 'missed': missed, 'dur': seconds},
+      media: {'cid': callId, 'v': video, 'missed': missed, 'dur': seconds, if (about != null) 'ab': about.toJson()},
     );
     var i = chat.messages.length;
     while (i > 0 && chat.messages[i - 1].time.isAfter(when)) {
@@ -1851,7 +1852,38 @@ class Messenger {
   static String? _topicFor(Chat chat, String? topic) => chat.topicById(topic ?? chat.openTopic)?.id;
 
   /// [vanishIn]: this one message disappears after so many seconds.
-  void send(Chat chat, String text, {Map<String, dynamic>? lp, Map<String, dynamic>? extra, String? topic, int? vanishIn}) {
+  /// Something only this person's phone can read, to go along with a call.
+  Future<String?> sealFor(String user, Map<String, dynamic> what) async {
+    try {
+      final key = ((await _freshKey(user)) ?? await _peer(user)).key;
+      return key == null ? null : await E2E.instance.seal(what, key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> openFrom(String user, String sealed) async {
+    try {
+      final key = (await _peer(user)).key;
+      return key == null ? null : await E2E.instance.open(sealed, key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// "I'll call you back today at 8:00 PM": a card in the chat for both, and this phone reminds me.
+  Future<void> promiseCall(Chat chat, DateTime at, {required bool video, CallAbout? about, required String said}) async {
+    final m = send(chat, said, extra: {'cb': {'at': at.millisecondsSinceEpoch, 'v': video, ...?about?.toJson()}});
+    try {
+      await setReminder(chat, m, at);
+    } catch (_) {
+      // No network for a moment: once more, a little later.
+      await Future<void>.delayed(const Duration(seconds: 8));
+      await setReminder(chat, m, at);
+    }
+  }
+
+  Message send(Chat chat, String text, {Map<String, dynamic>? lp, Map<String, dynamic>? extra, String? topic, int? vanishIn}) {
     final md = <String, dynamic>{if (lp != null) 'lp': lp, ...?extra, if (vanishIn != null) 'od': 1};
     final ttl = vanishIn ?? chat.disappear;
     final m = Message(
@@ -1867,6 +1899,7 @@ class Messenger {
     if (chat.archived) chat.archived = false;
     _s.changed();
     unawaited(_deliver(chat, m));
+    return m;
   }
 
   static const _fileKinds = {MsgKind.image, MsgKind.voice, MsgKind.doc, MsgKind.video, MsgKind.capsule};
@@ -2428,6 +2461,11 @@ class Messenger {
     reminders.remove(msgId);
     unawaited(_saveReminders());
     _s.changed();
+    final cb = m?.media?['cb'];
+    if (cb is Map && chat?.peerId != null) {
+      unawaited(Notifier.instance.showCallBack(chat!.peerId!, chat.id, chat.name, CallAbout.fromJson(cb), cb['v'] == true, msgId));
+      return;
+    }
     unawaited(Notifier.instance.showReminder(ev['chat'] as String? ?? '', chat?.name ?? 'BAATLY', m == null ? 'Tap to see the message' : chat?.isNotes == true && m.kind == MsgKind.text ? Assistant.titleOf(m) : _plainPreview(m), msgId, title: chat?.isNotes == true ? 'Reminder from Baatu' : null));
   }
 

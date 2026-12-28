@@ -87,6 +87,27 @@ describe('voice chats', () => {
   });
 });
 
+describe('a reason with a call', () => {
+  it('goes along sealed, also for a phone that was off, and never delays or breaks the call', async () => {
+    const heard: Record<string, unknown>[] = [];
+    const w = new WebSocket('ws://127.0.0.1:8799/v1/ws', { headers: { authorization: `Bearer ${b.token}` } } as never);
+    w.onmessage = (e) => String(e.data).startsWith('{') && heard.push(JSON.parse(String(e.data)));
+    await new Promise((r, x) => ((w.onopen = r), (w.onerror = x)));
+    await call('PUT', '/v1/push/token', { token: 'about-test-phone-token-0123' }, b);
+    expect((await call('POST', '/v1/calls', { to: b.id, callId: 'ab1', offer: 'o', note: 'sealed-note' }, a)).status).toBe(200);
+    expect((await call('GET', '/v1/calls/ab1', undefined, b)).call).toMatchObject({ status: 'ringing', note: 'sealed-note' });
+    expect((await call('POST', '/v1/calls', { to: b.id, callId: 'ab2', offer: 'o', note: 'x'.repeat(5000) }, a)).status).toBe(200);
+    expect((await call('GET', '/v1/calls/ab2', undefined, b)).call.note).toBeNull();
+    await wait(400);
+    expect(heard.find((e) => e.callId === 'ab1')).toMatchObject({ action: 'offer', note: 'sealed-note' });
+    await call('POST', '/v1/calls/ab1/signal', { action: 'end' }, a);
+    expect((await call('GET', '/v1/calls/recent', undefined, b)).calls.find((x: { id: string }) => x.id === 'ab1')).toMatchObject({ status: 'missed', note: 'sealed-note' });
+    const pushes = ((await (await fetch('http://127.0.0.1:8796/pushes')).json()) as { data: Record<string, string> }[]).filter((x) => x.data.callId === 'ab1').map((x) => [x.data.type, x.data.note]);
+    expect(pushes).toEqual([['call', 'sealed-note'], ['missed_call', 'sealed-note']]);
+    w.close();
+  });
+});
+
 describe('group calls', () => {
   it('forget a phone that went silent, so the next call rings', async () => {
     const gid = (await call('POST', '/v1/groups', { name: 'H', members: [b.id, c.id] }, a)).group.id;
