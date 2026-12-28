@@ -9,6 +9,7 @@ import 'package:baatly/data/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('Living messages: the whole message, in English and Hinglish', () {
     const yes = {
       'I miss you': Living.miss, 'I miss youuu ❤️': Living.miss, 'Love you 👨‍👩‍👧': Living.love, 'Good night': Living.night, 'Good night jaan 😘': Living.night, 'Shubh ratri': Living.night,

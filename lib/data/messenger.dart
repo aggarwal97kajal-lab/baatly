@@ -2506,6 +2506,9 @@ class Messenger {
   }
 
   void _wipe(Message m) {
+    for (final t in _s.chats.expand((c) => c.topics)) {
+      if (t.from?['m'] == m.id) t.from!['t'] = '';
+    }
     if (m.have != null) {
       m.have = null;
       unawaited(MediaFiles.partial().then((d) => BigFiles.forget(d, m.id)).then((_) {}, onError: (_) {}));
@@ -3448,7 +3451,9 @@ class Messenger {
     _s.changed();
     if (!safeId(m.id)) return;
     final ext = MediaFiles.ext('${m.media?['name'] ?? 'file'}');
-    await BigFiles.forget(await MediaFiles.partial(), '${m.id}${ext.isEmpty ? '' : '.$ext'}');
+    try {
+      await BigFiles.forget(await MediaFiles.partial(), '${m.id}${ext.isEmpty ? '' : '.$ext'}');
+    } catch (_) {}
   }
 
   /// Downloads + decrypts a received file to this phone, now.

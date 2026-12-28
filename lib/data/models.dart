@@ -172,7 +172,8 @@ class Topic {
   Map<String, dynamic> toJson() => {'i': id, 'n': name, 'c': color, if (at > 0) 'a': at, if (gone) 'g': true, if (unread > 0) 'u': unread, if (from != null) 'f': from};
 
   /// What travels with each message, so a phone that missed the news still knows the topic.
-  Map<String, dynamic> get tag => {'i': id, 'n': name, 'c': color, if (from != null) 'f': from};
+  /// Of a branch's origin not the words: that message may have been deleted since.
+  Map<String, dynamic> get tag => {'i': id, 'n': name, 'c': color, if (from != null) 'f': {...from!}..remove('t')};
 
   static Topic? fromJson(Object? j) {
     if (j is! Map) return null;
