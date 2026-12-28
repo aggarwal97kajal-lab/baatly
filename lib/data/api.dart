@@ -328,6 +328,14 @@ class Api {
   }
 
   /// Authenticated JSON call, used by the messenger.
+  /// Raw bytes to our own server.
+  Future<Map<String, dynamic>> putBytes(String path, List<int> bytes) async {
+    final r = await _http.put(Uri.parse('$kApiBase$path'), headers: {'authorization': 'Bearer $_token', 'content-type': 'application/octet-stream'}, body: bytes).timeout(const Duration(minutes: 3));
+    final d = jsonDecode(r.body.isEmpty ? '{}' : r.body) as Map<String, dynamic>;
+    if (r.statusCode >= 400) throw ApiException(r.statusCode, d['error'] as String? ?? 'ERROR', d['message'] as String? ?? 'Something went wrong');
+    return d;
+  }
+
   Future<Map<String, dynamic>> request(String method, String path, [Object? body]) => _call(method, path, body);
 
   /// A call made as another account kept on this phone (two numbers in one app).

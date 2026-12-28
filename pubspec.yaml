@@ -59,6 +59,7 @@ dependencies:
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.0.0
   no_screenshot: ^2.0.0
+  lottie: ^3.1.0 # animated emoji
   baatly_bubble:
     path: plugins/baatly_bubble
 
@@ -71,6 +72,10 @@ flutter:
   uses-material-design: true
   assets:
     - assets/brand/
+    - assets/baatly_stickers/
+    - assets/baatly_motion/
+    - assets/baatly_duo/
+    - assets/emoji_motion/
     - assets/living/
     - assets/wallpapers/
   fonts:

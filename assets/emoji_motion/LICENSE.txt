@@ -1,0 +1,4 @@
+Animated Noto Emoji by Google
+https://googlefonts.github.io/noto-emoji-animation/
+Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+Repacked (recompressed) for BAATLY; the artwork is unchanged.

@@ -3,7 +3,7 @@ name: Deploy server
 on:
   push:
     branches: [main]
-    paths: ["server/**", ".github/workflows/deploy-server.yml"]
+    paths: ["server/**", "website/**", ".github/workflows/deploy-server.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -38,6 +38,8 @@ jobs:
           fi
       - run: npm ci
       - run: npx tsc --noEmit
+      - name: Website encryption matches the app's
+        run: node --test ../website/test/crypto.test.mjs
       # The real server with a fresh local database: nothing goes live when one of these fails.
       - name: Integration tests
         run: npm test
@@ -109,3 +111,17 @@ jobs:
           npx wrangler rollback "${{ steps.prev.outputs.version }}" --yes --message "Automatic: the new version failed its health check"
           sleep 10
           curl -fsS -m 20 https://baatly-api.baatly.workers.dev/ > /dev/null && echo "::warning::The new version was unhealthy, so the previous one is live again."
+      # BAATLY Web, after the server it talks to. If it fails, the site that is live stays.
+      - name: Deploy the website
+        if: steps.cf.outputs.ok == 'true'
+        run: npx wrangler deploy --config ../website/wrangler.toml
+      - name: Check the website
+        if: steps.cf.outputs.ok == 'true'
+        run: |
+          U=https://web.baatly.workers.dev
+          for i in $(seq 1 20); do curl -fsS -m 20 "$U/" 2>/dev/null | grep -q "BAATLY Web" && break; echo "not there yet"; sleep 6; done
+          curl -fsS -m 20 "$U/" | grep -q "BAATLY Web"
+          test "$(curl -s -m 20 -o /dev/null -w '%{http_code}' "$U/v1/me")" = 401
+          curl -fsS -m 20 -H "origin: $U" -H 'content-type: application/json' -d '{"pub":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","device":"check"}' "$U/v1/web/link" | grep -q '"secret"'
+          curl -fsSI -m 20 "$U/" | grep -qi "content-security-policy"
+          echo Healthy

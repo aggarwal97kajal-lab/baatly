@@ -1,3 +1,4 @@
+import 'web_devices.dart';
 import 'dynamic_profile.dart';
 import 'dart:async';
 

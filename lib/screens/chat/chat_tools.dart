@@ -128,7 +128,11 @@ void _forwardTo(Chat c, Message m) {
   if (m.kind == MsgKind.text) {
     ms.forwardText(c, m.text);
   } else if (const {MsgKind.image, MsgKind.voice, MsgKind.doc, MsgKind.video}.contains(m.kind) && m.mediaPath != null && File(m.mediaPath!).existsSync()) {
-    ms.sendMedia(c, path: m.mediaPath!, kind: m.kind, caption: m.text, name: m.media?['name'] as String?, seconds: m.voiceSeconds, forwarded: true, extra: m.media?['sp'] == true ? {'sp': true} : null);
+    ms.sendMedia(c, path: m.mediaPath!, kind: m.kind, caption: m.text, name: m.media?['name'] as String?, seconds: m.voiceSeconds, forwarded: true, extra: {
+          if (m.media?['sp'] == true) 'sp': true,
+          // A sticker stays a sticker, and a GIF goes on moving.
+          for (final k in const ['stk', 'bs', 'gif']) if (m.media?[k] != null) k: m.media![k],
+        });
   } else if (m.media != null) {
     final md = Map<String, dynamic>.from(m.media!)..remove('votes')..remove('rot')..remove('ed');
     if (m.kind == MsgKind.poll) md['votes'] = <String, dynamic>{};

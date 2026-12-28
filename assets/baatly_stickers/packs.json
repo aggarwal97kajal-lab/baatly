@@ -1,0 +1,602 @@
+[
+  {
+    "name": "Baatu Bolta Hai",
+    "labels": [
+      "Oye hello!",
+      "Sahi hai",
+      "Sochne de",
+      "Hahaha!",
+      "Hain?!",
+      "Ji boss",
+      "Bas kar",
+      "Swag hai",
+      "So gaya"
+    ],
+    "files": [
+      "01_baatu_bolta_hai_1.webp",
+      "01_baatu_bolta_hai_2.webp",
+      "01_baatu_bolta_hai_3.webp",
+      "01_baatu_bolta_hai_4.webp",
+      "01_baatu_bolta_hai_5.webp",
+      "01_baatu_bolta_hai_6.webp",
+      "01_baatu_bolta_hai_7.webp",
+      "01_baatu_bolta_hai_8.webp",
+      "01_baatu_bolta_hai_9.webp"
+    ]
+  },
+  {
+    "name": "Lyra Ka Mood",
+    "labels": [
+      "Haaye!",
+      "Mwah!",
+      "Please na",
+      "Yayyy!",
+      "Haye re",
+      "Tumhare liye",
+      "Shukriya",
+      "Uff!",
+      "Wah ji wah"
+    ],
+    "files": [
+      "02_lyra_ka_mood_1.webp",
+      "02_lyra_ka_mood_2.webp",
+      "02_lyra_ka_mood_3.webp",
+      "02_lyra_ka_mood_4.webp",
+      "02_lyra_ka_mood_5.webp",
+      "02_lyra_ka_mood_6.webp",
+      "02_lyra_ka_mood_7.webp",
+      "02_lyra_ka_mood_8.webp",
+      "02_lyra_ka_mood_9.webp"
+    ]
+  },
+  {
+    "name": "Chai Break",
+    "labels": [
+      "Chai time",
+      "Dip kar?",
+      "Baarish!",
+      "Chai love",
+      "Kaam chalu",
+      "Meri chai",
+      "Neend aa rahi",
+      "Cheers!",
+      "Garam hoon"
+    ],
+    "files": [
+      "03_chai_break_1.webp",
+      "03_chai_break_2.webp",
+      "03_chai_break_3.webp",
+      "03_chai_break_4.webp",
+      "03_chai_break_5.webp",
+      "03_chai_break_6.webp",
+      "03_chai_break_7.webp",
+      "03_chai_break_8.webp",
+      "03_chai_break_9.webp"
+    ]
+  },
+  {
+    "name": "Street Food",
+    "labels": [
+      "Samosa time",
+      "Momos?",
+      "Teekha!",
+      "Seedhi baat",
+      "Ek aur",
+      "Crispy!",
+      "Noodles?",
+      "Thanda thanda",
+      "Party de!"
+    ],
+    "files": [
+      "04_street_food_1.webp",
+      "04_street_food_2.webp",
+      "04_street_food_3.webp",
+      "04_street_food_4.webp",
+      "04_street_food_5.webp",
+      "04_street_food_6.webp",
+      "04_street_food_7.webp",
+      "04_street_food_8.webp",
+      "04_street_food_9.webp"
+    ]
+  },
+  {
+    "name": "Office Life",
+    "labels": [
+      "On it",
+      "Coffee first",
+      "Call pe hoon",
+      "Kaam hi kaam",
+      "Late ho gaya",
+      "Friday!",
+      "Bore ho gaya",
+      "Not again",
+      "Chalo ghar"
+    ],
+    "files": [
+      "05_office_life_1.webp",
+      "05_office_life_2.webp",
+      "05_office_life_3.webp",
+      "05_office_life_4.webp",
+      "05_office_life_5.webp",
+      "05_office_life_6.webp",
+      "05_office_life_7.webp",
+      "05_office_life_8.webp",
+      "05_office_life_9.webp"
+    ]
+  },
+  {
+    "name": "CA Gang",
+    "labels": [
+      "Hisab karun?",
+      "Paisa aaya",
+      "Approved",
+      "Bill bhejo",
+      "Khaali hoon",
+      "Due date!",
+      "Profit!",
+      "Loss ho gaya",
+      "CA vibes"
+    ],
+    "files": [
+      "06_ca_gang_1.webp",
+      "06_ca_gang_2.webp",
+      "06_ca_gang_3.webp",
+      "06_ca_gang_4.webp",
+      "06_ca_gang_5.webp",
+      "06_ca_gang_6.webp",
+      "06_ca_gang_7.webp",
+      "06_ca_gang_8.webp",
+      "06_ca_gang_9.webp"
+    ]
+  },
+  {
+    "name": "Desi Replies",
+    "labels": [
+      "Kya haal?",
+      "Done hai",
+      "Kya matlab?",
+      "Hey bhagwan",
+      "Namaste",
+      "LOL yaar",
+      "Dil se",
+      "Chup hoon",
+      "Kamaal!"
+    ],
+    "files": [
+      "07_desi_replies_1.webp",
+      "07_desi_replies_2.webp",
+      "07_desi_replies_3.webp",
+      "07_desi_replies_4.webp",
+      "07_desi_replies_5.webp",
+      "07_desi_replies_6.webp",
+      "07_desi_replies_7.webp",
+      "07_desi_replies_8.webp",
+      "07_desi_replies_9.webp"
+    ]
+  },
+  {
+    "name": "Full Drama",
+    "labels": [
+      "Achha ji",
+      "Sach mein?",
+      "Hasi aa gayi",
+      "Hadd hai",
+      "Samjhe?",
+      "Drama hai",
+      "Bata jaldi",
+      "Jeet gayi",
+      "Muah!"
+    ],
+    "files": [
+      "08_full_drama_1.webp",
+      "08_full_drama_2.webp",
+      "08_full_drama_3.webp",
+      "08_full_drama_4.webp",
+      "08_full_drama_5.webp",
+      "08_full_drama_6.webp",
+      "08_full_drama_7.webp",
+      "08_full_drama_8.webp",
+      "08_full_drama_9.webp"
+    ]
+  },
+  {
+    "name": "Pyaar",
+    "labels": [
+      "Jadoo ki jhappi",
+      "For you",
+      "Khat aaya",
+      "Sharma gaya",
+      "Kiss please",
+      "Tere liye",
+      "Ishq hua",
+      "Sweet ho",
+      "Forever?"
+    ],
+    "files": [
+      "09_pyaar_1.webp",
+      "09_pyaar_2.webp",
+      "09_pyaar_3.webp",
+      "09_pyaar_4.webp",
+      "09_pyaar_5.webp",
+      "09_pyaar_6.webp",
+      "09_pyaar_7.webp",
+      "09_pyaar_8.webp",
+      "09_pyaar_9.webp"
+    ]
+  },
+  {
+    "name": "Dil Toota",
+    "labels": [
+      "Dil roya",
+      "Toot gaya",
+      "Ab bas",
+      "Yaad aayi",
+      "Rona aa gaya",
+      "Healing",
+      "Akele hain",
+      "Umeed hai",
+      "Sab theek"
+    ],
+    "files": [
+      "10_dil_toota_1.webp",
+      "10_dil_toota_2.webp",
+      "10_dil_toota_3.webp",
+      "10_dil_toota_4.webp",
+      "10_dil_toota_5.webp",
+      "10_dil_toota_6.webp",
+      "10_dil_toota_7.webp",
+      "10_dil_toota_8.webp",
+      "10_dil_toota_9.webp"
+    ]
+  },
+  {
+    "name": "Billi Boss",
+    "labels": [
+      "Seriously?",
+      "Hisss!",
+      "Maine nahi",
+      "Boss hoon",
+      "Sone do",
+      "Meri treat",
+      "Hehehe",
+      "Royal vibes",
+      "Bleh!"
+    ],
+    "files": [
+      "11_billi_boss_1.webp",
+      "11_billi_boss_2.webp",
+      "11_billi_boss_3.webp",
+      "11_billi_boss_4.webp",
+      "11_billi_boss_5.webp",
+      "11_billi_boss_6.webp",
+      "11_billi_boss_7.webp",
+      "11_billi_boss_8.webp",
+      "11_billi_boss_9.webp"
+    ]
+  },
+  {
+    "name": "Puppy Love",
+    "labels": [
+      "Hey dost",
+      "Yummy",
+      "Chal na",
+      "Please?",
+      "Love you",
+      "Walk pe?",
+      "Pakka na?",
+      "Kheloge?",
+      "Nap time"
+    ],
+    "files": [
+      "12_puppy_love_1.webp",
+      "12_puppy_love_2.webp",
+      "12_puppy_love_3.webp",
+      "12_puppy_love_4.webp",
+      "12_puppy_love_5.webp",
+      "12_puppy_love_6.webp",
+      "12_puppy_love_7.webp",
+      "12_puppy_love_8.webp",
+      "12_puppy_love_9.webp"
+    ]
+  },
+  {
+    "name": "Cricket Fever",
+    "labels": [
+      "Chauka!",
+      "Howzzat!",
+      "Catch it",
+      "Chhakka!",
+      "Jeet gaye",
+      "Oh no!",
+      "Indiaaa!",
+      "Bowled!",
+      "Ready?"
+    ],
+    "files": [
+      "13_cricket_fever_1.webp",
+      "13_cricket_fever_2.webp",
+      "13_cricket_fever_3.webp",
+      "13_cricket_fever_4.webp",
+      "13_cricket_fever_5.webp",
+      "13_cricket_fever_6.webp",
+      "13_cricket_fever_7.webp",
+      "13_cricket_fever_8.webp",
+      "13_cricket_fever_9.webp"
+    ]
+  },
+  {
+    "name": "Gaming Mode",
+    "labels": [
+      "Game on",
+      "Arre yaar",
+      "Winner!",
+      "Battery low",
+      "GG!",
+      "BRB",
+      "Khelte hain",
+      "Player 2",
+      "Level up!"
+    ],
+    "files": [
+      "14_gaming_mode_1.webp",
+      "14_gaming_mode_2.webp",
+      "14_gaming_mode_3.webp",
+      "14_gaming_mode_4.webp",
+      "14_gaming_mode_5.webp",
+      "14_gaming_mode_6.webp",
+      "14_gaming_mode_7.webp",
+      "14_gaming_mode_8.webp",
+      "14_gaming_mode_9.webp"
+    ]
+  },
+  {
+    "name": "Desi Festivals",
+    "labels": [
+      "Shubh Diwali",
+      "Happy Holi",
+      "Happy Rakhi",
+      "Eid Mubarak",
+      "Merry Xmas",
+      "Kai po che!",
+      "Garba time",
+      "Ganpati Bappa",
+      "Shubh din"
+    ],
+    "files": [
+      "15_desi_festivals_1.webp",
+      "15_desi_festivals_2.webp",
+      "15_desi_festivals_3.webp",
+      "15_desi_festivals_4.webp",
+      "15_desi_festivals_5.webp",
+      "15_desi_festivals_6.webp",
+      "15_desi_festivals_7.webp",
+      "15_desi_festivals_8.webp",
+      "15_desi_festivals_9.webp"
+    ]
+  },
+  {
+    "name": "Party Time",
+    "labels": [
+      "Happy Birthday",
+      "Party kab?",
+      "Yay!",
+      "Surprise!",
+      "Congrats!",
+      "Disco time",
+      "Make a wish",
+      "Nacho!",
+      "Best wishes"
+    ],
+    "files": [
+      "16_party_time_1.webp",
+      "16_party_time_2.webp",
+      "16_party_time_3.webp",
+      "16_party_time_4.webp",
+      "16_party_time_5.webp",
+      "16_party_time_6.webp",
+      "16_party_time_7.webp",
+      "16_party_time_8.webp",
+      "16_party_time_9.webp"
+    ]
+  },
+  {
+    "name": "Subah Subah",
+    "labels": [
+      "Uth jao",
+      "Good morning",
+      "Shanti",
+      "Coffee?",
+      "Fresh start",
+      "Chalo gym",
+      "Kya khabar?",
+      "Nashta?",
+      "Chalein?"
+    ],
+    "files": [
+      "17_subah_subah_1.webp",
+      "17_subah_subah_2.webp",
+      "17_subah_subah_3.webp",
+      "17_subah_subah_4.webp",
+      "17_subah_subah_5.webp",
+      "17_subah_subah_6.webp",
+      "17_subah_subah_7.webp",
+      "17_subah_subah_8.webp",
+      "17_subah_subah_9.webp"
+    ]
+  },
+  {
+    "name": "Good Night",
+    "labels": [
+      "Neend aa rahi",
+      "So jao",
+      "Good night",
+      "Sweet dreams",
+      "Night kiss",
+      "Ek kahani",
+      "Dreaming",
+      "Cozy vibes",
+      "Zzz..."
+    ],
+    "files": [
+      "18_good_night_1.webp",
+      "18_good_night_2.webp",
+      "18_good_night_3.webp",
+      "18_good_night_4.webp",
+      "18_good_night_5.webp",
+      "18_good_night_6.webp",
+      "18_good_night_7.webp",
+      "18_good_night_8.webp",
+      "18_good_night_9.webp"
+    ]
+  },
+  {
+    "name": "Dosti",
+    "labels": [
+      "Hi five",
+      "Yaari",
+      "Bro code",
+      "Selfie!",
+      "Baant le",
+      "Pagal hai",
+      "Pakka promise",
+      "Dance kar",
+      "Milte hain"
+    ],
+    "files": [
+      "19_dosti_1.webp",
+      "19_dosti_2.webp",
+      "19_dosti_3.webp",
+      "19_dosti_4.webp",
+      "19_dosti_5.webp",
+      "19_dosti_6.webp",
+      "19_dosti_7.webp",
+      "19_dosti_8.webp",
+      "19_dosti_9.webp"
+    ]
+  },
+  {
+    "name": "Travel Buddy",
+    "labels": [
+      "Chhuk chhuk",
+      "Take off",
+      "Pahadon mein",
+      "Beach vibes",
+      "Smile!",
+      "Kahan ho?",
+      "Long drive?",
+      "On my way",
+      "Camp karo"
+    ],
+    "files": [
+      "20_travel_buddy_1.webp",
+      "20_travel_buddy_2.webp",
+      "20_travel_buddy_3.webp",
+      "20_travel_buddy_4.webp",
+      "20_travel_buddy_5.webp",
+      "20_travel_buddy_6.webp",
+      "20_travel_buddy_7.webp",
+      "20_travel_buddy_8.webp",
+      "20_travel_buddy_9.webp"
+    ]
+  },
+  {
+    "name": "Sangeet",
+    "labels": [
+      "Balle balle",
+      "Dhol bajao",
+      "Tashan",
+      "Oye hoye",
+      "Gaana ho jaaye",
+      "Shaadi vibes",
+      "Waah!",
+      "Mithai lo",
+      "Photo please"
+    ],
+    "files": [
+      "21_sangeet_1.webp",
+      "21_sangeet_2.webp",
+      "21_sangeet_3.webp",
+      "21_sangeet_4.webp",
+      "21_sangeet_5.webp",
+      "21_sangeet_6.webp",
+      "21_sangeet_7.webp",
+      "21_sangeet_8.webp",
+      "21_sangeet_9.webp"
+    ]
+  },
+  {
+    "name": "Kaafirana Ishq",
+    "labels": [
+      "Sun rahe ho?",
+      "Gulaab",
+      "Dil ki baat",
+      "On air",
+      "Ek kahani",
+      "Ishq hai",
+      "Kuch likha hai",
+      "Play karo",
+      "Chaand sa"
+    ],
+    "files": [
+      "22_kaafirana_ishq_1.webp",
+      "22_kaafirana_ishq_2.webp",
+      "22_kaafirana_ishq_3.webp",
+      "22_kaafirana_ishq_4.webp",
+      "22_kaafirana_ishq_5.webp",
+      "22_kaafirana_ishq_6.webp",
+      "22_kaafirana_ishq_7.webp",
+      "22_kaafirana_ishq_8.webp",
+      "22_kaafirana_ishq_9.webp"
+    ]
+  },
+  {
+    "name": "Fitness Yaar",
+    "labels": [
+      "Gym time",
+      "Bhaag!",
+      "Stretch",
+      "Paani pi lo",
+      "Protein!",
+      "Thak gaya",
+      "Ek aur",
+      "Dekh body",
+      "Kar dikhaya"
+    ],
+    "files": [
+      "23_fitness_yaar_1.webp",
+      "23_fitness_yaar_2.webp",
+      "23_fitness_yaar_3.webp",
+      "23_fitness_yaar_4.webp",
+      "23_fitness_yaar_5.webp",
+      "23_fitness_yaar_6.webp",
+      "23_fitness_yaar_7.webp",
+      "23_fitness_yaar_8.webp",
+      "23_fitness_yaar_9.webp"
+    ]
+  },
+  {
+    "name": "Filmy Mood",
+    "labels": [
+      "Movie night",
+      "Action!",
+      "Kya scene hai",
+      "Emotional",
+      "Darr laga",
+      "Tickets?",
+      "Superhit",
+      "Boring!",
+      "Paisa vasool"
+    ],
+    "files": [
+      "24_filmy_mood_1.webp",
+      "24_filmy_mood_2.webp",
+      "24_filmy_mood_3.webp",
+      "24_filmy_mood_4.webp",
+      "24_filmy_mood_5.webp",
+      "24_filmy_mood_6.webp",
+      "24_filmy_mood_7.webp",
+      "24_filmy_mood_8.webp",
+      "24_filmy_mood_9.webp"
+    ]
+  }
+]
