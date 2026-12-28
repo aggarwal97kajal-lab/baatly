@@ -587,7 +587,7 @@ class Notifier {
 
   /// Instructions between the phones: nothing to show.
   static bool _nothingToShow(Map<String, dynamic> plain) =>
-      const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'nsh', 'ss', 'tpc'].any(plain.containsKey) || (plain['vm'] != 1 && emptyMessage(plain));
+      controlKeys.any((k) => k != 'rx' && plain.containsKey(k)) || plain.containsKey('tpc') || (plain['vm'] != 1 && emptyMessage(plain));
 
   /// 'Reacted 🙏 to "See you at 5"'
   static String? _reacted(Map<String, dynamic> local, String chat, Map<String, dynamic> plain) {

@@ -1,0 +1,61 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:baatly_bubble/baatly_bubble.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+const colors = {'bg': 0xFFFBF6EF, 'surface': 0xFFFFFFFF, 'raised': 0xFFF1E7DB, 'inBubble': 0xFFFFFFFF, 'text': 0xFF2A211C, 'muted': 0xFF7F6F63, 'line': 0xFFEAE0D5, 'accent': 0xFFC8553D, 'onAccent': 0xFFFFFFFF};
+List<Map<String, Object?>> withTs(List<Map<String, Object?>> l) => [for (final (i, x) in l.indexed) {...x, 'ts': 1000 + i}];
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final f = File('${Directory.systemTemp.path}/a.webp');
+  await f.writeAsBytes((await rootBundle.load('a.webp')).buffer.asUint8List());
+  final pic = (await rootBundle.load('a.webp')).buffer.asUint8List();
+  var reacted = false;
+  DateTime? sentAt;
+  await BaatlyBubble.listen(
+    history: (p) async => withTs([
+      {'id': 'h0', 'text': 'Did you see the sunset at the ghat?', 'me': false, 'time': '5:20'},
+      {'id': 'h1', 'text': '😍', 'me': false, 'time': '5:24', 'quote': {'title': 'You · Story', 'text': 'Feeling good', 'pic': pic, 'open': 'story:s1'}},
+      {'id': 'h2', 'text': 'Wow, where is this?', 'me': true, 'tick': 3, 'time': '5:25', 'quote': {'title': 'Shivani · Story', 'text': 'Photo', 'pic': pic, 'open': 'story:s2'}},
+      {'id': 'h3', 'me': false, 'time': '5:26', 'mention': {'title': 'Mentioned you in their story', 'text': '', 'pic': pic, 'open': 'story:s3'}},
+      {'id': 'h4', 'text': 'Sahi kaha', 'me': true, 'tick': 3, 'time': '5:27', 'react': reacted ? '🙏❤️ 2' : '🙏'},
+      {'id': 'h5', 'text': 'Booked the hotel. Two rooms with a view of the sea, breakfast included', 'me': false, 'time': '5:28', 'topic': 'Goa trip', 'topicColor': 0xFF2F6F8F, 'edited': true},
+      {'id': 'h6', 'text': 'Perfect', 'me': true, 'tick': 2, 'time': '5:29', 'quote': {'text': 'Booked the hotel. Two rooms with a view of the sea, breakfast included'}},
+      {'id': 'h7', 'me': false, 'time': '5:30', 'photo': {'ratio': 1.4, 'rot': 0, 'path': f.path}, 'react': '😮'},
+      {'id': 'h8', 'text': 'From the roof', 'me': true, 'tick': 1, 'time': '5:31', 'photo': {'ratio': 1.4, 'rot': 0, 'pic': pic, 'video': true}},
+      {'id': 'h9', 'me': false, 'time': '5:32', 'voice': {'secs': 14}},
+      {'id': 'ha', 'me': true, 'tick': 3, 'time': '5:33', 'card': {'icon': Icons.insert_drive_file_rounded.codePoint, 'title': 'April sheet.pdf', 'sub': ''}},
+      {'id': 'hb', 'me': false, 'time': '5:34', 'card': {'icon': Icons.call_rounded.codePoint, 'title': 'Missed voice call', 'sub': '', 'warn': true}},
+      {'id': 'hc', 'text': 'https://example.com/goa', 'me': false, 'time': '5:35', 'link': {'title': 'Ten beaches in Goa', 'text': 'Quiet ones, away from the crowd', 'site': 'example.com', 'pic': pic, 'wide': true, 'url': 'https://example.com'}},
+      {'id': 'hd', 'text': '🔥', 'me': true, 'tick': 3, 'time': '5:36', 'big': true},
+      {'id': 'he', 'text': 'This message was deleted', 'me': false, 'time': '5:36', 'faint': true},
+      {'id': 'm1', 'text': 'Tomorrow at 5, right?', 'me': false, 'time': '5:37', 'who': 'Neha', 'whoColor': 0xFF8A4FB0},
+    ]).skip(reacted ? 3 : 0).toList(),
+    reply: (p, t) async {
+      sentAt = DateTime.now();
+      return t.contains('fail') ? null : 'r1';
+    },
+    ticks: (p) async {
+      final n = sentAt == null ? 0 : DateTime.now().difference(sentAt!).inSeconds;
+      print('BB asked $n');
+      return {'h8': 1, if (n > 6) 'r1': n > 14 ? 3 : 2};
+    },
+    read: (p) async {},
+  );
+  runApp(const MaterialApp(home: Scaffold(body: Center(child: Icon(Icons.done_rounded)))));
+  final icons = {'done': Icons.done_rounded.codePoint, 'doneAll': Icons.done_all_rounded.codePoint, 'clock': Icons.schedule_rounded.codePoint, 'play': Icons.play_arrow_rounded.codePoint, 'pause': Icons.pause_rounded.codePoint, 'at': Icons.alternate_email_rounded.codePoint, 'forward': Icons.shortcut_rounded.codePoint, 'reply': Icons.reply_rounded.codePoint};
+  Future<void> msg(String id, String text) async => print('BB $id ${await BaatlyBubble.show({
+        'key': 's', 'title': 'Shivani', 'preview': text, 'payload': jsonEncode({'chat': 's'}), 'photo': f.path, 'initials': 'S', 'icons': icons,
+        'shade1': 0xFFB4502F, 'shade2': 0xFF4A1A10, 'inApp': false, 'secure': false, 'group': false, if (id != 'rx') 'line': {'id': id, 'text': text, 'me': false, 'time': '5:37', 'ts': 1015}, 'colors': {...colors, 'readTick': 0xFF9FDCFF}})}');
+  await Future<void>.delayed(const Duration(seconds: 12));
+  await msg('m1', 'Tomorrow at 5, right?');
+  await Future<void>.delayed(const Duration(seconds: 40));
+  reacted = true;
+  await msg('rx', 'Reacted ❤️ to "Sahi kaha"');
+  for (;;) {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final o = await BaatlyBubble.takeOpen();
+    if (o != null) print('BB open $o');
+  }
+}

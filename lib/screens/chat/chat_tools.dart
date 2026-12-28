@@ -157,7 +157,8 @@ Future<void> forwardMessage(BuildContext context, Message m) => forwardMany(cont
 Future<void> forwardMany(BuildContext context, List<Message> list) async {
   if (list.any((m) => sharingIsOff(context, chatOf(m)))) return;
   final picked = await Navigator.of(context).push<List<Chat>>(MaterialPageRoute(builder: (_) => _ForwardPicker()));
-  if (picked == null || picked.isEmpty) return;
+  if (picked == null || picked.isEmpty || !context.mounted) return;
+  if (list.any((m) => sharingIsOff(context, chatOf(m)))) return; // stopped while choosing
   for (final c in picked) {
     for (final m in list) {
       _forwardTo(c, m);
@@ -230,7 +231,7 @@ class ChatMediaScreen extends StatelessWidget {
         if (!m.deleted)
           for (final u in _url.allMatches(m.text)) (u.group(0)!, m),
     ];
-    return NoShots(on: chat.noShare, child: DefaultTabController(
+    return NoShots(on: () => chat.noShare, child: DefaultTabController(
       length: 3,
       child: Scaffold(
         appBar: AppBar(

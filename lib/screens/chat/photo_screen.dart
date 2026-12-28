@@ -256,7 +256,7 @@ class _ChatPhotoScreenState extends State<ChatPhotoScreen> {
   @override
   Widget build(BuildContext context) {
     const white = Colors.white;
-    return NoShots(on: widget.chat.noShare, child: Scaffold(
+    return NoShots(on: () => widget.chat.noShare, child: Scaffold(
       backgroundColor: Colors.black,
       body: Stack(children: [
         GestureDetector(

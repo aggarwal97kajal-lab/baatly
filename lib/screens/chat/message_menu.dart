@@ -1,3 +1,4 @@
+import '../../data/app_state.dart';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -27,8 +28,9 @@ Future<void> showMessageMenu(
   required Widget bubble,
   required String? reaction,
   required ValueChanged<String> onReact,
-  required List<MessageAction> actions,
+  required List<MessageAction> Function() options,
 }) async {
+  final actions = options();
   final at = box.localToGlobal(Offset.zero);
   final size = box.size;
   final theme = Theme.of(context);
@@ -137,7 +139,9 @@ Future<void> showMessageMenu(
                   decoration: edge,
                   child: Material(
                     type: MaterialType.transparency,
-                    child: ListView.builder(
+                    child: ListenableBuilder(listenable: AppState.instance, builder: (_, __) {
+                      final actions = options(); // sharing may be stopped while this is open
+                      return ListView.builder(
                       padding: EdgeInsets.zero,
                       itemExtent: rowH,
                       itemCount: actions.length,
@@ -156,7 +160,8 @@ Future<void> showMessageMenu(
                           ),
                         );
                       },
-                    ),
+                    );
+                    }),
                   ),
                 ),
               ),

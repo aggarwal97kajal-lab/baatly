@@ -119,7 +119,7 @@ class _ChatScreenState extends State<ChatScreen> {
       reaction: m.reaction,
       onReact: (e) => AppState.instance.react(m, e),
       bubble: _Bubble(m: m, chat: chat, onLongPress: (_) {}, onTap: () {}, onReply: (_) {}),
-      actions: [
+      options: () => [
         MessageAction(Icons.reply_rounded, 'Reply', () {
           setState(() {
             _replyTo = m;

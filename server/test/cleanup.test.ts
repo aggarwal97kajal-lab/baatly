@@ -57,7 +57,9 @@ describe('every night', () => {
       sql(`INSERT INTO group_call_members (call_id, user_id, joined_at) VALUES ('g-${id}', 'x', ${t - days * DAY})`);
     }
     const left = () => sql<{ id: string }>("SELECT id FROM inbox WHERE to_user = 'gone' UNION ALL SELECT id FROM calls WHERE caller = 'x' UNION ALL SELECT id FROM group_calls WHERE creator = 'x' UNION ALL SELECT 'a-' || call_id FROM adhoc_call_members WHERE user_id = 'x' UNION ALL SELECT 'm-' || call_id FROM group_call_members WHERE user_id = 'x'").map((x) => x.id).sort();
-    const cron = (hour: number) => fetch(`${B}/cdn-cgi/handler/scheduled?cron=0+*+*+*+*&time=${Date.UTC(2026, 11, 27, hour)}`).then((r) => r.text());
+    const run = (hour: number) => fetch(`${B}/cdn-cgi/handler/scheduled?cron=0+*+*+*+*&time=${Date.UTC(2026, 11, 27, hour)}`).then((r) => r.text());
+    // sql() blocks for seconds, and the kept connection may be closed by then: once more on a new one.
+    const cron = (hour: number) => run(hour).catch(() => run(hour));
     expect(await cron(5)).toBe('ok');
     expect(left()).toHaveLength(10);
     await cron(21);

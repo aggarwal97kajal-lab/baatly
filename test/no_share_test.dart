@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:baatly/data/bubble_lines.dart';
+import 'package:baatly/data/messenger.dart';
 import 'package:baatly/config.dart';
 import 'package:baatly/data/models.dart';
 import 'package:baatly/screens/chat/group_links.dart';
@@ -24,5 +28,30 @@ void main() {
     expect(b.noShare, isTrue);
     b.noShareTheirs = false;
     expect(b.noShare, isFalse);
+  });
+
+  test('the other phone understands on and off, and the last word counts', () {
+    // What is sent when the switch is turned.
+    for (final on in [true, false]) {
+      final c = Messenger.controlIn({'nsh': on, 'ts': 5});
+      expect(c, isNotNull);
+      expect(c!['nsh'], on);
+    }
+    expect(Messenger.controlIn({'t': 'Hello', 'ns': 1}), isNull); // a message says it too, and stays a message
+    final c = Chat(id: 'c', name: 'N', initials: 'N', colorIndex: 0);
+    expect(c.heardNoShare(true, 100), isTrue);
+    expect(c.noShare, isTrue);
+    expect(c.heardNoShare(true, 110), isFalse); // said again: no second line
+    expect(c.heardNoShare(false, 120), isTrue);
+    expect(c.heardNoShare(true, 115), isFalse); // late, from before
+    expect(c.noShare, isFalse);
+  });
+
+  // Each instruction one phone sends must be one the other phone knows.
+  test('no instruction is sent that nobody reads', () {
+    final src = File('lib/data/messenger.dart').readAsStringSync();
+    final sent = RegExp(r"_(?:sendPayload|tell)\(chat, (?:_newId\(\), )?\{'(\w+)'").allMatches(src).map((m) => m[1]!).toSet();
+    expect(sent, containsAll(['vz', 'nsh', 'edit']));
+    expect(sent.difference({...controlKeys, 'tpc'}), isEmpty);
   });
 }
