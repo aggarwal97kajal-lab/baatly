@@ -42,7 +42,7 @@ class SecureScreen {
 
 /// No screenshots while this is on screen.
 class NoShots extends StatefulWidget {
-  final bool on;
+  final bool Function() on;
   final Widget child;
   const NoShots({super.key, required this.on, required this.child});
   @override
@@ -58,20 +58,24 @@ class _NoShotsState extends State<NoShots> {
     on ? SecureScreen.hold() : SecureScreen.release();
   }
 
+  void _look() => _set(widget.on());
+
   @override
   void initState() {
     super.initState();
-    _set(widget.on);
+    AppState.instance.addListener(_look);
+    _look();
   }
 
   @override
   void didUpdateWidget(NoShots old) {
     super.didUpdateWidget(old);
-    _set(widget.on);
+    _look();
   }
 
   @override
   void dispose() {
+    AppState.instance.removeListener(_look);
     _set(false);
     super.dispose();
   }

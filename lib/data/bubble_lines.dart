@@ -160,6 +160,9 @@ Map<String, Object?> bubbleLine(
 bool safeId(Object? id) => id is String && RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(id);
 
 /// Nothing in it that could be shown: an instruction this version doesn't know.
+/// What phones tell each other without showing it. A new one belongs here, or the other phone ignores it.
+const controlKeys = ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'nsh', 'rx', 'ss'];
+
 bool emptyMessage(Map<String, dynamic> j) =>
     ((j['k'] as int?) ?? 0) == 0 && '${j['t'] ?? j['text'] ?? ''}'.trim().isEmpty && ((j['md'] as Map?) ?? const {}).isEmpty && j['dl'] != true && j['rx'] is! Map;
 

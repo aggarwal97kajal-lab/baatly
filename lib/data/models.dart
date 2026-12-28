@@ -285,6 +285,16 @@ class Chat {
   /// "Stop sharing": I turned it on / they did. Nothing from here can be forwarded, copied or saved while either has.
   bool noShareMine = false, noShareTheirs = false;
   bool get noShare => noShareMine || noShareTheirs;
+  int noShareAt = 0;
+
+  /// They say [on] at [at] (server time). True: that is news.
+  bool heardNoShare(bool on, int at) {
+    if (at < noShareAt) return false;
+    noShareAt = at;
+    if (noShareTheirs == on) return false;
+    noShareTheirs = on;
+    return true;
+  }
   /// How this chat's notifications look and sound. Null: like all others.
   NotifStyle? notif;
   /// Group members' tags: "CA" and its colour.
@@ -384,6 +394,7 @@ class Chat {
         if (notif != null) 'nst': notif!.toJson(),
         if (noShareMine) 'ns1': true,
         if (noShareTheirs) 'ns2': true,
+        if (noShareAt > 0) 'nsa': noShareAt,
         if (tags.isNotEmpty) 'tg': {for (final e in tags.entries) e.key: [e.value.$1, e.value.$2]},
         if (autoTranslate != null) 'atr': autoTranslate,
         if (sendTranslate != null) 'str': sendTranslate,
@@ -440,6 +451,7 @@ class Chat {
     c.notif = NotifStyle.fromJson(j['nst']);
     c.noShareMine = j['ns1'] == true;
     c.noShareTheirs = j['ns2'] == true;
+    c.noShareAt = (j['nsa'] as num?)?.toInt() ?? 0;
     c.tags = {for (final e in (j['tg'] as Map? ?? {}).entries) '${e.key}': ('${(e.value as List)[0]}', (e.value[1] as num).toInt())};
     c.autoTranslate = j['atr'] as String?;
     c.sendTranslate = j['str'] as String?;

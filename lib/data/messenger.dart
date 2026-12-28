@@ -34,6 +34,7 @@ import 'capsules.dart';
 import 'calls.dart';
 import 'group_calls.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'status_service.dart';
 import 'channels.dart';
@@ -1306,16 +1307,13 @@ class Messenger {
       final ts = plain['ts'];
       if (ts is int) at = DateTime.fromMillisecondsSinceEpoch(ts);
       ttl = (plain['ttl'] as int?) ?? 0;
-      if (plain['ns'] == 1 && ev['group'] == null) {
+      if (plain['ns'] is int && ev['group'] == null) {
         for (final c in _s.chats) {
-          if (c.peerId == from) c.noShareTheirs = true;
+          if (c.peerId == from) _noShareFrom(c, plain['ns'] == 1, ev['at'] as int?);
         }
       }
       md = (plain['md'] as Map?)?.cast<String, dynamic>();
-      for (final k in const ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'rx', 'ss']) {
-        if (plain.containsKey(k)) control = {k: plain[k], if (ts is int) 'ts': ts}; // done then, maybe sent later
-      }
-      if (plain['tpc'] is Map) control = {'tpc': plain['tpc']};
+      control = controlIn(plain);
       tag = plain['tp'];
     } catch (_) {
       failed = true;
@@ -1342,11 +1340,8 @@ class Messenger {
       if (control.containsKey('nsh')) {
         if (ev['group'] != null) return true;
         final c = _chatFor(peer);
-        final on = control['nsh'] == true;
-        if (c.noShareTheirs != on) {
-          c.noShareTheirs = on;
-          _noShareLine(c, c.name, on, DateTime.fromMillisecondsSinceEpoch(ev['at'] as int? ?? DateTime.now().millisecondsSinceEpoch));
-          _s.changed();
+        if (_noShareFrom(c, control['nsh'] == true, ev['at'] as int?)) {
+          _s.changed(); // on screen first, then on disk
           await _saveNow();
         }
         return true;
@@ -1903,7 +1898,7 @@ class Messenger {
     // Tells the other phone to keep the text out of its notification.
     if (!silent && chat.vanishKeep != null) payload = {...payload, 'vm': 1};
     // Said again with every message: their phone may be a new one that never heard it.
-    if (!silent && chat.noShareMine && chat.groupId == null) payload = {...payload, 'ns': 1};
+    if (!silent && chat.groupId == null) payload = {...payload, 'ns': chat.noShareMine ? 1 : 0};
     if (chat.groupId != null && onlyTo == null) {
       if (chat.left) return null;
       final bodies = <String, String>{};
@@ -1933,12 +1928,41 @@ class Messenger {
 
   /// "Stop sharing" for both sides. Only who turned it on can turn it off. False: couldn't tell the other phone.
   Future<bool> setNoShare(Chat chat, bool on) async {
-    if (!await _sendPayload(chat, _newId(), {'nsh': on}, silent: true)) return false;
+    // Here at once; back if it can't be sent.
     chat.noShareMine = on;
     _noShareLine(chat, 'You', on, DateTime.now());
+    final line = chat.messages.last;
     _s.changed();
+    var ok = false;
+    try {
+      ok = await _sendPayload(chat, _newId(), {'nsh': on}, silent: true);
+    } catch (_) {}
+    if (!ok) {
+      chat.noShareMine = !on;
+      chat.messages.remove(line);
+      _s.changed();
+    }
     await _saveNow();
+    return ok;
+  }
+
+  /// They turned it on or off. An older word than the last one doesn't count. True: it changed.
+  bool _noShareFrom(Chat c, bool on, int? at) {
+    final t = at ?? DateTime.now().millisecondsSinceEpoch;
+    if (!c.heardNoShare(on, t)) return false;
+    _noShareLine(c, c.name, on, DateTime.fromMillisecondsSinceEpoch(t));
     return true;
+  }
+
+  /// An instruction between the phones ("delete this", "stop sharing"), not something to read. Null: a message.
+  @visibleForTesting
+  static Map<String, dynamic>? controlIn(Map<String, dynamic> plain) {
+    if (plain['tpc'] is Map) return {'tpc': plain['tpc']};
+    Map<String, dynamic>? c;
+    for (final k in controlKeys) {
+      if (plain.containsKey(k)) c = {k: plain[k], if (plain['ts'] is int) 'ts': plain['ts']}; // done then, maybe sent later
+    }
+    return c;
   }
 
   void _noShareLine(Chat chat, String who, bool on, DateTime at) =>
