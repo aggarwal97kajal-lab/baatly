@@ -1,3 +1,5 @@
+import 'package:baatly/theme/palettes.dart';
+import 'package:baatly/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:baatly/screens/chat/undo_pill.dart';
@@ -30,7 +32,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final s = AppState.instance..undoSeconds = 0;
     // Like the app: everything is built again, with a new theme, on every change.
-    await t.pumpWidget(ListenableBuilder(listenable: s, builder: (_, __) => MaterialApp(theme: ThemeData(cardColor: Color(0xFF000000 + s.undoSeconds)), home: const UndoTimeScreen())));
+    await t.pumpWidget(ListenableBuilder(listenable: s, builder: (_, __) => MaterialApp(theme: AppTheme.light(paletteAt(s.undoSeconds ~/ 5)), home: const UndoTimeScreen())));
     for (final (i, v) in UndoTimeScreen.choices.indexed) {
       await t.tap(find.text(UndoTimeScreen.label(v)));
       await t.pumpAndSettle();
