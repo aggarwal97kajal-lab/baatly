@@ -93,6 +93,7 @@ void main() {
     expect(going(), ['b', 'd']);
     expect(d.why(d.of(l[0])!), 'Paused');
     d.remove(l[1]);
+    run['b']!.complete(null); // it stops
     await settle();
     expect(await got[1], null);
     expect([for (final x in d.list) x.m.id], ['a', 'd']);

@@ -137,9 +137,11 @@ class Downloads extends ChangeNotifier {
   void remove(Message m) {
     final d = of(m);
     if (d == null) return;
+    final was = d.running;
     pause(m);
     list.remove(d);
-    unawaited(Messenger.instance.forgetHalf(m));
+    // Once it has really stopped: until then it is still writing.
+    unawaited((was ? d._done.future : Future.value()).then((_) => Messenger.instance.forgetHalf(m)));
     _go();
   }
 
@@ -187,8 +189,13 @@ class Downloads extends ChangeNotifier {
     d.gaveWay = false;
     d._was = null;
     String? path;
+    // Paused and resumed at once: the old transfer has to let go of the file first.
+    for (var i = 0; d.m.busy && i < 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    d.m.stopped = false;
     try {
-      path = await _fetch(d.m);
+      if (!d.paused && list.contains(d)) path = await _fetch(d.m);
     } catch (_) {}
     d.running = false;
     d.speed = 0;
