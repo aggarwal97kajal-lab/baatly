@@ -45,7 +45,7 @@ final class Dress {
         int id = ((Number) c.argument("id")).intValue();
         try {
             for (StatusBarNotification s : nm.getActiveNotifications()) {
-                if (s.getId() != id || s.getTag() != null) continue;
+                if (s.getId() != id || s.getTag() != null || !isNew(s.getNotification(), c.argument("lines"))) continue;
                 Notification n = dress(ctx, c, s.getNotification());
                 if (c.argument("alert") != Boolean.TRUE) {
                     nm.notify(id, n);
@@ -72,6 +72,14 @@ final class Dress {
         else H.postDelayed(() -> later(ctx, c, r, left - 1), 40);
     }
 
+    /** The one just posted, not the one that was there before: that has its look already, or other lines. */
+    private static boolean isNew(Notification n, List<String> lines) {
+        CharSequence[] has = n.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+        if (has == null || lines == null || has.length != lines.size()) return false;
+        for (int i = 0; i < has.length; i++) if (!has[i].toString().equals(lines.get(i))) return false;
+        return true;
+    }
+
     private static Notification dress(Context ctx, MethodCall c, Notification n) {
         int color = ((Number) c.argument("color")).intValue();
         Bitmap face = face(ctx, c);
@@ -93,6 +101,8 @@ final class Dress {
             b.setOnlyAlertOnce(false);
         }
         Notification out = b.build();
+        // Android 16 marks what was posted silently, and keeps it silent for good: the mark goes when it may be heard.
+        if (c.argument("alert") == Boolean.TRUE) out.flags &= ~(1 << 17); // FLAG_SILENT
         // What the plugin keeps in there (the buttons' data).
         Bundle x = new Bundle(n.extras);
         for (String k : new String[] {Notification.EXTRA_TEMPLATE, Notification.EXTRA_TEXT_LINES, "android.support.v4.app.extra.COMPAT_TEMPLATE", "androidx.core.app.extra.COMPAT_TEMPLATE"}) x.remove(k);
