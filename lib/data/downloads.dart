@@ -137,9 +137,11 @@ class Downloads extends ChangeNotifier {
   void remove(Message m) {
     final d = of(m);
     if (d == null) return;
+    final was = d.running;
     pause(m);
     list.remove(d);
-    unawaited(Messenger.instance.forgetHalf(m));
+    // Once it has really stopped: until then it is still writing.
+    unawaited((was ? d._done.future : Future.value()).then((_) => Messenger.instance.forgetHalf(m)));
     _go();
   }
 
