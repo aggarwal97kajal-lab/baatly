@@ -249,7 +249,7 @@ Future<void> talkSheet(BuildContext context, Chat chat) => showModalBottomSheet<
                 child: Text('Talk with ${chat.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: bc.text)),
               ),
               Material(
-                color: bc.surface,
+                color: bc.raised,
                 borderRadius: BorderRadius.circular(26),
                 clipBehavior: Clip.antiAlias,
                 child: Column(children: [

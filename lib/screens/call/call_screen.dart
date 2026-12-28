@@ -220,7 +220,8 @@ class _CallScreenState extends State<CallScreen> {
           _topBar(overVideo: false),
           Expanded(
             child: LayoutBuilder(builder: (context, box) {
-              final face = (box.maxHeight * 0.48).clamp(64.0, 200.0);
+              // What it is about matters more than a big photo.
+              final face = s.about != null ? (box.maxHeight * 0.26).clamp(44.0, 160.0) : (box.maxHeight * 0.48).clamp(64.0, 200.0);
               return Center(
                 child: SingleChildScrollView(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -235,11 +236,11 @@ class _CallScreenState extends State<CallScreen> {
                           textAlign: TextAlign.center,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontSize: 38, height: 1.1, letterSpacing: -1.5, fontWeight: FontWeight.w600)),
+                          style: TextStyle(color: Colors.white, fontSize: s.about != null && box.maxHeight < 420 ? 28 : 38, height: 1.1, letterSpacing: -1.5, fontWeight: FontWeight.w600)),
                     ),
                     const SizedBox(height: 10),
                     Text(_status == 'End-to-end encrypted' ? s.stateText : _status, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xD9FFFFFF), fontSize: 17)),
-                    if (s.about != null) AboutCard(about: s.about!, incoming: !s.outgoing),
+                    if (s.about != null) AboutCard(about: s.about!, incoming: !s.outgoing && s.state == CallState.incoming),
                   ]),
                 ),
               );

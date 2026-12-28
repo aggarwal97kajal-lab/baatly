@@ -17,7 +17,7 @@ Widget _chip(BuildContext c, String t, bool on, VoidCallback tap) => Semantics(
       selected: on,
       button: true,
       child: Material(
-        color: on ? c.primary : c.bc.surface,
+        color: on ? c.primary : c.bc.raised,
         borderRadius: BorderRadius.circular(22),
         child: InkWell(
           borderRadius: BorderRadius.circular(22),
@@ -85,7 +85,7 @@ class _CallSheetState extends State<_CallSheet> {
                 hintText: 'What is it about?',
                 counterText: '',
                 filled: true,
-                fillColor: bc.surface,
+                fillColor: bc.raised,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none),
                 enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none),
@@ -193,7 +193,7 @@ class _ReplySheetState extends State<_ReplySheet> {
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 14), child: Text('Reply to ${widget.name}', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: context.bc.text))),
               Material(
-                color: context.bc.surface,
+                color: context.bc.raised,
                 borderRadius: BorderRadius.circular(26),
                 clipBehavior: Clip.antiAlias,
                 child: Column(children: [for (final a in _answers) ListTile(title: Text(a), onTap: () => Navigator.pop(context, a))]),
@@ -207,7 +207,7 @@ class _ReplySheetState extends State<_ReplySheet> {
                     minLines: 1,
                     maxLines: 4,
                     onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(hintText: 'Your own message', filled: true, fillColor: context.bc.surface, contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14), border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none)),
+                    decoration: InputDecoration(hintText: 'Your own message', filled: true, fillColor: context.bc.raised, contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14), border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none)),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -290,7 +290,7 @@ class _CallBackSheetState extends State<CallBackSheet> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 14), child: Text('When will you call back?', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: bc.text))),
           Material(
-            color: bc.surface,
+            color: bc.raised,
             borderRadius: BorderRadius.circular(26),
             clipBehavior: Clip.antiAlias,
             child: Column(children: [

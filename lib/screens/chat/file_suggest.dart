@@ -11,7 +11,7 @@ import '../../theme/app_theme.dart';
 import 'message_tools.dart' show dayTime;
 
 String fileSize(int b) => b <= 0 ? '' : b < 1024 * 1024 ? '${(b / 1024).ceil()} KB' : '${(b / 1024 / 1024).toStringAsFixed(1)} MB';
-String _about(FoundFile f) => [dayTime(f.at), fileSize(f.size)].where((x) => x.isNotEmpty).join(', ');
+String _about(FoundFile f) => [dayTime(f.at).split(', ').first, fileSize(f.size)].where((x) => x.isNotEmpty).join(', ');
 
 class FileMark extends StatelessWidget {
   final String ext;
@@ -58,7 +58,7 @@ class FileSuggestions extends StatelessWidget {
               const SizedBox(width: 11),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: bc.text)),
+                  Text(f.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(height: 1.25, fontSize: 14.5, fontWeight: FontWeight.w600, color: bc.text)),
                   Text(_about(f), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: bc.muted)),
                 ]),
               ),
@@ -160,7 +160,7 @@ class _PreviewState extends State<_Preview> {
     final rows = _rows;
     if (rows != null) {
       return Container(
-        decoration: BoxDecoration(color: bc.surface, borderRadius: BorderRadius.circular(20)),
+        decoration: BoxDecoration(color: bc.raised, borderRadius: BorderRadius.circular(20)),
         clipBehavior: Clip.antiAlias,
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -185,7 +185,7 @@ class _PreviewState extends State<_Preview> {
       );
     }
     if (_text != null) {
-      return Container(width: double.infinity, padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: bc.surface, borderRadius: BorderRadius.circular(20)), child: Text(_text!, maxLines: 14, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, height: 1.45, color: bc.text)));
+      return Container(width: double.infinity, padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: bc.raised, borderRadius: BorderRadius.circular(20)), child: Text(_text!, maxLines: 14, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, height: 1.45, color: bc.text)));
     }
     return Padding(padding: const EdgeInsets.symmetric(vertical: 34), child: Center(child: Text(_path == null ? "This file can't be opened now" : 'No preview for this kind of file', style: TextStyle(color: bc.muted))));
   }
