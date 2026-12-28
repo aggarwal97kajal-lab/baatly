@@ -756,6 +756,9 @@ class Notifier {
     });
   }
 
+  /// For trying it on a phone without a server.
+  Future<void> showStyled(String chat, String title, String line, Map<String, Object?> look) => _show(chat, title, line, {'chat': chat, 'from': chat, 'msgId': 'x${line.hashCode}'}, look: look);
+
   /// Android ties sound and vibration to a channel, and never changes one that exists: each pair has its own.
   static AndroidNotificationChannel _channelFor(NotifStyle? st, {required bool quiet}) {
     final base = quiet ? _quiet : _channel;
