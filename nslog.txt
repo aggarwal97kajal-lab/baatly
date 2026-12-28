@@ -1,0 +1,50 @@
+12-28 20:23:46.924   661   946 D ConnectivityService: Setting DNS servers for network 101 to []
+12-28 20:23:47.255  3033  3033 I flutter : NS mic 1
+12-28 20:23:47.301  3033  3033 I flutter : NS speaker ok
+12-28 20:23:47.671  3033  3033 I flutter : NS track audio, no view attached
+12-28 20:23:48.199  3033  3033 I flutter : NS state RTCPeerConnectionState.RTCPeerConnectionStateConnecting
+12-28 20:23:48.201  3033  3033 I flutter : NS state RTCPeerConnectionState.RTCPeerConnectionStateConnected
+12-28 20:23:48.438   661   946 D ConnectivityService: Setting DNS servers for network 101 to [/10.0.2.3]
+12-28 20:23:48.821   661   946 D ConnectivityService: Setting DNS servers for network 101 to [/10.0.2.3]
+12-28 20:23:49.005  1101  3282 D NetworkMonitor/101: PROBE_DNS connectivitycheck.gstatic.com 69ms OK 142.251.150.120,2001:4860:4826:7800::
+12-28 20:23:49.056  1101  3281 D NetworkMonitor/101: PROBE_DNS www.google.com 165ms OK 142.251.152.119,142.251.153.119,142.251.155.119,142.251.150.119,142.251.156.119,142.251.154.119,142.251.157.119,142.251.151.119,2001:4860:4829:7700::,2001:4860:482a:7700::,2001:4860:4826:7700::,2001:4860:482d:7700::,2001:4860:482b:7700::,2001:4860:482c:7700::,2001:4860:4827:7700::,2001:4860:4828:7700::
+12-28 20:23:49.145   661   946 D ConnectivityService: Setting DNS servers for network 101 to [/10.0.2.3]
+12-28 20:23:54.202  3033  3033 I flutter : NS stats inbound-rtp level=0.00006103701895199438 (double) energy=3.078208985203706e-8 packets=302 samples=281760 played=282240
+12-28 20:23:54.202  3033  3033 I flutter : NS stats media-source level=0.00006103701895199438 (double) energy=9.686345974619868e-9 packets=null samples=null played=null
+12-28 20:23:55.205  3033  3033 I flutter : NS stats inbound-rtp level=0.00006103701895199438 (double) energy=3.553212489728337e-8 packets=352 samples=329760 played=330240
+12-28 20:23:55.205  3033  3033 I flutter : NS stats media-source level=0.00006103701895199438 (double) energy=1.3411863657165937e-8 packets=null samples=null played=null
+12-28 20:23:56.209  3033  3033 I flutter : NS stats inbound-rtp level=0.00009155552842799158 (double) energy=4.107383245007078e-8 packets=402 samples=377760 played=378240
+12-28 20:23:56.209  3033  3033 I flutter : NS stats media-source level=0.00006103701895199438 (double) energy=1.7174636516537466e-8 packets=null samples=null played=null
+12-28 20:23:57.254  3033  3033 I flutter : NS state RTCPeerConnectionState.RTCPeerConnectionStateClosed
+12-28 20:23:57.738  3033  3033 I flutter : NS pdf /data/user/0/app.baatly.baatly/cache/a.png 3176
+12-28 20:23:57.747  3033  3033 I flutter : NS list null
+12-28 20:23:57.747  3033  3033 I flutter : NS pick
+12-28 20:24:03.066  3777  3777 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-28 20:24:03.131  3777  3777 I AndroidRuntime: Using default boot image
+12-28 20:24:03.131  3777  3777 I AndroidRuntime: Leaving lock profiling enabled
+12-28 20:24:03.969  3777  3777 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-28 20:24:06.448  3777  3777 D AndroidRuntime: Shutting down VM
+12-28 20:24:10.568  3992  3992 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-28 20:24:10.588  3992  3992 I AndroidRuntime: Using default boot image
+12-28 20:24:10.588  3992  3992 I AndroidRuntime: Leaving lock profiling enabled
+12-28 20:24:11.192  3992  3992 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-28 20:24:12.937  3992  3992 D AndroidRuntime: Shutting down VM
+12-28 20:24:16.676  4170  4170 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-28 20:24:16.691  4170  4170 I AndroidRuntime: Using default boot image
+12-28 20:24:16.691  4170  4170 I AndroidRuntime: Leaving lock profiling enabled
+12-28 20:24:17.228  4170  4170 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-28 20:24:19.919  4170  4170 D AndroidRuntime: Shutting down VM
+12-28 20:24:23.988  4300  4300 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-28 20:24:24.014  4300  4300 I AndroidRuntime: Using default boot image
+12-28 20:24:24.016  4300  4300 I AndroidRuntime: Leaving lock profiling enabled
+12-28 20:24:24.329  4300  4300 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-28 20:24:25.673  4300  4300 D AndroidRuntime: Shutting down VM
+12-28 20:24:27.459  3033  3033 I flutter : NS picked (name: Work, uri: content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FWork)
+12-28 20:24:27.836  3033  3033 I flutter : NS files [Rent.docx:2, BalanceSheet_2026.csv:6]
+12-28 20:24:28.005  3033  3033 I flutter : NS copy y
+12-28 20:24:28.006  3033  3033 I flutter : NS forgotten null
+12-28 20:24:28.006  3033  3033 I flutter : NS done
+tap Documents -> 296 1201
+tap Work -> 241 572
+tap Use this folder -> 540 2148
+tap Allow -> 872 1304
