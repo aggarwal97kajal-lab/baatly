@@ -28,7 +28,7 @@ class Download {
 
 /// Bigger files download two at a time, in an order I can change. Small ones don't wait here.
 class Downloads extends ChangeNotifier {
-  Downloads._(this._fetch, {this.keep = true});
+  Downloads._(this._fetch) : keep = true;
   static final instance = Downloads._((m) => Messenger.instance.fetchMedia(m));
   @visibleForTesting
   Downloads.test(this._fetch) : keep = false;

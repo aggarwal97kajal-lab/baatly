@@ -1,10 +1,10 @@
+import '../../data/app_state.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/messenger.dart';
 import '../../data/models.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/topic_colors.dart';
-import '../../widgets/common.dart';
 import '../../widgets/mini_bubble.dart';
 
 /// The words of a message, for its branch.
