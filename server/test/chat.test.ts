@@ -47,14 +47,16 @@ describe('messages', () => {
     expect((await inbox(b)).some((e) => e.msgId === 'm3')).toBe(false);
   });
 
-  it('deleted for everyone also leave the notification, muted or not', async () => {
-    await call('PUT', '/v1/push/token', { token: 'gone-test-phone-token-01234' }, b);
-    await call('POST', '/v1/messages/recall', { msgId: 'm4', to: [b.id] }, a);
-    await call('POST', '/v1/messages/recall', { msgId: 'm4', to: [b.id] }, c); // blocked: tells nothing
+  it('deleted for everyone also leave the notification', async () => {
+    const [d, e] = [await login('9844400031'), await login('9844400032')];
+    await call('PUT', `/v1/blocks/${c.id}`, undefined, d);
+    await call('PUT', '/v1/push/token', { token: 'gone-test-phone-token-01234' }, d);
+    await call('POST', '/v1/messages/recall', { msgId: 'gone-1', to: [d.id] }, e);
+    await call('POST', '/v1/messages/recall', { msgId: 'gone-1', to: [d.id] }, c); // blocked: tells nothing
     await wait(1200);
-    const got = ((await (await fetch('http://127.0.0.1:8796/pushes')).json()) as { data: Record<string, string> }[]).filter((x) => x.data.msgId === 'm4').map((x) => x.data);
+    const got = ((await (await fetch('http://127.0.0.1:8796/pushes')).json()) as { data: Record<string, string> }[]).filter((x) => x.data.msgId === 'gone-1').map((x) => x.data);
     expect(got).toHaveLength(1);
-    expect(got[0]).toMatchObject({ type: 'gone', chat: a.id, fromId: a.id, acct: b.id, title: '', preview: '' });
+    expect(got[0]).toMatchObject({ type: 'gone', chat: e.id, fromId: e.id, acct: d.id, title: '', preview: '' });
     expect(got[0].dt).toBeUndefined();
   });
 });
