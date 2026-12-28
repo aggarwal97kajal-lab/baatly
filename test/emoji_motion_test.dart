@@ -52,6 +52,7 @@ void main() {
     expect(s.playing, true);
     await t.pumpAndSettle();
     expect(s.playing, false);
+    expect([EmojiMotion.restOf('😂'), EmojiMotion.restOf('🎂')], [0, 0.5]);
     await t.tap(find.byType(EmojiMessage));
     await t.pump(const Duration(milliseconds: 50));
     expect(s.playing, true);
@@ -95,8 +96,8 @@ void main() {
   });
 
   testWidgets('one without a drawing of its own still jumps', (t) async {
-    final s = await show(t, '🪙');
-    expect(find.text('🪙'), findsOneWidget);
+    final s = await show(t, '🧾');
+    expect(find.text('🧾'), findsOneWidget);
     expect(s.playing, true);
     await t.pumpAndSettle();
   });

@@ -184,7 +184,7 @@ void main() {
   setUpAll(() async {
     await StickerPacks.instance.load();
     await EmojiMotion.load();
-    for (final e in ['😂', '❤️', '🔥', '🎂', '🎉', '✈️', '🌍', '😭', '💔', '🙏', '👍']) {
+    for (final e in ['😂', '❤️', '🔥', '🎂', '🎉', '✈️', '🌍', '😭', '💔', '🙏', '👍', '🚀', '🌕']) {
       await EmojiMotion.of(e);
     }
   });
@@ -224,12 +224,13 @@ void main() {
     });
   }
   for (final (i, ms) in const [(0, 350), (1, 800), (2, 1300), (3, 1900)]) {
-    one('emo_play$i', () => ChatScreen(chat: emo(['❤️🔥', '🎂🎉', '✈️🌍', '😭💔', '😂😂😂'])), then: (t) async {
+    Widget w(String k) => Scaffold(key: ValueKey(k), body: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [for (final e in ['❤️🔥', '🎂🎉', '✈️🌍', '😭💔', '😂😂😂', '🚀🌕']) Padding(padding: const EdgeInsets.all(18), child: EmojiMessage(id: '$k$e', text: e, fresh: true))])));
+    one('emo_play$i', () => w('a'), then: (t) async {
+      await t.pump(const Duration(seconds: 5));
       EmojiMessage.forget();
-      await t.pumpWidget(const SizedBox());
-      await t.pump();
-      await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: AppTheme.light(), home: ChatScreen(chat: emo(['❤️🔥', '🎂🎉', '✈️🌍', '😭💔', '😂😂😂']))));
-      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      for (final s in t.stateList<EmojiMessageState>(find.byType(EmojiMessage))) {
+        s.playNow();
+      }
       await t.pump();
       for (var k = 0; k < ms; k += 50) {
         await t.pump(const Duration(milliseconds: 50));

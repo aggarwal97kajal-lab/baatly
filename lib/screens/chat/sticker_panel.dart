@@ -87,7 +87,7 @@ class _StickerPanelState extends State<StickerPanel> {
     _strip.animateTo((i * _tab - p.viewportDimension / 2 + _tab / 2).clamp(0.0, p.maxScrollExtent), duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
   }
 
-  Widget _picture(Stk s, {int size = 240, double? scale}) => s.inApp
+  Widget _picture(Stk s, {int size = 240}) => s.inApp
       ? Image.asset(s.asset, fit: BoxFit.contain, cacheWidth: size, semanticLabel: s.label)
       : Image.file(File(_packs.pathOf(s) ?? ''), fit: BoxFit.contain, cacheWidth: size, semanticLabel: s.label, errorBuilder: (_, __, ___) => const SizedBox());
 
@@ -123,7 +123,7 @@ class _StickerPanelState extends State<StickerPanel> {
                   ),
                   if (s.mine) IconButton(tooltip: 'Remove this sticker', iconSize: 25, onPressed: () => Navigator.pop(d, 'remove'), icon: Icon(Icons.delete_outline_rounded, color: context.bc.text)),
                   const SizedBox(width: 4),
-                  FilledButton(onPressed: () => Navigator.pop(d, 'send'), child: const Text('Send')),
+                  FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(96, 46)), onPressed: () => Navigator.pop(d, 'send'), child: const Text('Send')),
                 ]),
               ),
             ]),

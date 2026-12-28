@@ -9,18 +9,25 @@ class EmojiMotion {
   EmojiMotion._();
 
   static const _folder = 'assets/emoji_motion/';
-  static Set<String> _have = {};
+  /// Which there are, and where in each (0..1) it looks like the emoji itself: some begin with nothing yet.
+  static Map<String, double> _have = {};
   static final _open = <String, Future<LottieComposition?>>{};
 
   static Future<void> load() async {
     if (_have.isNotEmpty) return;
     try {
-      _have = (await rootBundle.loadString('${_folder}index.txt')).trim().split('\n').toSet();
+      _have = {
+        for (final l in (await rootBundle.loadString('${_folder}index.txt')).trim().split('\n'))
+          if (l.split(' ') case [final code, ...final at]) code: at.isEmpty ? 0 : double.parse(at.first),
+      };
     } catch (_) {}
   }
 
   /// "❤️" -> 2764, "👍🏽" -> 1f44d_1f3fd.
   static String codeOf(String e) => [for (final r in e.runes) if (r != 0xFE0F) r.toRadixString(16)].join('_');
+
+  /// How it looks when it isn't moving.
+  static double restOf(String e) => _have[codeOf(e)] ?? 0;
 
   /// Each emoji of a message that is nothing else.
   static List<String> split(String t) => [for (final c in t.characters) if (c.trim().isNotEmpty) c];
@@ -37,7 +44,7 @@ class EmojiMotion {
 
   static Future<LottieComposition?> _read(String code) async {
     await load();
-    if (!_have.contains(code)) return null;
+    if (!_have.containsKey(code)) return null;
     try {
       final b = await rootBundle.load('$_folder$code.lot');
       return await LottieComposition.fromBytes(gzip.decode(b.buffer.asUint8List(b.offsetInBytes, b.lengthInBytes)));

@@ -42,6 +42,8 @@ class EmojiMessageState extends State<EmojiMessage> with TickerProviderStateMixi
   bool get playing => _both.isAnimating || _each.any((c) => c.isAnimating);
   @visibleForTesting
   bool get playingTogether => _both.isAnimating;
+  @visibleForTesting
+  void playNow() => _tap(0);
 
   @override
   void initState() {
@@ -93,7 +95,9 @@ class EmojiMessageState extends State<EmojiMessage> with TickerProviderStateMixi
     setState(() {
       _comps = got;
       for (var i = 0; i < got.length; i++) {
-        if (got[i] != null) _each[i].duration = got[i]!.duration;
+        if (got[i] == null) continue;
+        _each[i].duration = got[i]!.duration;
+        _rest(i);
       }
     });
     if (_started || !_on || !EmojiMessage._seen.add(widget.id)) return;
@@ -107,9 +111,11 @@ class EmojiMessageState extends State<EmojiMessage> with TickerProviderStateMixi
     }
   }
 
+  void _rest(int i) => _each[i].value = _comps[i] == null ? 0 : EmojiMotion.restOf(_e[i]);
+
   void _play(int i) => _each[i].forward(from: 0).whenCompleteOrCancel(() {
         // Back to how it looks at rest.
-        if (mounted && i < _each.length && !_each[i].isAnimating) _each[i].value = 0;
+        if (mounted && i < _each.length && !_each[i].isAnimating) _rest(i);
       });
 
   void _together() {
