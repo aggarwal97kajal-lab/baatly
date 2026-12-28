@@ -174,7 +174,7 @@ class Downloads extends ChangeNotifier {
       }
       d.m.waiting = !d.running && !d.paused && !d.failed;
     }
-    _tick ??= list.any((d) => d.running) ? Timer.periodic(const Duration(seconds: 1), (_) => _measure()) : null;
+    _tick ??= keep && list.any((d) => d.running) ? Timer.periodic(const Duration(seconds: 1), (_) => _measure()) : null;
     notifyListeners();
     if (keep) {
       AppState.instance.changed();
@@ -222,6 +222,8 @@ class Downloads extends ChangeNotifier {
     list.clear();
     done.clear();
     _first = null;
+    _tick?.cancel();
+    _tick = null;
     for (final d in was) {
       d.m.waiting = false;
       if (d.running) Messenger.instance.cancelTransfer(d.m);

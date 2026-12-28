@@ -309,7 +309,7 @@ class LivingPainter extends CustomPainter {
             );
           }
         }
-        if (t > 2.6) _who('ly', 510 - _out((t - 2.6) / 0.8) * 176, 0, 118, hop: _hop(1, t < 3.4 ? 1 : 0.3));
+        if (t > 2.6) _who('ly', 510 - _out((t - 2.6) / 0.8) * 184, 0, 108, hop: _hop(1, t < 3.4 ? 1 : 0.3));
     }
     canvas.restore();
   }

@@ -39,7 +39,7 @@ class LivingMessages {
   static Living? of(String text) {
     if (text.isEmpty || text.length > 80) return null;
     // Letters only: "I miss youuu!! ❤️" is "i miss you".
-    var s = text.toLowerCase().replaceAll(RegExp(r"['’]"), '').replaceAll(RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true), ' ').trim();
+    var s = text.toLowerCase().replaceAll(RegExp('[\'’\uFE0E\uFE0F\u200D]'), '').replaceAll(RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true), ' ').trim();
     if (s.isEmpty) return null;
     s = _squeeze(s);
     for (var i = 0; i < 3; i++) {

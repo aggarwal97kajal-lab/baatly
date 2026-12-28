@@ -55,7 +55,7 @@ class WelcomeCard extends StatelessWidget {
           padding: const EdgeInsets.only(right: 8),
           child: Row(children: [
             if (rules) ...[
-              Expanded(child: FilledButton.tonal(style: _slim, onPressed: onRules, child: const Text('Read the rules', maxLines: 1))),
+              Expanded(child: FilledButton(style: _slim.copyWith(backgroundColor: WidgetStatePropertyAll(bc.raised), foregroundColor: WidgetStatePropertyAll(bc.text)), onPressed: onRules, child: const Text('Read the rules', maxLines: 1))),
               const SizedBox(width: 9),
             ],
             Expanded(child: FilledButton(style: _slim, onPressed: onHello, child: const Text('Say hello', maxLines: 1))),

@@ -1721,7 +1721,7 @@ class _ChatScreenState extends State<ChatScreen> {
             },
           ),
           _Composer(
-            hint: chat.topicById(chat.openTopic)?.from != null ? 'Message in this branch' : 'Message',
+            hint: chat.topicById(chat.openTopic)?.from != null ? 'Reply in branch' : 'Message',
             onAttach: _attach,
             mic: _MicState(
               recording: _recording && !_recLocked,
@@ -2343,6 +2343,7 @@ class _Composer extends StatelessWidget {
                           filled: false,
                           isDense: true,
                           hintText: hint,
+                          hintMaxLines: 1,
                           hintStyle: TextStyle(color: bc.muted),
                           border: InputBorder.none,
                           contentPadding: const EdgeInsets.symmetric(vertical: 13),
