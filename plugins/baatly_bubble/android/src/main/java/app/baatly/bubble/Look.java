@@ -238,6 +238,8 @@ class Look {
         r.addView(text((l.is("edited") ? "Edited " : "") + l.str("time"), 11, c, 0));
         if (l.mine && !l.is("faint")) {
             int s = l.num("tick", 1);
+            // Just written, with internet: on its way. The clock is for when it has to wait.
+            if (s == 0 && all.online() && System.currentTimeMillis() - l.at() < 8000) s = 1;
             int tint = s == 3 ? (color == chat.color("onAccent") ? chat.color("readTick") : 0xFF6FC3FF) : c;
             r.addView(icon(s == 0 ? code("clock") : s == 1 ? code("done") : code("doneAll"), s == 0 ? 13 : 15, tint), at(WRAP, WRAP, px(4), 0, 0, 0));
         }
@@ -433,6 +435,8 @@ class Look {
             if (m.get("bg") != null) v.setBackgroundColor(num(m.get("bg")));
             return v;
         }
+        // A sticker that moves goes on moving here.
+        if (whole && !path.isEmpty() && android.os.Build.VERSION.SDK_INT >= 28) moving(v, path, w);
         String key = id + (path.isEmpty() ? "" : path);
         Bitmap b = PICS.get(key);
         if (b != null) {
@@ -451,9 +455,28 @@ class Look {
             if (x == null) return;
             Bitmap done = x;
             PICS.put(key, done);
-            MAIN.post(() -> v.setImageBitmap(done));
+            MAIN.post(() -> { if (v.getDrawable() == null) v.setImageBitmap(done); });
         });
         return v;
+    }
+
+    @android.annotation.TargetApi(28)
+    private static void moving(ImageView v, String path, int w) {
+        WORK.execute(() -> {
+            try {
+                android.graphics.drawable.Drawable d = android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(new java.io.File(path)), (x, info, src) -> {
+                    int n = Math.max(1, Math.min(w, info.getSize().getWidth()));
+                    x.setTargetSize(n, Math.max(1, n * info.getSize().getHeight() / Math.max(1, info.getSize().getWidth())));
+                });
+                if (!(d instanceof android.graphics.drawable.AnimatedImageDrawable)) return;
+                MAIN.post(() -> {
+                    v.setImageDrawable(d);
+                    ((android.graphics.drawable.AnimatedImageDrawable) d).start();
+                });
+            } catch (Exception | OutOfMemoryError e) {
+                // The still picture is there.
+            }
+        });
     }
 
     private static Bitmap read(String path, byte[] data, int w, int h) {

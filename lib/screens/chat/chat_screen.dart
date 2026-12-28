@@ -2063,7 +2063,7 @@ class _BubbleState extends State<_Bubble> with SingleTickerProviderStateMixin {
           if (me && m.media?['np'] == 1) ...[Icon(Icons.visibility_off_outlined, size: 12, color: c.withOpacity(0.85)), const SizedBox(width: 3)],
           if (m.media?['sched'] != null) ...[Icon(Icons.schedule_rounded, size: 12, color: c.withOpacity(0.85)), const SizedBox(width: 3)],
           Text(m.media?['wo'] == true ? 'When online' : m.media?['sched'] != null ? dayTime(m.time) : hhmm(m.time), style: TextStyle(fontSize: 10.5, color: c.withOpacity(0.85))),
-          if (me && !m.deleted && m.media?['sched'] == null) ...[const SizedBox(width: 4), Ticks(failed: m.error != null, status: m.status, color: c == Colors.white ? Colors.white : (bare ? bc.muted : fg), readColor: bare || c == Colors.white ? const Color(0xFF6FC3FF) : bc.readTick)],
+          if (me && !m.deleted && m.media?['sched'] == null) ...[const SizedBox(width: 4), Ticks(failed: m.error != null, status: tickOf(m), color: c == Colors.white ? Colors.white : (bare ? bc.muted : fg), readColor: bare || c == Colors.white ? const Color(0xFF6FC3FF) : bc.readTick)],
         ]);
     final topic = m.deleted || widget.chat.openTopic != null ? null : widget.chat.topicById(m.topic);
     final sender = !me && widget.chat.isGroup ? m.from : null;

@@ -1,3 +1,4 @@
+import 'sticker_packs.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -832,7 +833,7 @@ class Notifier {
       'secure': secure,
       'group': group,
       // A reaction changes a message that is already there.
-      if (msg['id'] != null) 'line': bubbleLine(msg.cast<String, dynamic>(), who: b.who, whoId: '${msg['f'] ?? ''}', dark: dark, prefix: _acctPrefix(chat), storyPath: await _storyFiles()),
+      if (msg['id'] != null) 'line': bubbleLine(await _withSticker(msg.cast<String, dynamic>()), who: b.who, whoId: '${msg['f'] ?? ''}', dark: dark, prefix: _acctPrefix(chat), storyPath: await _storyFiles()),
       'icons': {
         'done': Icons.done_rounded.codePoint,
         'doneAll': Icons.done_all_rounded.codePoint,
@@ -893,7 +894,7 @@ class Notifier {
         group = m['gid'] != null;
       }
       return bubbleDays([
-        for (final j in bubbleMessages(saved, pushed))
+        for (final j in await Future.wait(bubbleMessages(saved, pushed).map(_withSticker)))
           bubbleLine(j,
               who: !group || j['me'] == true ? '' : '${(peers[j['f']] as Map?)?['name'] ?? j['who'] ?? ''}',
               whoId: '${j['f'] ?? ''}',
@@ -927,6 +928,29 @@ class Notifier {
   }
 
   /// The ticks of my messages in the chat a bubble has open. Asked every few seconds while it is.
+  /// A sticker that BAATLY itself hasn't fetched yet (it is closed): the bubble needs its file.
+  static Future<Map<String, dynamic>> _withSticker(Map<String, dynamic> j) async {
+    final md = j['md'];
+    if (md is! Map || md['stk'] != true || (j['mp'] is String && File(j['mp'] as String).existsSync())) return j;
+    try {
+      await StickerPacks.instance.load();
+      final own = StickerPacks.known(md['bs']);
+      if (own != null) return {...j, 'mp': await StickerPacks.instance.fileOf(Stk('a:$own', ''))};
+      final id = md['id'], k = md['k'], size = (md['size'] as num?)?.toInt() ?? 0;
+      if (!safeId(id) || k is! String || size <= 0 || size > 3 * 1024 * 1024) return j;
+      final f = File('${(await getApplicationCacheDirectory()).path}/bubble_stickers/$id');
+      if (!await f.exists()) {
+        final blob = await Api.instance.getRange('$id', 0, size + 28).timeout(const Duration(seconds: 12));
+        final plain = await E2E.unlockInBackground(blob, base64Decode(k));
+        await f.parent.create(recursive: true);
+        await f.writeAsBytes(plain, flush: true);
+      }
+      return {...j, 'mp': f.path};
+    } catch (_) {
+      return j;
+    }
+  }
+
   Future<Map<String, int>> _bubbleTicks(String payload) async {
     try {
       final p = (jsonDecode(payload) as Map).cast<String, dynamic>();

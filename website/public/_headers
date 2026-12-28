@@ -8,6 +8,9 @@
   Cross-Origin-Resource-Policy: same-origin
   Permissions-Policy: camera=(), geolocation=(), microphone=(self)
   Cache-Control: no-cache
+/stickers/*
+  ! Cache-Control
+  Cache-Control: public, max-age=2592000
 /font/*
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable

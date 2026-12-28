@@ -23,6 +23,19 @@ const CONTROLS = ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl',
 const FAILED = 'Waiting for this message. Open BAATLY on your phone.';
 const safeId = (x) => typeof x === 'string' && /^[\w-]{1,64}$/.test(x);
 
+// ------------------------------------------------------------------ the time
+/** How far this computer's clock is off. A message must not land days back in the chat because of it. */
+let skew = 0;
+export const now = () => Date.now() + skew;
+function clockFrom(r, asked) {
+  const t = Number(r.headers.get('x-now'));
+  if (!t || Date.now() - asked > 3000) return; // too slow to tell (or it waited for the phone)
+  const off = Math.round(t - (asked + Date.now()) / 2);
+  if (Math.abs(off - skew) < 1500) return; // only the road there and back
+  skew = Math.abs(off) < 1500 ? 0 : off;
+  if (st.me) dirty.add('sync');
+}
+
 // ------------------------------------------------------------------ server
 export class ApiError extends Error {
   constructor(status, code, message) {
@@ -34,11 +47,13 @@ export class ApiError extends Error {
 const OFFLINE = "You're offline. Check your internet.";
 export async function api(method, path, body) {
   let r;
+  const asked = Date.now();
   try {
     r = await fetch(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }), cache: 'no-store' });
   } catch {
     throw new ApiError(0, 'OFFLINE', OFFLINE);
   }
+  clockFrom(r, asked);
   const d = await r.json().catch(() => ({}));
   if (r.status === 401 && !path.startsWith('/v1/web/claim')) out('session');
   if (!r.ok) throw new ApiError(r.status, d.error, d.message);
@@ -95,11 +110,11 @@ async function save() {
     await store.write(
       keys.map((k) => {
         if (k === 'people') return [k, st.people];
-        if (k === 'sync') return [k, { ...st.sync, loaded: st.loaded, rr: st.rr }];
+        if (k === 'sync') return [k, { ...st.sync, loaded: st.loaded, rr: st.rr, skew }];
         const [t, id, b] = k.split(':');
         const c = st.chats.get(id);
         if (t === 'c') return [k, c && (({ msgs, typing, presence, reading, ...x }) => x)(c)];
-        const l = c?.msgs.filter((m) => bucketOf(m) === Number(b)).map(({ busy, p, file, ...m }) => m) ?? [];
+        const l = c?.msgs.filter((m) => bucketOf(m) === Number(b)).map(({ busy, p, file, late, ...m }) => m) ?? [];
         return [k, l.length ? l : undefined];
       }),
     );
@@ -120,6 +135,7 @@ export async function load() {
   st.sync = { n: s.n ?? 0, of: s.of ?? 0 };
   st.loaded = !!s.loaded;
   st.rr = s.rr !== false;
+  skew ||= s.skew ?? 0;
   for (const [, c] of await store.all('c:')) st.chats.set(c.id, { ...c, msgs: [] });
   for (const [k, l] of await store.all('m:')) st.chats.get(k.split(':')[1])?.msgs.push(...l);
   for (const c of st.chats.values()) c.msgs.sort((a, b) => a.at - b.at);
@@ -300,7 +316,7 @@ function control(c, from, p, at) {
 
 function fromPayload(id, p, at, extra) {
   const md = p.md && typeof p.md === 'object' && Object.keys(p.md).length ? p.md : undefined;
-  return { id, t: String(p.t ?? ''), at: typeof p.ts === 'number' ? Math.min(p.ts, Date.now() + 60_000) : at, ...(md ? { md } : {}), ...(KIND[md?.type] ? { k: KIND[md.type] } : {}), ...(md?.dur ? { vs: md.dur } : {}), ...(p.tp?.i ? { tpc: p.tp.i } : {}), ...extra };
+  return { id, t: String(p.t ?? ''), at: typeof p.ts === 'number' ? Math.min(p.ts, now() + 60_000) : at, ...(md ? { md } : {}), ...(KIND[md?.type] ? { k: KIND[md.type] } : {}), ...(md?.dur ? { vs: md.dur } : {}), ...(p.tp?.i ? { tpc: p.tp.i } : {}), ...extra };
 }
 function topic(c, tag) {
   if (!tag?.i || (c.tps ?? []).some((t) => t.i === tag.i)) return;
@@ -335,10 +351,12 @@ async function onMessage(ev) {
   topic(c, p.tp);
   if (p.md?.once) p.md = { type: p.md.type, once: true };
   if (!ev.group && p.md?.od !== 1 && (c.dis ?? 0) !== (p.ttl ?? 0)) c.dis = p.ttl ?? 0;
-  add(c, fromPayload(ev.msgId, p, ev.at, { f: ev.from, ...(p.ttl > 0 ? { x: Date.now() + p.ttl * 1000 } : {}) }));
+  add(c, fromPayload(ev.msgId, p, ev.at, { f: ev.from, ...(p.ttl > 0 ? { x: now() + p.ttl * 1000 } : {}) }));
   c.unread = (c.unread ?? 0) + 1;
   if (c.archived && !c.keepArch) c.archived = false;
   keep(c);
+  // Two ticks for them at once, also when my phone is off. Blue ones if I am looking.
+  if (!(st.open === c.id && inFront())) again(() => api('POST', '/v1/receipts', { to: ev.from, msgIds: [ev.msgId], status: 'delivered', ...(c.gid ? { group: c.gid } : {}) }), 2);
   readNow();
 }
 
@@ -466,7 +484,7 @@ const presenceText = (d) => {
   if (typeof d.lastSeen !== 'number') return '';
   const t = new Date(d.lastSeen), day = (x) => new Date(x).toDateString();
   const at = t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  return 'last seen ' + (day(t) === day(Date.now()) ? `today at ${at}` : day(t) === day(Date.now() - 86400_000) ? `yesterday at ${at}` : t.toLocaleDateString());
+  return 'last seen ' + (day(t) === day(now()) ? `today at ${at}` : day(t) === day(now() - 86400_000) ? `yesterday at ${at}` : t.toLocaleDateString());
 };
 
 const HANDLE = {
@@ -498,12 +516,14 @@ function typing(ev, on) {
 }
 
 // ------------------------------------------------------------------ connection
+let began = 0;
 let ws, running = false, tries = 0, heard = 0, retry;
 const queue = [], known = new Set();
 let pumping = false;
 
 export function start() {
   running = true;
+  began = Date.now();
   connect();
 }
 export function stop() {
@@ -670,7 +690,9 @@ async function again(f, n = 4) {
     }
   }
 }
-const note = async (x) => {
+let notes = Promise.resolve(); // one after the other: a message before the edit of it
+const note = (x) => (notes = notes.then(() => tellPhone(x)).catch(() => {}));
+const tellPhone = async (x) => {
   const body = await C.seal(mine, x, mine.pub);
   if (body.length < 120_000) return again(() => api('POST', '/v1/self', { body }), 6);
 };
@@ -688,20 +710,38 @@ export function typingIn(c, on) {
 async function post(c, id, payload, silent) {
   const flags = silent ? { silent: true } : {};
   if (c.gid) {
-    const g = await group(c.gid, Date.now() - (c.at2 ?? 0) > 60_000);
+    const g = await group(c.gid);
     if (!g || g.left) throw new ApiError(403, 'NOT_IN_GROUP', "You're not in this group any more");
-    const bodies = {};
-    await Promise.all(g.mem.filter((u) => u !== st.me.id).map(async (u) => {
-      const k = peers.get(u)?.key ?? (await peer(u)).key;
-      if (k) bodies[u] = await C.seal(mine, payload, k);
-    }));
-    await api('POST', `/v1/groups/${c.gid}/messages`, { msgId: id, bodies, ...flags, ...(silent ? { control: true } : {}) });
+    const to = g.mem.filter((u) => u !== st.me.id), used = {};
+    const missing = to.filter((u) => !peers.get(u)?.key);
+    if (missing.length) await lookUp(missing);
+    const give = async (l) => {
+      const bodies = {};
+      await Promise.all(l.map(async (u) => {
+        const k = peers.get(u)?.key;
+        if (k) (used[u] = C.b64u(k)), (bodies[u] = await C.seal(mine, payload, k));
+      }));
+      if (l.length) await api('POST', `/v1/groups/${c.gid}/messages`, { msgId: id, bodies, ...flags, ...(silent ? { control: true } : {}) });
+    };
+    await give(to);
+    // Someone has a new phone, or has just joined: once more, for them.
+    if (Date.now() - (c.at2 ?? 0) > 60_000)
+      again(async () => {
+        const now = await group(c.gid, true);
+        await give((now?.mem ?? []).filter((u) => u !== st.me.id && peers.get(u)?.key && C.b64u(peers.get(u).key) !== used[u]));
+      });
   } else {
-    const { key } = await peer(c.peer, 60_000);
+    const known = await peer(c.peer), { key } = known.key ? known : await peer(c.peer, 0);
     if (!key) throw new ApiError(400, 'NO_KEY', "Their phone can't receive messages yet.");
     await api('POST', '/v1/messages', { to: c.peer, msgId: id, body: await C.seal(mine, payload, key), ...flags });
+    // The key I had may be from their old phone. Asked after sending, so nobody waits for it.
+    if (Date.now() - (peers.get(c.peer)?.at ?? 0) > 60_000)
+      again(async () => {
+        const fresh = (await peer(c.peer, 0)).key;
+        if (fresh && C.b64u(fresh) !== C.b64u(key)) await api('POST', '/v1/messages', { to: c.peer, msgId: id, body: await C.seal(mine, payload, fresh), ...flags });
+      });
   }
-  await note({ k: 'out', id, ...(c.gid ? { g: c.gid } : { u: c.peer }), p: payload, ...(silent ? { s: 1 } : {}) });
+  note({ k: 'out', id, ...(c.gid ? { g: c.gid } : { u: c.peer }), p: payload, ...(silent ? { s: 1 } : {}) });
 }
 
 const lanes = new Map(); // messages of one chat go out in the order they were written
@@ -709,6 +749,8 @@ function deliver(c, m) {
   if (m.busy) return;
   m.busy = true;
   delete m.err;
+  delete m.late;
+  const slow = setTimeout(() => m.s || ((m.late = true), onChange()), 6000);
   const file = m.file && !m.md.id ? sendFile(m) : null;
   file?.catch(() => {});
   const job = (lanes.get(c.id) ?? Promise.resolve()).then(async () => {
@@ -721,7 +763,9 @@ function deliver(c, m) {
     } catch (e) {
       // No internet: goes out by itself later.
       if (e.status && e.status !== 429 && e.status < 500) m.err = e.message;
+      m.late = true;
     }
+    clearTimeout(slow);
     m.busy = false;
     delete m.p;
     keep(c, m);
@@ -733,17 +777,19 @@ function resend() {
   for (const c of st.chats.values())
     for (const m of c.msgs.slice(-200)) {
       if (!m.me || m.s || m.busy || m.err || m.k === 4 || m.dl) continue;
-      if (KIND[m.md?.type] && !m.md.id && !m.file) {
+      if (KIND[m.md?.type] && !m.md.id && !m.md.bs && !m.file) {
         m.err = 'Not sent. Choose the file again.';
         keep(c, m);
       } else deliver(c, m);
     }
 }
 setInterval(() => st.online && resend(), 20_000);
+/** Its tick now. With internet a message is on its way at once; the clock is for one that has to wait. */
+export const tickOf = (m) => (!m.s && !m.late && !m.err && navigator.onLine && (st.online || Date.now() - began < 10_000) && !(m.file && !m.md?.stk) ? 1 : m.s ?? 0);
 export const tryAgain = (c, m) => (deliver(c, m), changed());
 
 export function send(c, text, md, file) {
-  const at = Math.max(Date.now(), (c.msgs.at(-1)?.at ?? 0) < Date.now() + 60_000 ? (c.msgs.at(-1)?.at ?? 0) + 1 : 0);
+  const last = c.msgs.at(-1)?.at ?? 0, at = Math.max(now(), last < now() + 60_000 ? last + 1 : 0);
   const m = { id: C.newId(), t: text, me: true, at, s: 0, ...(md ? { md, k: KIND[md.type] } : {}), ...(md?.dur ? { vs: md.dur } : {}), ...(c.dis > 0 ? { x: at + c.dis * 1000 } : {}) };
   if (file) m.file = file;
   if (c.archived) (c.archived = false), keep(c);
@@ -796,11 +842,11 @@ export function react(c, m, e) {
   gone ? delete m.r : (m.r = e);
   keep(c, m);
   changed();
-  post(c, C.newId(), { rx: { m: m.id, e: gone ? '' : e }, ts: Date.now() }, !!c.gid || gone).catch(() => {});
+  post(c, C.newId(), { rx: { m: m.id, e: gone ? '' : e }, ts: now() }, !!c.gid || gone).catch(() => {});
 }
-export const young = (m) => m.me && !m.dl && m.s > 0 && Date.now() - m.at < 5 * 60_000;
+export const young = (m) => m.me && !m.dl && m.s > 0 && now() - m.at < 5 * 60_000;
 export async function edit(c, m, t) {
-  await post(c, C.newId(), { edit: { id: m.id, t }, ts: Date.now() }, true);
+  await post(c, C.newId(), { edit: { id: m.id, t }, ts: now() }, true);
   m.t = t;
   m.md = { ...m.md, ed: true };
   keep(c, m);
@@ -808,7 +854,7 @@ export async function edit(c, m, t) {
 }
 export async function deleteForAll(c, m) {
   const media = m.md?.id;
-  await post(c, C.newId(), { del: m.id, ts: Date.now() }, true);
+  await post(c, C.newId(), { del: m.id, ts: now() }, true);
   await again(() => api('POST', '/v1/messages/recall', { msgId: m.id, ...(c.gid ? { group: c.gid } : { to: [c.peer] }), media: media ? [media] : [] }));
   wipe(m);
   keep(c, m);
@@ -821,7 +867,7 @@ export function giveUp(c, m) {
 
 // Messages that disappear do so here too.
 setInterval(() => {
-  const t = Date.now();
+  const t = now();
   let n = 0;
   for (const c of st.chats.values())
     for (const m of c.msgs.filter((m) => m.x && m.x < t)) n++, drop(c, m);
@@ -838,7 +884,14 @@ export const typeOf = (md) => {
   if (SHOWN.test(t)) return t === 'audio/x-m4a' ? 'audio/mp4' : t;
   return { image: 'image/jpeg', video: 'video/mp4', voice: 'audio/mp4' }[md?.type] ?? 'application/octet-stream';
 };
-export const ready = (m) => files.get(m.id)?.url;
+export const ready = (m) => (m.md?.stk && built(m.md.bs)) || files.get(m.id)?.url;
+/** One of BAATLY's own stickers, which are here too. The name comes from someone else: only exactly this form. */
+const built = (f) => {
+  if (typeof f !== 'string' || f.length > 60) return null;
+  const at = /^\d\d_[a-z_]+_\d\.webp$/.test(f) ? 'still' : /^motion_\d\d?_\d\.webp$/.test(f) ? 'motion' : /^(baatu|lyra|together)_\d\d\.webp$/.test(f) ? 'duo' : null;
+  return at && `/stickers/${at}/${f}`;
+};
+export const stickerUrl = built;
 export function fetchFile(m) {
   if (files.has(m.id)) return Promise.resolve(files.get(m.id).url);
   if (coming.has(m.id)) return coming.get(m.id);
