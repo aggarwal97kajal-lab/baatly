@@ -6,6 +6,7 @@ import { ICONS } from './icons.js';
 import { qrcode } from './qrcode.js';
 
 const { st } = core;
+const desk = window.baatly; // in the desktop app
 const API_SITE = 'https://baatly-api.baatly.workers.dev';
 const app = document.getElementById('app');
 
@@ -102,6 +103,7 @@ function menu(at, items, top) {
 
 // ------------------------------------------------------------------ logging in
 const device = () => {
+  if (window.baatly) return 'BAATLY for Windows';
   const u = navigator.userAgent;
   const b = /Edg\//.test(u) ? 'Edge' : /OPR\//.test(u) ? 'Opera' : /Firefox\//.test(u) ? 'Firefox' : /Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : 'Browser';
   const o = /Windows/.test(u) ? 'Windows' : /Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iOS' : /Mac OS/.test(u) ? 'Mac' : /CrOS/.test(u) ? 'ChromeOS' : /Linux/.test(u) ? 'Linux' : '';
@@ -112,7 +114,7 @@ let turn = 0; // what is on screen now; whatever ran before stops
 
 async function newLink(extra) {
   const pair = await C.pair();
-  const l = await core.api('POST', '/v1/web/link', { pub: C.b64u(pair.pub), device: device(), ...(extra ? await extra(pair) : {}) });
+  const l = await core.api('POST', '/v1/web/link', { pub: C.b64u(pair.pub), device: device(), ...(window.baatly ? { spot: 'desktop' } : {}), ...(extra ? await extra(pair) : {}) });
   return { ...l, pair, dead: Date.now() + l.until };
 }
 /** Until the phone says yes. True when logged in. */
@@ -147,11 +149,15 @@ async function claim(l, mine) {
   return false;
 }
 
+const APP = 'https://github.com/aggarwal97kajal-lab/baatly/releases/download/desktop/BAATLY-Installer.exe';
+/** Really on Windows: a phone that asks for the desktop site says it is Linux. */
+const windows = !desk && (navigator.userAgentData ? navigator.userAgentData.platform === 'Windows' : /Windows NT/.test(navigator.userAgent));
 function frame(card) {
   return h('div.login', {},
-    h('div.top', {}, h('span', {}, logo(38), 'BAATLY Web'), h('button.link', { onclick: help }, 'Need help?')),
+    h('div.top', {}, h('span', {}, logo(38), desk ? 'BAATLY' : 'BAATLY Web'), h('button.link', { onclick: help }, 'Need help?')),
     h('div.mid', {},
-      h('div.duo', { 'aria-hidden': 'true' }, h('img', { src: '/img/baatu.webp', alt: '' }), h('img', { src: '/img/lyra.webp', alt: '' })),
+      h(`div.duo${windows ? '.s' : ''}`, { 'aria-hidden': 'true' }, h('img', { src: '/img/baatu.webp', alt: '' }), h('img', { src: '/img/lyra.webp', alt: '' })),
+      windows && h('div.get', {}, h('span', {}, icon('computer', 30)), h('div', {}, h('b', {}, 'Download BAATLY for Windows'), h('small', {}, 'Get calls and messages even with your browser closed.')), h('a.btn', { href: APP, onclick: () => toast('Downloading. Open the file when it is done.') }, 'Download', icon('download', 21))),
       h('main.card', {}, card),
       h('div.foot', {},
         h('div', {}, 'New to BAATLY? ', h('a', { href: `${API_SITE}/get`, rel: 'noopener' }, 'Get the app')),
@@ -164,7 +170,7 @@ function help() {
       h('li', {}, 'You need the latest BAATLY on your phone. Update it if you see no Linked devices in Settings.'),
       h('li', {}, "Your camera won't scan? Tap Link with phone number instead, on your phone and here."),
       h('li', {}, 'Calls ring here and on your phone. Allow the microphone and notifications when your browser asks.'),
-      h('li', {}, 'BAATLY works on one computer at a time. Linking a new one logs the old one out.'),
+      h('li', {}, 'BAATLY works in one browser and one desktop app at a time. Linking a new one logs the old one out.'),
       h('li', {}, 'Chats loading slowly? Keep BAATLY open on your phone until they are here.')),
     h('div.do', {}, h('button.btn', { onclick: () => d.close() }, 'OK')));
 }
@@ -188,7 +194,7 @@ function drawCode(text) {
   s.append(p);
   return s;
 }
-const stayBox = () => h('label.stay', {}, h('input', { type: 'checkbox', checked: stay, onchange: (e) => (stay = e.target.checked) }), h('span', {}, h('b', {}, 'Stay logged in on this browser'), h('small', {}, 'Turn this off on a shared computer')));
+const stayBox = () => h('label.stay', {}, h('input', { type: 'checkbox', checked: stay, onchange: (e) => (stay = e.target.checked) }), h('span', {}, h('b', {}, desk ? 'Stay logged in on this computer' : 'Stay logged in on this browser'), h('small', {}, 'Turn this off on a shared computer')));
 
 /** The QR code: a new one every 30 seconds, for a few minutes. */
 async function login(note) {
@@ -334,7 +340,7 @@ let due = false;
 function render() {
   if (due) return;
   due = true;
-  (document.hidden ? (f) => setTimeout(f, 60) : requestAnimationFrame)(() => {
+  (document.hidden || desk ? (f) => setTimeout(f, document.hasFocus() ? 16 : 60) : requestAnimationFrame)(() => {
     due = false;
     if (!st.me) return;
     if (!st.loaded) return void (loadBar?.isConnected || loading());
@@ -344,7 +350,47 @@ function render() {
     calls.draw();
     const n = [...st.chats.values()].filter((c) => c.unread > 0 && !c.hide && !c.archived && !muted(c)).length;
     document.title = n ? `(${n}) BAATLY Web` : 'BAATLY Web';
+    badge(n);
+    for (const id of told) st.chats.get(id)?.unread || (told.delete(id), calls.seenChat(id));
   });
+}
+/** The number on BAATLY's button in the taskbar. */
+let badged = 0;
+function badge(n) {
+  if (!desk || badged === n) return;
+  badged = n;
+  const k = h('canvas', { width: 32, height: 32 }), x = k.getContext('2d');
+  x.fillStyle = '#C93A2B';
+  x.beginPath();
+  x.arc(16, 16, 16, 0, 7);
+  x.fill();
+  x.fillStyle = '#fff';
+  x.font = `600 ${n > 9 ? 17 : 22}px Geist, sans-serif`;
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.fillText(n > 99 ? '99' : String(n), 16, 17);
+  desk.badge(n, k.toDataURL());
+}
+const told = new Set(); // chats with an alert that is still there
+/** A message came while BAATLY was not in front. */
+async function tellMe(c, m) {
+  if (!m || c.archived || muted(c) || c.hide) return;
+  const body = `${c.gid ? `${core.nameOf(m.f, c)}: ` : ''}${short(m, c)}`;
+  told.add(c.id);
+  if (!desk) return calls.alertMessage(c, c.name, body);
+  const url = core.face(c.gid ?? c.peer ?? c.id, c.pv, !!c.gid);
+  let pic = null;
+  if (url) {
+    try {
+      const i = new Image(), k = h('canvas', { width: 92, height: 92 });
+      i.src = url;
+      await i.decode();
+      const s = Math.min(i.naturalWidth, i.naturalHeight);
+      k.getContext('2d').drawImage(i, (i.naturalWidth - s) / 2, (i.naturalHeight - s) / 2, s, s, 0, 0, 92, 92);
+      pic = k.toDataURL('image/jpeg', 0.85);
+    } catch {}
+  }
+  if (c.unread) desk.alert({ id: m.id, chat: c.id, title: c.name, body, initials: c.initials, color: c.color, pic, reply: !core.canWrite(c) });
 }
 const muted = (c) => c.mute && (c.mute === true || c.mute === -1 || c.mute > core.now());
 
@@ -353,20 +399,54 @@ function build() {
   const list = h('div.list', {}), off = h('div.off', { hidden: true }, 'Connecting…');
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search chats', oninput: (e) => ((find = e.target.value.trim().toLowerCase()), render()) });
   const p = h('section.pane', { 'aria-label': 'Chat' });
-  const tip = h('div.tip', { hidden: true }, icon('call', 22), h('div', {}, h('b', {}, 'Answer calls on this computer'), h('small', {}, 'Get an alert when BAATLY is behind other windows'), h('p', {}, h('button.btn', { onclick: alertsOn }, 'Turn on'), h('button.link', { onclick: () => (calls.notNow(), render()) }, 'Not now'))));
+  const tip = h('div.tip', { hidden: true }, icon('call', 22), h('div', {}, h('b', {}, 'Get calls and messages here'), h('small', {}, 'An alert when BAATLY is behind other windows'), h('p', {}, h('button.btn', { onclick: alertsOn }, 'Turn on'), h('button.link', { onclick: () => (calls.notNow(), render()) }, 'Not now'))));
   const root = h('div.main', {},
     h('aside.side', {},
       h('header', {}, h('h1', {}, 'Chats'), h('div', {},
         h('button.icon', { 'aria-label': 'New chat', title: 'New chat', onclick: newChat }, icon('edit', 23)),
-        h('button.icon', { 'aria-label': 'Menu', title: 'Menu', onclick: (e) => menu(e.currentTarget, [calls.alerts() === 'on' ? [calls.hidesNames() ? 'visibility' : 'visibility_off', calls.hidesNames() ? 'Show names in call alerts' : 'Hide names in call alerts', () => (calls.hideNames(!calls.hidesNames()), toast(calls.hidesNames() ? 'Call alerts say only BAATLY now' : 'Call alerts show who is calling'))] : calls.alerts() === 'none' ? null : ['notifications', 'Turn on call alerts', alertsOn], ['lock', 'Privacy Policy', () => open(`${API_SITE}/privacy`, '_blank', 'noopener')], ['logout', 'Log out', logOut]]) }, icon('more_vert', 24)))),
+        h('button.icon', { 'aria-label': 'Menu', title: 'Menu', onclick: (e) => menu(e.currentTarget, [calls.alerts() === 'on' ? [calls.hidesNames() ? 'visibility' : 'visibility_off', calls.hidesNames() ? 'Show names in alerts' : 'Hide names in alerts', () => (calls.hideNames(!calls.hidesNames()), toast(calls.hidesNames() ? 'Alerts say only BAATLY now' : 'Alerts show names and messages'))] : desk ? ['computer', 'This computer', thisComputer] : calls.alerts() === 'none' ? null : ['notifications', 'Turn on alerts', alertsOn], ['lock', 'Privacy Policy', () => open(`${API_SITE}/privacy`, '_blank', 'noopener')], ['logout', 'Log out', logOut]]) }, icon('more_vert', 24)))),
       h('label.find', {}, icon('search', 21), search), off, tip, list), p);
   ui = { root, list, off, tip, pane: p, chat: undefined };
   app.replaceChildren(root);
 }
 async function alertsOn() {
-  if (calls.alerts() === 'off') return void dialog(h('h2', {}, 'Call alerts are blocked'), h('p', {}, 'Click the icon at the left of the address bar, set Notifications to Allow, then reload this page.'));
-  toast((await calls.allowAlerts()) ? 'Call alerts are on' : 'Call alerts are off');
+  if (calls.alerts() === 'off') return void dialog(h('h2', {}, 'Alerts are blocked'), h('p', {}, 'Click the icon at the left of the address bar, set Notifications to Allow, then reload this page.'));
+  toast((await calls.allowAlerts()) ? 'Alerts are on' : 'Alerts are off');
   render();
+}
+/** Settings of the desktop app on this computer. */
+async function thisComputer() {
+  let s = await desk.settings();
+  const list = h('div', {});
+  const row = (k, t, sub, on) => h('label.set', {}, h('span', {}, h('b', {}, t), h('small', {}, sub)), h('input', { type: 'checkbox', role: 'switch', checked: on, onchange: async (e) => {
+    if (k === 'lock' && e.target.checked) {
+      e.target.checked = false;
+      const pin = await newPin();
+      if (pin) (s = await desk.set('lock', pin)), toast('BAATLY locks after 5 minutes away');
+    } else s = await desk.set(k, e.target.checked);
+    draw();
+  } }));
+  const draw = () => list.replaceChildren(
+    row('startup', 'Start with Windows', 'BAATLY is ready when you log in', s.startup),
+    row('keep', 'Keep running when closed', 'Messages and calls still reach you', s.keep),
+    row('hideNames', 'Hide names in alerts', 'Good for a shared office', s.hideNames),
+    row('lock', 'Lock when you step away', 'Asks for a PIN after 5 minutes', s.lock));
+  draw();
+  const d = dialog(h('h2', {}, 'This computer'), list, h('p.ver', {}, `BAATLY for Windows ${s.version}. New versions install by themselves.`), h('div.do', {}, h('button.btn', { onclick: () => d.close() }, 'Done')));
+}
+function newPin() {
+  return new Promise((ok) => {
+    let pin = null;
+    const a = h('input.pin', { type: 'password', inputmode: 'numeric', maxlength: 8, placeholder: 'New PIN', 'aria-label': 'New PIN' }), b = h('input.pin', { type: 'password', inputmode: 'numeric', maxlength: 8, placeholder: 'Once more', 'aria-label': 'New PIN once more' }), bad = h('p.bad', { role: 'alert' });
+    const d = dialog(h('h2', {}, 'PIN for this computer'), h('p', {}, '4 to 8 digits. Forgot it later? Then you log out here and link this computer again.'), h('form', { onsubmit: (e) => {
+      e.preventDefault();
+      if (!/^\d{4,8}$/.test(a.value)) return (bad.textContent = 'Use 4 to 8 digits.'), a.focus();
+      if (a.value !== b.value) return (bad.textContent = 'The two are not the same.'), b.focus();
+      pin = a.value;
+      d.close();
+    } }, a, b, bad, h('div.do', {}, h('button.btn.soft', { type: 'button', onclick: () => d.close() }, 'Cancel'), h('button.btn', {}, 'Set PIN'))));
+    d.addEventListener('close', () => ok(pin));
+  });
 }
 async function logOut() {
   if (await ask('Log out of this computer?', 'Your chats are removed from this browser. They stay on your phone.', 'Log out')) core.out('me');
@@ -949,14 +1029,23 @@ addEventListener('keydown', (e) => {
 
 // ------------------------------------------------------------------ start
 calls.setup({
-  h, icon, avatar, toast, render,
+  h, icon, avatar, toast, render, message: tellMe,
+  openChat: (id) => st.chats.has(id) && !st.chats.get(id).hide && (openChat(id), render()),
   /** The chat with this person. */
   open: async (peer) => {
     const c = await core.chatWith(peer).catch(() => null);
     if (c && !c.hide) openChat(c.id), render();
   },
 });
+desk?.onOpen(({ chat }) => st.chats.has(chat) && (openChat(chat), render()));
+desk?.onReply(({ chat, text }) => {
+  const c = st.chats.get(chat);
+  if (!c || core.canWrite(c)) return;
+  core.send(c, text);
+  core.markRead(c);
+});
 core.listen(render, (reason) => {
+  told.clear();
   calls.drop();
   menuNow?.();
   document.querySelectorAll('dialog').forEach((d) => d.close());

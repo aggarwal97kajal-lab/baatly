@@ -21,7 +21,7 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
   String? _error;
   bool _busy = false;
 
-  Map<String, dynamic>? get _web => _list?.where((s) => s['kind'] == 'web').firstOrNull;
+  List<Map<String, dynamic>> get _webs => [for (final s in _list ?? const <Map<String, dynamic>>[]) if (s['kind'] == 'web') s];
 
   @override
   void initState() {
@@ -36,12 +36,12 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
     super.dispose();
   }
 
-  bool _was = WebLink.instance.linked;
+  int _was = WebLink.instance.computers.length;
   void _changed() {
     if (!mounted) return;
     setState(() {});
-    if (_was != WebLink.instance.linked) _load();
-    _was = WebLink.instance.linked;
+    if (_was != WebLink.instance.computers.length) _load();
+    _was = WebLink.instance.computers.length;
   }
 
   Future<void> _load() async {
@@ -53,7 +53,7 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
         _error = null;
       });
       // Logged out while this phone wasn't looking.
-      if (_web == null) WebLink.instance.onGone();
+      WebLink.instance.only({for (final s in _webs) '${s['id']}'});
     } catch (e) {
       if (mounted) setState(() => _error = e is ApiException ? e.message : "Couldn't load your devices");
     }
@@ -71,13 +71,12 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
 
   Future<void> _link() async {
     final bar = ScaffoldMessenger.of(context), nav = Navigator.of(context);
-    final web = _web;
-    if (web != null) {
+    if (_webs.length > 1) {
       final ok = await showDialog<bool>(
         context: context,
         builder: (d) => AlertDialog(
           title: const Text('Link another computer?'),
-          content: Text('BAATLY works on one computer at a time. This will log out ${_name(web)}.'),
+          content: const Text('BAATLY works in one browser and one desktop app at a time. A new browser logs out the old browser, a new desktop app the old one.'),
           actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')), TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Continue'))],
         ),
       );
@@ -127,7 +126,7 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
     final bar = ScaffoldMessenger.of(context);
     try {
       await Api.instance.request('DELETE', '/v1/me/sessions/${s['id']}');
-      WebLink.instance.onGone();
+      WebLink.instance.onGone('${s['id']}');
       bar.showSnackBar(SnackBar(content: Text('${_name(s)} is logged out')));
     } catch (e) {
       bar.showSnackBar(SnackBar(content: Text(e is ApiException ? e.message : "Couldn't log out. Check your internet.")));
@@ -135,54 +134,15 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
     await _load();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final bc = context.bc;
-    final web = _web, part = WebLink.instance.syncing;
-    return Scaffold(
-      backgroundColor: bc.bg,
-      appBar: AppBar(title: const Text('Linked devices')),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
-          if (web == null)
-            ExcludeSemantics(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 6, bottom: 8),
-                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Image.asset('assets/brand/baatu.webp', height: 128), Transform.translate(offset: const Offset(-10, 0), child: Image.asset('assets/brand/lyra.webp', height: 120))]),
-              ),
-            ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(14, 6, 14, web == null ? 22 : 18),
-            child: Text(
-              web == null ? 'Use BAATLY on a computer. Open ${WebLink.site} there, then link it here.' : 'You can log your computer out from here any time.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 16, height: 1.45, color: bc.muted),
-            ),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
-            onPressed: _busy || (_list == null && _error == null) ? null : _link,
-            child: Text(web == null ? 'Link a device' : 'Link another one instead'),
-          ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 30),
-              child: EmptyState(icon: Icons.cloud_off_rounded, title: _error!, hint: 'Check your internet.', action: 'Try again', onAction: _load),
-            )
-          else if (web != null) ...[
-            Padding(padding: const EdgeInsets.fromLTRB(6, 28, 6, 10), child: Text('Linked now', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: bc.muted))),
-            Material(
-              color: bc.surface,
-              borderRadius: BorderRadius.circular(26),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
+  Widget _row(Map<String, dynamic> web) {
+    final bc = context.bc, part = WebLink.instance.syncing('${web['id']}');
+    return InkWell(
                 onTap: () => _more(web),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
                   child: Column(children: [
                     Row(children: [
-                      Container(width: 48, height: 48, decoration: BoxDecoration(color: bc.raised, borderRadius: BorderRadius.circular(15)), child: Icon(Icons.laptop_windows_rounded, size: 25, color: context.primary)),
+                      Container(width: 48, height: 48, decoration: BoxDecoration(color: bc.raised, borderRadius: BorderRadius.circular(15)), child: Icon(web['spot'] == 'desktop' ? Icons.desktop_windows_rounded : Icons.laptop_windows_rounded, size: 25, color: context.primary)),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -200,7 +160,51 @@ class _LinkedDevicesScreenState extends State<LinkedDevicesScreen> {
                     ],
                   ]),
                 ),
+              );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bc = context.bc;
+    final webs = _webs;
+    return Scaffold(
+      backgroundColor: bc.bg,
+      appBar: AppBar(title: const Text('Linked devices')),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+          if (webs.isEmpty)
+            ExcludeSemantics(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 8),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Image.asset('assets/brand/baatu.webp', height: 128), Transform.translate(offset: const Offset(-10, 0), child: Image.asset('assets/brand/lyra.webp', height: 120))]),
               ),
+            ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(14, 6, 14, webs.isEmpty ? 22 : 18),
+            child: Text(
+              webs.isEmpty ? 'Use BAATLY on a computer. Open ${WebLink.site} there, then link it here.' : 'One browser and the desktop app can be linked at the same time. Log them out from here any time.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16, height: 1.45, color: bc.muted),
+            ),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54)),
+            onPressed: _busy || (_list == null && _error == null) ? null : _link,
+            child: Text(webs.isEmpty ? 'Link a device' : 'Link another device'),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 30),
+              child: EmptyState(icon: Icons.cloud_off_rounded, title: _error!, hint: 'Check your internet.', action: 'Try again', onAction: _load),
+            )
+          else if (webs.isNotEmpty) ...[
+            Padding(padding: const EdgeInsets.fromLTRB(6, 28, 6, 10), child: Text('Linked now', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: bc.muted))),
+            Material(
+              color: bc.surface,
+              borderRadius: BorderRadius.circular(26),
+              clipBehavior: Clip.antiAlias,
+              child: Column(children: [for (final web in webs) _row(web)]),
             ),
           ],
           Padding(

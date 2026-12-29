@@ -93,7 +93,10 @@ export class UserHub extends DurableObject<Env> {
     if (url.pathname === '/push') {
       const body = await req.text();
       let n = 0;
+      const to = url.searchParams.get('to'), but = url.searchParams.get('but');
       for (const ws of this.openSockets(undefined, url.searchParams.get('only'))) {
+        const tags = to || but ? this.ctx.getTags(ws) : [];
+        if ((to && !tags.includes(to)) || (but && tags.includes(but))) continue;
         try {
           ws.send(body);
           if (!this.isWeb(ws)) n++;

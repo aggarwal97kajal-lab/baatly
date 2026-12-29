@@ -41,6 +41,13 @@ void main() {
     print('VEC${jsonEncode({'sealed': sealed, 'eph': b64u(ephPub), 'box': b64u([...box.nonce, ...box.cipherText, ...box.mac.bytes]), 'blob': b64u(blob)})}VEC');
   });
 
+  test('a computer linked before there could be two is still known', () {
+    final old = LinkedComputer.fromJson({'d': 'Chrome on Windows', 'k': base64Encode([1, 2, 3]), 'n': 2, 'of': 4, 'at': 99});
+    expect([old.id, old.device, old.desktop, old.key, old.syncing, old.done, old.until], ['', 'Chrome on Windows', false, [1, 2, 3], 0.5, false, 99]);
+    final now = LinkedComputer.fromJson(jsonDecode(jsonEncode(LinkedComputer('s1', 'BAATLY for Windows', true, [9], next: 4, total: 4, until: 5).toJson())) as Map<String, dynamic>);
+    expect([now.id, now.desktop, now.done, now.syncing], ['s1', true, true, null]);
+  });
+
   test('only codes of BAATLY Web are taken', () {
     final pub = 'A' * 43;
     expect(WebLink.parseQr('baatly-web:1:abcdefgh1234:$pub'), ('abcdefgh1234', pub));

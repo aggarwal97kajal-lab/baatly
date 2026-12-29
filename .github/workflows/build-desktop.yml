@@ -1,0 +1,84 @@
+name: Build desktop
+
+on:
+  push:
+    branches: [main, desktop-test]
+    paths: ["desktop/**", ".github/workflows/build-desktop.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - name: Build the installer
+        run: |
+          npm version --no-git-tag-version 1.0.${{ github.run_number }}
+          npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      # As a person would: install it, open it, look at it.
+      - name: Install and open it
+        shell: pwsh
+        run: |
+          Get-Item dist/BAATLY-Installer.exe | Format-List Name, Length
+          $t = Measure-Command { Start-Process dist/BAATLY-Installer.exe -ArgumentList '/S' -Wait }
+          "Installed in $($t.TotalSeconds) s"
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter BAATLY.exe | Select-Object -First 1
+          if (-not $exe) { throw 'BAATLY.exe is not there' }
+          $exe.FullName
+          Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter BAATLY.lnk
+          if (-not (Test-Path "$([Environment]::GetFolderPath('Desktop'))/BAATLY.lnk")) { throw 'no shortcut on the desktop' }
+          Start-Process $exe.FullName
+          Start-Sleep 20
+          $p = Get-Process BAATLY -ErrorAction SilentlyContinue
+          if (-not $p) { throw 'BAATLY is not running' }
+          "Memory: $([int](($p | Measure-Object WorkingSet64 -Sum).Sum / 1MB)) MB"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+          $i.Save("$pwd/dist/open.png")
+          "Title: " + ($p | Where-Object MainWindowTitle | Select-Object -First 1).MainWindowTitle
+          $run = Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Run'
+          $run.PSObject.Properties | Where-Object { $_.Value -like '*BAATLY*' } | ForEach-Object { "Starts with Windows: $($_.Value)" }
+          # Opened again: the same one, not a second.
+          $n = (Get-Process BAATLY | Where-Object MainWindowTitle).Count
+          Start-Process $exe.FullName; Start-Sleep 5
+          if ((Get-Process BAATLY | Where-Object MainWindowTitle).Count -gt $n) { throw 'it opened twice' }
+          Get-Process BAATLY | Stop-Process -Force
+      - name: Keep the picture of it (trial runs only)
+        if: always() && github.ref != 'refs/heads/main'
+        shell: bash
+        run: |
+          mkdir ../shot && cp dist/open.png ../shot/ && cd ../shot && git init -q && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Picture"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/desktop-shot
+      # One place that never changes: the website links to it, and the app looks there for a newer one.
+      # Never the "latest" release: that is the phone app's.
+      - name: Publish
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view desktop >/dev/null 2>&1 || gh release create desktop --latest=false --title "BAATLY for Windows" --notes "Download BAATLY-Installer.exe and open it."
+          gh release upload desktop dist/BAATLY-Installer.exe dist/BAATLY-Installer.exe.blockmap --clobber
+          gh release upload desktop dist/latest.yml --clobber
