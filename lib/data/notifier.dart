@@ -20,6 +20,7 @@ import 'bubble_lines.dart';
 import 'call_about.dart';
 import 'models.dart';
 import 'e2e.dart';
+import '../theme/app_theme.dart' show readTickOn;
 import '../theme/palettes.dart';
 import '../widgets/common.dart' show avatarShades;
 
@@ -1122,7 +1123,7 @@ class Notifier {
         'line': sf.line.toARGB32(),
         'accent': pal.main(dark).toARGB32(),
         'onAccent': pal.onMain(dark).toARGB32(),
-        'readTick': (pal.main(dark).computeLuminance() > 0.5 ? const Color(0xFF1677D8) : const Color(0xFF9FDCFF)).toARGB32(),
+        'readTick': readTickOn(pal.main(dark)).toARGB32(),
       },
     });
   }

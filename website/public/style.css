@@ -143,7 +143,8 @@ button.older:hover{text-decoration:underline;text-underline-offset:3px}
 .txt a{color:inherit;font-weight:400;text-decoration:underline;text-underline-offset:3px}
 .b footer{float:right;margin:5px 0 0 12px;font-size:12.5px;opacity:.72;display:flex;align-items:center;gap:4px;position:relative;top:3px;font-variant-numeric:tabular-nums}
 .me footer{opacity:.88}
-.me footer .read{color:#FFD9A8}
+.read{color:#1F8FEA}
+.me footer .read{color:var(--seen,#4FC3FF)}
 .q{border-left:3px solid currentColor;border-radius:9px;background:color-mix(in srgb,currentColor 9%,transparent);padding:6px 11px;font-size:14.5px;margin:1px 0 6px;max-height:64px;overflow:hidden}
 .q b{display:block;font-weight:600}
 .gone,.phone{opacity:.8;font-style:italic}

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../../data/app_state.dart';
 import '../../data/group_calls.dart';
 import '../../data/messenger.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/common.dart';
 import 'add_to_call.dart';
 import 'reactions.dart';
 
@@ -164,8 +166,6 @@ class _Tile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Mitti.avatarColors[id.length % Mitti.avatarColors.length];
-    final initials = Messenger.initialsOf(name);
     return ClipRRect(
       borderRadius: BorderRadius.circular(26),
       child: Stack(fit: StackFit.expand, children: [
@@ -175,11 +175,7 @@ class _Tile extends StatelessWidget {
         else ...[
           if (audio != null) Opacity(opacity: 0, child: RTCVideoView(audio!)),
           Center(
-            child: CircleAvatar(
-              radius: 38,
-              backgroundColor: color,
-              child: Text(initials, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w700)),
-            ),
+            child: Avatar(initials: Messenger.initialsOf(name), colorIndex: id.length % 7, photo: id == 'me' ? AppState.instance.myPhoto : Messenger.instance.photoOf(id), size: 84),
           ),
         ],
         if (talking && !muted) DecoratedBox(decoration: BoxDecoration(border: Border.all(color: const Color(0xFF8FD6A6), width: 3), borderRadius: BorderRadius.circular(26))),

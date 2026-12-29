@@ -1,5 +1,7 @@
 import 'package:baatly/data/models.dart';
+import 'package:baatly/theme/app_theme.dart';
 import 'package:baatly/widgets/common.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -17,5 +19,11 @@ void main() {
     // A photo on its way up, and one that can still be taken back.
     expect(tickOf(m(kind: MsgKind.image, md: {'type': 'image'})), MsgStatus.sending);
     expect(tickOf(m(md: {'un': 1})), MsgStatus.sending);
+  });
+
+  test('A read tick looks blue on every bubble', () {
+    for (final (c, want) in [(0xFFC8553D, 0xFF4FC3FF), (0xFFFFFFFF, 0xFF1677D8), (0xFF1F5FBF, 0xFF9FDCFF)]) {
+      expect(readTickOn(Color(c)), Color(want));
+    }
   });
 }

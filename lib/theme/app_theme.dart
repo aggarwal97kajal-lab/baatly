@@ -180,6 +180,9 @@ class AppTheme {
   }
 }
 
+/// The blue of read ticks on a bubble of this colour. On a blue bubble it is a lighter one.
+Color readTickOn(Color bubble) => bubble.computeLuminance() > 0.5 ? const Color(0xFF1677D8) : bubble.b > bubble.r ? const Color(0xFF9FDCFF) : const Color(0xFF4FC3FF);
+
 /// Extra brand colours not covered by Material's ColorScheme.
 @immutable
 class BaatlyColors extends ThemeExtension<BaatlyColors> {
@@ -205,7 +208,7 @@ class BaatlyColors extends ThemeExtension<BaatlyColors> {
   Gradient get brand => accentGradient ?? LinearGradient(colors: [outBubble, outBubble]);
   Color get onBrand => onOutBubble;
   /// Read ticks on my bubble.
-  Color get readTick => outBubble.computeLuminance() > 0.5 ? const Color(0xFF1677D8) : const Color(0xFF9FDCFF);
+  Color get readTick => readTickOn(outBubble);
   /// Floating things: menus, the tab bar, round buttons.
   Color get glass => menu.withOpacity(bg.computeLuminance() < 0.5 ? 0.82 : 0.9);
   /// Round buttons and tiles on a dark screen: a little light from above.
