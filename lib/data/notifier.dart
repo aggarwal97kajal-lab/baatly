@@ -1305,7 +1305,10 @@ class Notifier {
         // A group call goes on for the others: only my own devices stop ringing.
         try {
           await Api.instance.load();
-          if (call.startsWith('grp-')) return void await Api.instance.request('POST', '/v1/gcalls/$call/decline');
+          if (call.startsWith('grp-')) {
+            await Api.instance.request('POST', '/v1/gcalls/$call/decline');
+            return;
+          }
           await Api.instance.request('POST', '/v1/calls/$call/signal', {'action': 'reject'});
         } catch (_) {}
         return;
