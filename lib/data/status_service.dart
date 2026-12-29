@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,6 +15,7 @@ import 'e2e.dart';
 import 'messenger.dart';
 import 'media.dart';
 import 'models.dart';
+import 'story_film.dart';
 
 /// Real status updates, end-to-end encrypted.
 ///
@@ -58,6 +60,18 @@ class StatusService {
   }
 
   Future<Map<String, dynamic>> _payload(StatusSlide st) async {
+    if (st.isVideo) {
+      return {
+        'type': 'video',
+        // Versions before video stories show these words.
+        'text': 'Video story. Update BAATLY to watch it.',
+        'bg': 0xFFC8553D,
+        'caption': st.caption ?? '',
+        'img': base64Encode(await File(st.imagePath!).readAsBytes()),
+        'v': st.video,
+        if (st.reshared) 'rs': true,
+      };
+    }
     if (st.isPhoto) {
       final bytes = await MediaFiles.photoBytes(st.imagePath!);
       return {'type': 'photo', 'caption': st.caption ?? '', 'img': base64Encode(bytes), if (st.reshared) 'rs': true};
@@ -77,6 +91,7 @@ class StatusService {
         final key = Messenger.instance.keyOf(u);
         if (key != null) audience.putIfAbsent(u, () => key);
       }
+      if (st.isVideo) await StoryFilm.send(st);
       final payload = await _payload(st);
       if (st.audioPath != null && st.audio != null) {
         // The song goes to media storage (encrypted with its own key); the status carries the key.
@@ -93,14 +108,17 @@ class StatusService {
       for (final e in audience.entries) {
         keys[e.key] = await E2E.instance.seal(k, e.value);
       }
+      if (!_s.myStatuses.contains(st)) return; // deleted while it was on its way
       final d = await Api.instance.request('POST', '/v1/status', {
         'body': base64Encode(blob),
         'keys': keys,
         'allowShare': _s.statusAllowSharing,
         if (st.mentions.isNotEmpty) 'mentions': st.mentions.toList(),
         if (st.reshareOf != null) 'reshareOf': st.reshareOf,
+        if (st.isVideo) 'media': st.video!['id'],
       });
       st.remoteId = d['id'] as String;
+      if (!_s.myStatuses.contains(st)) return unawaited(delete(st));
       unawaited(HapticFeedback.vibrate());
       unawaited(_keep());
       lastError = null;
@@ -113,6 +131,7 @@ class StatusService {
       st.failed = true;
       lastError = "Couldn't post your story. ($e)";
     } finally {
+      st.progress.value = null;
       st.uploading = false;
       _s.changed();
     }
@@ -139,10 +158,11 @@ class StatusService {
       final clear = await E2E.instance.unlock(base64Decode(d['body'] as String), key);
       final p = jsonDecode(utf8.decode(clear)) as Map<String, dynamic>;
       final StatusSlide slide;
-      if (p['type'] == 'photo') {
+      final film = p['type'] == 'video' ? StoryFilm.read(p['v']) : null;
+      if (p['type'] == 'photo' || film != null) {
         final f = await _file(id);
         if (!await f.exists()) await f.writeAsBytes(base64Decode(p['img'] as String), flush: true);
-        slide = StatusSlide.photo(f.path, caption: p['caption'] as String?, at: at, remoteId: id);
+        slide = StatusSlide.photo(f.path, caption: p['caption'] as String?, at: at, remoteId: id)..video = film;
       } else {
         slide = StatusSlide.text(p['text'] as String? ?? '', (p['bg'] as int?) ?? 0xFFC8553D, at: at, remoteId: id);
       }
@@ -342,6 +362,7 @@ class StatusService {
       _s.useRealStatuses(items, mergeMine(myList, before, _s.myStatuses));
       _answered = true;
       unawaited(_keep());
+      unawaited(_films());
       for (final owner in byOwner.keys) {
         unawaited(Messenger.instance.ensurePeer(owner));
       }
@@ -349,6 +370,25 @@ class StatusService {
     } on ApiException catch (e) {
       lastError = e.message;
     } catch (_) {}
+  }
+
+  bool _fetching = false;
+
+  /// On Wi-Fi, the next films are here before anyone opens them.
+  Future<void> _films() async {
+    if (_fetching) return;
+    _fetching = true;
+    try {
+      await StoryFilm.sweep();
+      final want = [for (final i in _s.statuses) if (!_s.hiddenStatus.contains(i.ownerId)) ...i.slides.where((x) => x.isVideo && !x.seen).take(2)].take(6).toList();
+      if (want.isEmpty || !(await Connectivity().checkConnectivity()).contains(ConnectivityResult.wifi)) return;
+      for (final x in want) {
+        await StoryFilm.file(x);
+      }
+    } catch (_) {
+    } finally {
+      _fetching = false;
+    }
   }
 
   /// My stories after a refresh. [server]: what it had when asked. [before]: those of mine it had then, [now]: my list now.
@@ -421,17 +461,27 @@ class StatusService {
   }
 
   /// Puts a story I'm mentioned in into my own.
-  Future<void> reshare(StatusSlide st, {String caption = ''}) async {
+  /// False: its video didn't come down.
+  Future<bool> reshare(StatusSlide st, {String caption = ''}) async {
     final mine = st.isPhoto ? StatusSlide.photo(st.imagePath, caption: caption) : StatusSlide.text(st.text, st.bg);
     mine
       ..reshared = true
       ..reshareOf = st.remoteId;
+    if (st.isVideo) {
+      final film = await StoryFilm.file(st);
+      if (film == null) return false;
+      // My own copy, with a key of its own: theirs goes when their story goes.
+      mine
+        ..videoPath = film
+        ..video = {'dur': st.video!['dur'], 'w': st.video!['w'], 'h': st.video!['h'], 'ready': true};
+    }
     final song = st.audio == null ? null : await audioFile(st);
     if (song != null) {
       mine.audioPath = song;
       mine.audio = {'start': st.audio!['start'], 'dur': st.audio!['dur'], 'name': st.audio!['name']};
     }
     _s.addMyStatus(mine);
+    return true;
   }
 
   Timer? _soon;
@@ -515,7 +565,7 @@ class StatusService {
     final owner = item.ownerId;
     if (owner == null) return;
     final chat = Messenger.instance.chatWithUser(owner, item.name, '', null);
-    final what = st.isPhoto ? ((st.caption ?? '').isEmpty ? 'Photo' : st.caption!) : (st.text ?? '');
+    final what = st.isPhoto ? ((st.caption ?? '').isEmpty ? st.kindName : st.caption!) : (st.text ?? '');
     String? thumb;
     if (st.isPhoto && st.imagePath != null) thumb = await MediaFiles.preview(st.imagePath!, 160);
     Messenger.instance.send(chat, text, extra: {

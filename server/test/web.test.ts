@@ -283,4 +283,45 @@ describe('BAATLY Web', () => {
     expect((await call('DELETE', `/v1/groups/${g.id}/members/${a.id}`, undefined, w)).status).toBe(200);
     free();
   });
+
+  it('from a computer: status, channels and communities, with the same limits as on the phone', async () => {
+    free();
+    const [a, f] = [await login('9844400093', 'Asha'), await login('9844400094', 'Farid')];
+    const w = await link(a);
+    const ph = await open(a);
+    const id = (await call('POST', '/v1/status', { body: K, keys: { [a.id]: K, [f.id]: K } }, w)).id;
+    expect(id).toBeTruthy();
+    await wait(300);
+    expect(ph.got.some((x) => x.type === 'status' && x.id === id)).toBe(true);
+    expect((await call('GET', '/v1/status/feed', undefined, f)).statuses.map((x: { id: string }) => x.id)).toContain(id);
+    // Nobody deletes the status, the channel or the posts of someone else.
+    const theirs = (await call('POST', '/v1/status', { body: K, keys: { [f.id]: K, [a.id]: K } }, f)).id;
+    expect((await call('DELETE', `/v1/status/${theirs}`, undefined, w)).status).toBeGreaterThanOrEqual(400);
+    const ch = (await call('POST', '/v1/channels', { name: 'Farid talks', topic: 'news' }, f)).channel.id;
+    expect((await call('POST', `/v1/channels/${ch}/follow`, {}, w)).status).toBe(200);
+    expect((await call('POST', `/v1/channels/${ch}/posts`, { text: 'not mine' }, w)).status).toBeGreaterThanOrEqual(400);
+    expect((await call('DELETE', `/v1/channels/${ch}`, undefined, w)).status).toBeGreaterThanOrEqual(400);
+    expect((await call('GET', '/v1/communities', undefined, w)).status).toBe(200);
+    expect((await call('DELETE', `/v1/status/${id}`, undefined, w)).status).toBe(200);
+    await wait(300);
+    expect(ph.got.some((x) => x.type === 'status' && x.id === id && x.deleted)).toBe(true);
+    ph.w.close();
+    free();
+  });
+
+  it('a video status: the film goes with the status', async () => {
+    const [a, f] = [await login('9844400095', 'Asha'), await login('9844400096', 'Farid')];
+    const w = await link(a);
+    const up = async (u: { token: string }) => ((await (await fetch(`${B}/v1/media`, { method: 'POST', headers: { authorization: `Bearer ${u.token}` }, body: 'locked film' })).json()) as { id: string }).id;
+    const got = (id: string) => fetch(`${B}/v1/media/${id}`, { headers: { authorization: `Bearer ${f.token}` } }).then((r) => r.text().then(() => r.status));
+    const [mine, theirs] = [await up(w), await up(f)];
+    const keys = { [a.id]: K, [f.id]: K };
+    // Never someone else's file: deleting my status would delete it.
+    expect((await call('POST', '/v1/status', { body: K, keys, media: theirs }, w)).error).toBe('BAD_MEDIA');
+    const id = (await call('POST', '/v1/status', { body: K, keys, media: mine }, w)).id;
+    expect(await got(mine)).toBe(200);
+    expect((await call('DELETE', `/v1/status/${id}`, undefined, a)).status).toBe(200);
+    expect([await got(mine), await got(theirs)]).toEqual([404, 200]);
+    free();
+  });
 });

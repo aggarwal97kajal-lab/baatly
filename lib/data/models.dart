@@ -542,6 +542,13 @@ class StatusSlide {
   /// Song / audio clip on the status: {start, dur (ms), name, id?, k?}.
   Map<String, dynamic>? audio;
   String? audioPath;
+  /// A video story: [imagePath] is its first picture. {id, k, size, dur (ms), w, h}; before it is sent also which part.
+  Map<String, dynamic>? video;
+  String? videoPath;
+  bool get isVideo => video != null;
+  /// How far a film is on its way, 0..1.
+  final progress = ValueNotifier<double?>(null);
+  String get kindName => isVideo ? 'Video' : 'Photo';
   /// Own updates: people to tell in their chat once it is posted.
   Set<String> mentions = {};
   bool uploading = false;
@@ -580,6 +587,7 @@ class StatusSlide {
         if (isPhoto) 'p': imagePath else ...{'t': text, 'bg': bg},
         if ((caption ?? '').isNotEmpty) 'c': caption,
         if (audio != null) 'au': audio,
+        if (isVideo) 'vi': video,
         if (reshared) 'rs': true,
         if (liked) 'l': true,
         if (mentionsMe) 'm': true,
@@ -595,6 +603,7 @@ class StatusSlide {
     final st = j['p'] is String ? StatusSlide.photo(j['p'] as String, caption: j['c'] as String?, at: at, remoteId: id) : StatusSlide.text(j['t'] as String? ?? '', (j['bg'] as int?) ?? 0xFFC8553D, at: at, remoteId: id);
     return st
       ..audio = (j['au'] as Map?)?.cast<String, dynamic>()
+      ..video = (j['vi'] as Map?)?.cast<String, dynamic>()
       ..reshared = j['rs'] == true
       ..liked = j['l'] == true
       ..mentionsMe = j['m'] == true

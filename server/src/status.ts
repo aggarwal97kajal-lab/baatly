@@ -2,6 +2,7 @@ import { facesFor, numbersFor, shownName } from './privacy';
 import { push } from './chat';
 import { pushConfigured } from './fcm';
 import { enqueue } from './jobs';
+import { dropMedia } from './media';
 import { blocked, limit } from './safety';
 import { Env, HttpError, json, now, randomId, readJson } from './util';
 
@@ -17,7 +18,7 @@ export async function statusRoute(c: Ctx, me: Me, m: string, p: string): Promise
   const t = now();
 
   if (m === 'POST' && p === '/v1/status') {
-    const b = await readJson<{ body: string; keys: Record<string, string>; allowShare?: boolean; mentions?: string[]; reshareOf?: string }>(c.req);
+    const b = await readJson<{ body: string; keys: Record<string, string>; allowShare?: boolean; mentions?: string[]; reshareOf?: string; media?: string }>(c.req);
     const body = String(b.body ?? '');
     if (!body) throw new HttpError(400, 'BAD_STATUS');
     if (body.length > MAX_BODY) throw new HttpError(413, 'STATUS_TOO_LARGE', 'This photo is too large. Try a smaller one.');
@@ -27,6 +28,9 @@ export async function statusRoute(c: Ctx, me: Me, m: string, p: string): Promise
     for (const kv of all) if (kv[0] === me.id || !(await blocked(env, me.id, kv[0]))) keys.push(kv);
     if (!keys.some(([v]) => v === me.id)) throw new HttpError(400, 'OWNER_KEY_MISSING');
     if (keys.length > MAX_VIEWERS + 1) throw new HttpError(400, 'TOO_MANY_VIEWERS');
+    // The film of a video status, which this person uploaded just before.
+    const film = b.media ? String(b.media) : null;
+    if (film && !(await env.DB.prepare('SELECT 1 FROM media WHERE id = ? AND owner_id = ?').bind(film, me.id).first())) throw new HttpError(400, 'BAD_MEDIA', "The video didn't arrive. Please try again.");
     // Someone else's story in mine: only when they mentioned me and allow sharing.
     const from = b.reshareOf ? String(b.reshareOf) : '';
     let source: { owner_id: string } | null = null;
@@ -41,13 +45,14 @@ export async function statusRoute(c: Ctx, me: Me, m: string, p: string): Promise
     const mentioned = new Set((Array.isArray(b.mentions) ? b.mentions : []).map(String));
     const id = randomId();
     const stmts = [
-      env.DB.prepare('INSERT INTO statuses (id, owner_id, body, allow_share, created_at, expires_at) VALUES (?,?,?,?,?,?)').bind(
+      env.DB.prepare('INSERT INTO statuses (id, owner_id, body, allow_share, created_at, expires_at, media) VALUES (?,?,?,?,?,?,?)').bind(
         id,
         me.id,
         body,
         b.allowShare === false ? 0 : 1,
         t,
         t + TTL,
+        film,
       ),
     ];
     for (const [viewer, sealed] of keys) {
@@ -172,11 +177,13 @@ export async function deleteStatuses(env: Env, ids: string[]) {
   for (let i = 0; i < ids.length; i += 30) {
     const chunk = ids.slice(i, i + 30);
     const q = chunk.map(() => '?').join(',');
+    const films = await env.DB.prepare(`SELECT media FROM statuses WHERE media IS NOT NULL AND id IN (${q})`).bind(...chunk).all<{ media: string }>();
     await env.DB.batch([
       env.DB.prepare(`DELETE FROM status_keys WHERE status_id IN (${q})`).bind(...chunk),
       env.DB.prepare(`DELETE FROM status_views WHERE status_id IN (${q})`).bind(...chunk),
       env.DB.prepare(`DELETE FROM statuses WHERE id IN (${q})`).bind(...chunk),
     ]);
+    await dropMedia(env, films.results.map((x) => x.media));
   }
 }
 
