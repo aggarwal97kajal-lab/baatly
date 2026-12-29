@@ -39,7 +39,7 @@ class _GroupCallScreenState extends State<GroupCallScreen> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: onTap, child: Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12))),
               ]);
 
           final tiles = <Widget>[
