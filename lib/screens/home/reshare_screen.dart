@@ -31,8 +31,11 @@ class _ReshareScreenState extends State<ReshareScreen> {
   Future<void> _post() async {
     if (_busy) return;
     setState(() => _busy = true);
-    await StatusService.instance.reshare(widget.slide, caption: _caption.text.trim());
-    if (mounted) Navigator.pop(context, true);
+    final ok = await StatusService.instance.reshare(widget.slide, caption: _caption.text.trim());
+    if (!mounted) return;
+    if (ok) return Navigator.pop(context, true);
+    setState(() => _busy = false);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Couldn't load the video. Check your internet and try again.")));
   }
 
   @override
@@ -55,6 +58,7 @@ class _ReshareScreenState extends State<ReshareScreen> {
                   ),
                   const ColoredBox(color: Color(0x59000000)),
                   Image.file(File(st.imagePath!), fit: BoxFit.contain, filterQuality: FilterQuality.high),
+                  if (st.isVideo) const Center(child: Icon(Icons.play_circle_fill_rounded, size: 72, color: Colors.white70)),
                 ] else
                   Container(
                     decoration: BoxDecoration(gradient: storyGradient(Color(st.bg))),

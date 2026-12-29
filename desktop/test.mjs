@@ -1,7 +1,8 @@
 // The desktop app for real, against a server and a website running here (see website/test/calls.mjs).
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Phone, wait } from '../website/test/phone.mjs';
@@ -46,6 +47,23 @@ try {
   await me.history(0, 1, { v: 1, me: { id: me.id, name: 'Suraj' }, rr: true, people: { [rak.id]: 'Rakesh' }, chats: [chat] });
   await page.locator('.row', { hasText: 'Rakesh' }).waitFor();
   assert.deepEqual(await page.evaluate(() => [typeof require, typeof process, Object.keys(window.baatly).length > 5]), ['undefined', 'undefined', true]);
+
+  step('A video for a status, as phones record it: made small here, without the place');
+  const clip = path.join(data, 'clip.mp4');
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=30:d=8', '-f', 'lavfi', '-i', 'sine=d=8:r=48000', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', '-c:a', 'aac', '-metadata', 'location=+28.6139+077.2090/', clip]);
+  await page.evaluate(() => document.body.append(Object.assign(document.createElement('input'), { type: 'file', id: 'clip', hidden: true })));
+  await page.locator('#clip').setInputFiles(clip);
+  const out = await page.evaluate(async () => {
+    const { small } = await import('/js/film.js'), t = Date.now(), seen = [];
+    const b = await small({ file: document.querySelector('#clip').files[0], from: 2, to: 6, all: 8, w: 1920, h: 1080 }, (n) => seen.push(n));
+    document.querySelector('#clip').remove();
+    return { type: b.type, ms: Date.now() - t, seen: seen.length, b64: await new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(b); }) };
+  });
+  const film = Buffer.from(out.b64, 'base64');
+  writeFileSync(`${clip}.out`, film);
+  const info = JSON.parse(execFileSync('ffprobe', ['-loglevel', 'error', '-show_streams', '-show_format', '-of', 'json', `${clip}.out`]));
+  console.log('  ', out.type, info.streams.map((x) => `${x.codec_name} ${x.width ?? ''}`).join(', '), info.format.duration, 's', film.length, 'bytes in', out.ms, 'ms');
+  assert.ok(out.seen > 1 && !film.includes('28.6139') && Math.abs(info.format.duration - 4) < 0.4 && info.streams.length === 2);
 
   step('Closed: it stays, and says so once');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'BAATLY' && w.isResizable()).close());

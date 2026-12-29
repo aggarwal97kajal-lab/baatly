@@ -130,6 +130,13 @@ export async function deleteOwnMedia(env: Env, me: string, ids: string[]) {
   return mine.length;
 }
 
+/** These files are not needed any more. */
+export async function dropMedia(env: Env, ids: string[]) {
+  if (!env.MEDIA || !ids.length) return;
+  await remove(env, ids);
+  await env.DB.prepare(`DELETE FROM media WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).run();
+}
+
 /** Daily-ish cleanup: drop ciphertext older than 30 days. */
 export async function expireMedia(env: Env) {
   if (!env.MEDIA) return;

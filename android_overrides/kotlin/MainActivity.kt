@@ -2,6 +2,7 @@ package app.baatly.baatly
 
 import android.content.Intent
 import android.os.Build
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -11,6 +12,10 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "baatly/privacy").setMethodCallHandler { call, result ->
+            if (call.method == "awake") {
+                if (call.arguments == true) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                return@setMethodCallHandler result.success(true)
+            }
             if (call.method != "hideInRecents") return@setMethodCallHandler result.notImplemented()
             if (Build.VERSION.SDK_INT < 33) return@setMethodCallHandler result.success(false)
             setRecentsScreenshotEnabled(call.arguments != true)

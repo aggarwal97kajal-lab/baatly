@@ -308,4 +308,20 @@ describe('BAATLY Web', () => {
     ph.w.close();
     free();
   });
+
+  it('a video status: the film goes with the status', async () => {
+    const [a, f] = [await login('9844400095', 'Asha'), await login('9844400096', 'Farid')];
+    const w = await link(a);
+    const up = async (u: { token: string }) => ((await (await fetch(`${B}/v1/media`, { method: 'POST', headers: { authorization: `Bearer ${u.token}` }, body: 'locked film' })).json()) as { id: string }).id;
+    const got = (id: string) => fetch(`${B}/v1/media/${id}`, { headers: { authorization: `Bearer ${f.token}` } }).then((r) => r.text().then(() => r.status));
+    const [mine, theirs] = [await up(w), await up(f)];
+    const keys = { [a.id]: K, [f.id]: K };
+    // Never someone else's file: deleting my status would delete it.
+    expect((await call('POST', '/v1/status', { body: K, keys, media: theirs }, w)).error).toBe('BAD_MEDIA');
+    const id = (await call('POST', '/v1/status', { body: K, keys, media: mine }, w)).id;
+    expect(await got(mine)).toBe(200);
+    expect((await call('DELETE', `/v1/status/${id}`, undefined, a)).status).toBe(200);
+    expect([await got(mine), await got(theirs)]).toEqual([404, 200]);
+    free();
+  });
 });

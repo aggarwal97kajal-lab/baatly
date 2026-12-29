@@ -19,6 +19,9 @@ import '../../widgets/common.dart';
 import 'status_privacy_screen.dart';
 import 'status_audio.dart';
 import '../../data/status_service.dart';
+import '../../data/story_film.dart';
+import 'package:video_player/video_player.dart';
+import 'status_video.dart';
 import '../../data/messenger.dart';
 import '../../data/channels.dart';
 import '../../config.dart';
@@ -61,7 +64,7 @@ class StatusTab extends StatelessWidget {
                   tooltip: 'Text story',
                   onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TextStatusScreen())),
                 ),
-                RoundIconButton(icon: Icons.photo_camera_rounded, tooltip: 'Photo story', strong: true, onTap: () => pickPhotoStatus(context)),
+                RoundIconButton(icon: Icons.photo_camera_rounded, tooltip: 'Photo or video story', strong: true, onTap: () => pickPhotoStatus(context)),
               ]),
               const SizedBox(height: 20),
               SizedBox(
@@ -170,7 +173,9 @@ class _StoryArt extends StatelessWidget {
           style: TextStyle(fontSize: textSize, height: 1.2, letterSpacing: -0.3, fontWeight: FontWeight.w600, color: Colors.white)),
     );
     if (!slide.isPhoto) return words;
-    return Image(image: ResizeImage(FileImage(File(slide.imagePath!)), width: 500), fit: BoxFit.cover, errorBuilder: (_, __, ___) => words);
+    final picture = Image(image: ResizeImage(FileImage(File(slide.imagePath!)), width: 500), fit: BoxFit.cover, errorBuilder: (_, __, ___) => words);
+    if (!slide.isVideo) return picture;
+    return Stack(fit: StackFit.expand, children: [picture, const Center(child: Icon(Icons.play_arrow_rounded, size: 40, color: Colors.white, shadows: [Shadow(blurRadius: 12, color: Colors.black54)]))]);
   }
 }
 
@@ -376,7 +381,7 @@ class StatusViewer extends StatefulWidget {
   State<StatusViewer> createState() => _StatusViewerState();
 }
 
-class _StatusViewerState extends State<StatusViewer> with TickerProviderStateMixin {
+class _StatusViewerState extends State<StatusViewer> with TickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 5));
   int _i = 0;
   final _reply = TextEditingController();
@@ -386,6 +391,74 @@ class _StatusViewerState extends State<StatusViewer> with TickerProviderStateMix
   int _hearts = 0;
 
   final _audio = StatusAudioPlayer();
+
+  // A video story. The line on top runs with it.
+  VideoPlayerController? _film;
+  StatusSlide? _filmOf;
+  bool _loading = false, _broken = false;
+  int _turn = 0;
+
+  void _dropFilm() {
+    final f = _film;
+    _film = null;
+    _filmOf = null;
+    _loading = _broken = false;
+    if (f == null) return;
+    unawaited(f.pause()); // silent at once
+    unawaited(f.dispose());
+    unawaited(StoryFilm.awake(false));
+  }
+
+  void _noFilm() => setState(() {
+        _loading = false;
+        _broken = true;
+      });
+
+  Future<void> _playFilm(StatusSlide slide) async {
+    final my = ++_turn;
+    unawaited(_audio.stop());
+    if (_filmOf == slide && _film != null) {
+      _c.stop();
+      _c.value = 0;
+      await _film!.seekTo(Duration.zero);
+      if (mounted && my == _turn) _resume();
+      return;
+    }
+    _dropFilm();
+    _loading = true;
+    _c.stop();
+    _c.value = 0;
+    final path = await StoryFilm.file(slide);
+    if (!mounted || my != _turn) return;
+    final f = path == null ? null : VideoPlayerController.file(File(path));
+    try {
+      await f?.initialize();
+    } catch (_) {
+      unawaited(f?.dispose());
+      if (mounted && my == _turn) _noFilm();
+      return;
+    }
+    if (!mounted || my != _turn) {
+      unawaited(f?.dispose());
+      return;
+    }
+    if (f == null) return _noFilm();
+    _c.duration = f.value.duration > const Duration(seconds: 1) ? f.value.duration : const Duration(seconds: 1);
+    setState(() {
+      _film = f;
+      _filmOf = slide;
+      _loading = false;
+    });
+    unawaited(StoryFilm.awake(true));
+    _resume();
+    // The one after it is on its way already.
+    final next = _i + 1 < widget.item.slides.length ? widget.item.slides[_i + 1] : null;
+    if (next != null && next.isVideo) unawaited(StoryFilm.file(next));
+  }
+
+  /// Behind another app the film stops, and so does the line.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => state == AppLifecycleState.resumed ? _resume() : _pause();
 
   // Two fingers: a closer look, for as long as they are on the screen. Not with a song playing.
   final _zoom = ValueNotifier<(double, Offset)>((1, Offset.zero));
@@ -424,6 +497,7 @@ class _StatusViewerState extends State<StatusViewer> with TickerProviderStateMix
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _c.addStatusListener((s) {
       if (s == AnimationStatus.completed) _next();
     });
@@ -439,6 +513,9 @@ class _StatusViewerState extends State<StatusViewer> with TickerProviderStateMix
   Future<void> _restart() async {
     if (_i >= widget.item.slides.length) return;
     final slide = widget.item.slides[_i];
+    if (slide.isVideo) return _playFilm(slide);
+    _turn++;
+    _dropFilm();
     final a = slide.audio;
     _c.duration = Duration(milliseconds: a == null ? 5000 : ((a['dur'] as int?) ?? 15000).clamp(5000, 30000));
     _c.forward(from: 0);
@@ -455,10 +532,17 @@ class _StatusViewerState extends State<StatusViewer> with TickerProviderStateMix
   void _pause() {
     _c.stop();
     _audio.pause();
+    _film?.pause();
   }
 
   void _resume() {
-    if (_hold || _zooming || _focus.hasFocus) return;
+    if (_hold || _zooming || _focus.hasFocus || _loading || _broken) return;
+    final f = _film;
+    if (f != null) {
+      f.play();
+      final all = f.value.duration.inMilliseconds;
+      if (all > 0) _c.value = (f.value.position.inMilliseconds / all).clamp(0.0, 0.99);
+    }
     _c.forward();
     _audio.resume();
   }
@@ -573,6 +657,9 @@ class _StatusViewerState extends State<StatusViewer> with TickerProviderStateMix
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _turn++;
+    _dropFilm();
     _audio.dispose();
     _back.dispose();
     _zoom.dispose();
@@ -636,6 +723,17 @@ class _StatusViewerState extends State<StatusViewer> with TickerProviderStateMix
                             ),
                             const ColoredBox(color: Color(0x59000000)),
                             Image.file(File(slide.imagePath!), fit: BoxFit.contain, filterQuality: FilterQuality.high),
+                            if (_film != null && _filmOf == slide)
+                              Center(child: AspectRatio(aspectRatio: _film!.value.aspectRatio, child: VideoPlayer(_film!)))
+                            else if (slide.isVideo && _broken)
+                              const Center(child: Text("Couldn't load this video", style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600)))
+                            else if (slide.isVideo)
+                              Center(
+                                child: ValueListenableBuilder<double?>(
+                                  valueListenable: slide.progress,
+                                  builder: (_, p, __) => SizedBox(width: 46, height: 46, child: CircularProgressIndicator(value: slide.uploading ? null : p, strokeWidth: 3.5, color: Colors.white, semanticsLabel: 'Loading video')),
+                                ),
+                              ),
                           ])
                         : Container(
                             key: ValueKey('t$_i'),
@@ -718,7 +816,7 @@ class _StatusViewerState extends State<StatusViewer> with TickerProviderStateMix
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
                 child: slide.uploading
-                    ? const Text('Sending…', style: TextStyle(color: Colors.white70))
+                    ? StorySending(slide: slide, style: const TextStyle(color: Colors.white70))
                     : slide.failed
                         ? const Text("Couldn't send this update", style: TextStyle(color: Colors.white70))
                         : ListenableBuilder(
@@ -1019,6 +1117,7 @@ class _TextStatusScreenState extends State<TextStatusScreen> {
 
 /// Choose camera or gallery, then preview + caption + post.
 Future<void> pickPhotoStatus(BuildContext context) async {
+  var film = false;
   final source = await showModalBottomSheet<ImageSource>(
     context: context,
     showDragHandle: true,
@@ -1030,8 +1129,17 @@ Future<void> pickPhotoStatus(BuildContext context) async {
           onTap: () => Navigator.pop(ctx, ImageSource.camera),
         ),
         ListTile(
+          leading: Icon(Icons.videocam_outlined, color: ctx.primary),
+          title: const Text('Record video'),
+          onTap: () {
+            film = true;
+            Navigator.pop(ctx, ImageSource.camera);
+          },
+        ),
+        ListTile(
           leading: Icon(Icons.photo_library_outlined, color: ctx.primary),
           title: const Text('Choose from gallery'),
+          subtitle: const Text('Photos, and videos up to 3 minutes'),
           onTap: () => Navigator.pop(ctx, ImageSource.gallery),
         ),
         ListTile(
@@ -1050,10 +1158,19 @@ Future<void> pickPhotoStatus(BuildContext context) async {
   XFile? file;
   try {
     if (source == ImageSource.gallery) {
-      // Several photos: each becomes its own status.
-      final many = await ImagePicker().pickMultiImage(maxWidth: 1600, imageQuality: 82, limit: 10);
-      if (many.isEmpty || !context.mounted) return;
-      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PhotoStatusScreen(paths: [for (final f in many) f.path])));
+      // Several photos: each becomes its own status. Videos come after them, one by one.
+      final many = await ImagePicker().pickMultipleMedia(maxWidth: 1600, imageQuality: 82, limit: 10);
+      final (photos, films) = splitPicked(many);
+      if (photos.isNotEmpty && context.mounted) await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PhotoStatusScreen(paths: photos)));
+      for (final f in films) {
+        if (!context.mounted) return;
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VideoStatusScreen(path: f)));
+      }
+      return;
+    }
+    if (film) {
+      final f = await ImagePicker().pickVideo(source: source, maxDuration: StoryFilm.longest);
+      if (f != null && context.mounted) await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VideoStatusScreen(path: f.path)));
       return;
     }
     file = await ImagePicker().pickImage(source: source, maxWidth: 1600, imageQuality: 82);
@@ -1081,7 +1198,12 @@ class StatusThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (slide.isPhoto) {
-      return ClipOval(child: Image.file(File(slide.imagePath!), width: size, height: size, fit: BoxFit.cover, cacheWidth: (size * 3).round()));
+      return ClipOval(
+        child: Stack(alignment: Alignment.center, children: [
+          Image.file(File(slide.imagePath!), width: size, height: size, fit: BoxFit.cover, cacheWidth: (size * 3).round()),
+          if (slide.isVideo) const Icon(Icons.play_arrow_rounded, color: Colors.white),
+        ]),
+      );
     }
     return Container(
       width: size,
@@ -1117,10 +1239,8 @@ void showMyUpdates(BuildContext context) {
             for (final st in list)
               Dustable(key: ObjectKey(st), id: 'my:${identityHashCode(st)}', child: ListTile(
                 leading: StatusThumb(slide: st, size: 44),
-                title: Text(st.isPhoto ? ((st.caption ?? '').isEmpty ? 'Photo' : st.caption!) : (st.text ?? ''), maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text(st.uploading
-                    ? 'Sending…'
-                    : st.failed
+                title: Text(st.isPhoto ? ((st.caption ?? '').isEmpty ? st.kindName : st.caption!) : (st.text ?? ''), maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: st.uploading ? StorySending(slide: st) : Text(st.failed
                         ? (StatusService.instance.lastError ?? "Couldn't send")
                         : '${statusAgo(st.at)} · ${st.viewCount} ${st.viewCount == 1 ? 'view' : 'views'}'),
                 onTap: st.failed ? () => StatusService.instance.post(st) : null,
