@@ -1,14 +1,18 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:baatly/data/app_state.dart';
 import 'package:baatly/data/e2e.dart';
 import 'package:baatly/data/models.dart';
 import 'package:baatly/data/web_link.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// The browser's encryption (website/public/js/crypto.js) and the phone's must understand each other.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  SharedPreferences.setMockInitialValues({});
   final v = jsonDecode(File('test/web_vectors.json').readAsStringSync()) as Map<String, dynamic>;
   String b64u(List<int> b) => base64Url.encode(b).replaceAll('=', '');
 
@@ -67,5 +71,39 @@ void main() {
     expect(j['md'], {'type': 'image', 'id': 'f', 'k': 'key'});
     expect(j.containsKey('mp'), false);
     expect(WebLink.wire(m({'type': 'image', 'un': 5})), null);
+  });
+
+  test('what I do with a chat on the computer happens here too', () async {
+    final s = AppState.instance;
+    Message m(String id) => Message(id: id, text: id, fromMe: false, time: DateTime(2026));
+    final c = Chat(id: 'do1', name: 'Rakesh', initials: 'R', colorIndex: 0, peerId: 'do1', messages: [m('a'), m('b'), m('c')]);
+    s.chats.add(c);
+    Future<void> does(String a, Object? v, [Map<String, dynamic> x = const {}]) => WebLink.instance.does({'k': 'do', 'a': a, 'c': 'do1', 'v': v, ...x});
+    await does('fav', true);
+    await does('top', true);
+    await does('dis', 604800);
+    await does('dis', 5); // not one of the choices
+    await does('theme', 2);
+    await does('list', true, {'n': 'Office'});
+    await does('star', true, {'m': ['a', 'b']});
+    await does('rm', true, {'m': ['b']});
+    expect([c.favourite, c.pinned, c.disappear, c.themePalette, c.lists, s.chatLists.contains('Office')], [true, true, 604800, 2, {'Office'}, true]);
+    expect([for (final x in c.messages) (x.id, x.starred)], [('a', true), ('c', false)]);
+    await does('mute', -1);
+    expect(c.mutedForever, true);
+    await does('mute', 0);
+    expect(c.muted, false);
+    await does('theme', 9999);
+    expect(c.themePalette, null);
+    await does('rr', false);
+    expect(s.readReceipts, false);
+    s.readReceipts = true;
+    await does('clear', true);
+    expect(c.messages, isEmpty);
+    await does('lock', true);
+    expect([c.locked, WebLink.meta(c)], [true, {'id': 'do1', 'hide': 1, 'peer': 'do1'}]);
+    // A chat that isn't here: nothing happens.
+    await WebLink.instance.does({'a': 'clear', 'c': 'other', 'v': true});
+    s.chats.remove(c);
   });
 }

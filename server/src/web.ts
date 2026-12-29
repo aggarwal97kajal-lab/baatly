@@ -1,6 +1,6 @@
 import { deliver, hubPush, signOutSockets } from './chat';
 import { log } from './log';
-import { limit } from './safety';
+import { blocked, limit } from './safety';
 import { clientIp, Env, fromB64url, HttpError, json, normalisePhone, now, randomId, readJson, sha256Hex } from './util';
 
 /**
@@ -27,6 +27,13 @@ const ALLOWED: [string, RegExp][] = [
   ['GET', /^\/v1\/media\/[\w-]+$/],
   ['GET', /^\/v1\/web\/sync\/\d+$/],
   ['GET', /^\/v1\/calls\/[\w-]+$/],
+  ['GET', /^\/v1\/users\/find$/],
+  ['PATCH', /^\/v1\/me$/],
+  ['PUT', /^\/v1\/(mutes|me\/privacy|blocks\/[\w-]+)$/],
+  ['DELETE', /^\/v1\/blocks\/[\w-]+$/],
+  ['POST', /^\/v1\/(reports|groups|web\/person)$/],
+  ['POST', /^\/v1\/groups\/[\w-]+\/members$/],
+  ['DELETE', /^\/v1\/groups\/[\w-]+\/members\/[\w-]+$/],
   ['POST', /^\/v1\/calls(\/[\w-]+\/signal)?$/],
   ['POST', /^\/v1\/(messages|messages\/recall|typing|receipts|inbox\/ack|media|media\/big|self|auth\/logout)$/],
   ['POST', /^\/v1\/media\/big\/[\w-]+\/done$/],
@@ -144,6 +151,15 @@ export async function webRoute(c: Ctx, me: Me, web: boolean, m: string, p: strin
       .first<{ device: string }>();
     if (!r) throw new HttpError(404, 'LINK_GONE', 'This code is too old. Try the new one on your computer.');
     return json({ ok: true, device: r.device });
+  }
+
+  // Who has this number. The phone finds people through its phone book; that list must not be touched from here.
+  if (m === 'POST' && p === '/v1/web/person') {
+    const b = await readJson<{ countryCode?: string; number?: string }>(c.req);
+    await limit(env, 'person', me.id, 30, 3600);
+    const u = await env.DB.prepare('SELECT id FROM users WHERE phone = ?').bind(normalisePhone(String(b.countryCode ?? ''), String(b.number ?? ''))).first<{ id: string }>();
+    if (!u || u.id === me.id || (await blocked(env, me.id, u.id))) throw new HttpError(404, 'USER_NOT_FOUND', 'Nobody on BAATLY has this number.');
+    return json({ id: u.id });
   }
 
   // Something for my own other device, sealed by me for me.

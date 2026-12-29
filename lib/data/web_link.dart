@@ -12,6 +12,7 @@ import 'app_state.dart';
 import 'e2e.dart';
 import 'messenger.dart';
 import 'models.dart';
+import '../theme/palettes.dart';
 
 /// One computer that is linked: a browser, or the desktop app.
 class LinkedComputer {
@@ -215,7 +216,7 @@ class WebLink extends ChangeNotifier {
     if (hidden(c)) return {'id': c.id, 'hide': 1, if (c.peerId != null) 'peer': c.peerId, if (c.groupId != null) 'gid': c.groupId};
     final j = c.toJson();
     return {
-      for (final k in const ['id', 'name', 'initials', 'color', 'about', 'peer', 'gid', 'group', 'mem', 'adm', 'left', 'pv', 'sm', 'pin', 'pinned', 'archived', 'dis', 'mute', 'tps', 'fav', 'ns1', 'ns2'])
+      for (final k in const ['id', 'name', 'initials', 'color', 'about', 'peer', 'gid', 'group', 'mem', 'adm', 'left', 'pv', 'sm', 'pin', 'pinned', 'archived', 'dis', 'mute', 'tps', 'fav', 'ns1', 'ns2', 'ls', 'tp', 'un', 'phone', 'desc', 'ei'])
         if (j[k] != null) k: j[k],
       if (Messenger.instance.isBlocked(c.peerId)) 'blk': 1,
     };
@@ -346,6 +347,70 @@ class WebLink extends ChangeNotifier {
       payload = {...payload, 'md': {'type': md['type'], 'once': true}};
     }
     _tell({'k': 'out', 'id': id, if (c.groupId != null) 'g': c.groupId else 'u': c.peerId, 'p': payload, if (silent) 's': 1});
+  }
+
+  /// A star given or taken here.
+  void starred(Message m) => _tell({'k': 'star', 'm': [m.id], 'on': m.starred});
+
+  /// What I did with a chat, or in the settings, on a computer. Nothing here asks again: it did there.
+  Future<void> does(Map<String, dynamic> x) async {
+    final s = AppState.instance, ms = Messenger.instance, v = x['v'];
+    switch (x['a']) {
+      case 'me':
+        if (v is! Map) return;
+        s.toggle(() {
+          final n = '${v['name'] ?? ''}'.trim();
+          if (n.isNotEmpty) s.name = n;
+          if (v['about'] is String) s.about = v['about'] as String;
+        });
+      case 'rr':
+        s.toggle(() => s.readReceipts = v == true);
+      case 'priv':
+        if (v is Map) s.applyPrivacyJson({...s.privacyJson(), ...v.cast<String, dynamic>()});
+      case 'blk':
+        final id = '${x['u'] ?? ''}';
+        if (id.isNotEmpty) s.toggle(() => v == true ? ms.blockedIds.add(id) : ms.blockedIds.remove(id));
+    }
+    final c = s.chats.where((c) => c.id == x['c'] && c.isReal).firstOrNull;
+    if (c == null) return;
+    final ids = {for (final id in (x['m'] as List? ?? const [])) '$id'};
+    switch (x['a']) {
+      case 'mute':
+        final t = (v as num?)?.toInt() ?? 0;
+        s.muteChat(c, t == 0 ? null : t < 0 ? DateTime(9999) : DateTime.fromMillisecondsSinceEpoch(t));
+      case 'fav':
+        s.toggle(() => c.favourite = v == true);
+      case 'top':
+        s.toggle(() => c.pinned = v == true);
+      case 'arch':
+        s.toggle(() => c.archived = v == true);
+      case 'lock':
+        if (v == true) s.toggle(() => c.locked = true);
+      case 'dis':
+        final t = (v as num?)?.toInt() ?? 0;
+        if (const {0, 86400, 604800, 7776000}.contains(t)) s.toggle(() => c.disappear = t);
+      case 'theme':
+        s.toggle(() => c.themePalette = v is int && v >= 0 && v < palettes.length ? v : null);
+      case 'list':
+        final n = '${x['n'] ?? ''}'.trim();
+        if (n.isEmpty || n.length > 40) return;
+        s.saveList(null, n, {for (final o in s.chats) if (o.id != c.id && o.lists.contains(n)) o.id, if (v == true) c.id});
+      case 'unread':
+        s.toggle(() => c.unread = max(1, c.unread));
+      case 'star':
+        s.toggle(() {
+          for (final m in c.messages) {
+            if (ids.contains(m.id)) m.starred = v == true;
+          }
+        });
+      case 'rm':
+        s.dissolve(c, [for (final m in c.messages) if (ids.contains(m.id)) m]);
+      case 'clear':
+        s.toggle(() => c.messages.clear());
+      case 'del':
+        if (!c.isRealGroup || c.left) s.deleteChat(c);
+    }
+    await ms.flushLocal();
   }
 
   final _metas = <String, String>{}, _unreadWas = <String, int>{}, _idsWas = <String, Set<String>>{};

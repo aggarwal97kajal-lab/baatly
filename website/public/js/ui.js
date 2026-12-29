@@ -2,6 +2,7 @@ import * as C from './crypto.js';
 import * as core from './core.js';
 import * as store from './store.js';
 import * as calls from './calls.js';
+import * as more from './more.js';
 import { ICONS } from './icons.js';
 import { qrcode } from './qrcode.js';
 
@@ -77,7 +78,7 @@ function ask(title, body, yes, bad) {
 let menuNow;
 function menu(at, items, top) {
   menuNow?.();
-  const m = h('div.menu', { role: 'menu' }, top, items.filter(Boolean).map(([i, t, f]) => h('button', { role: 'menuitem', onclick: () => (close(), f()) }, icon(i, 22), t)));
+  const m = h('div.menu', { role: 'menu' }, top, items.filter(Boolean).map(([i, t, f, bad]) => h('button' + (bad ? '.bad' : ''), { role: 'menuitem', onclick: () => (close(), f()) }, icon(i, 22), t)));
   document.body.append(m);
   const r = at.getBoundingClientRect(), w = m.offsetWidth, t = m.offsetHeight;
   m.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.right - w < 8 ? r.left : r.right - w))}px`;
@@ -346,11 +347,14 @@ function render() {
     if (!st.loaded) return void (loadBar?.isConnected || loading());
     if (!ui?.root.isConnected) build();
     side();
+    other();
     pane();
     calls.draw();
     const n = [...st.chats.values()].filter((c) => c.unread > 0 && !c.hide && !c.archived && !muted(c)).length;
     document.title = n ? `(${n}) BAATLY Web` : 'BAATLY Web';
     badge(n);
+    ui.count.hidden = !n;
+    ui.count.textContent = n > 99 ? '99+' : n;
     for (const id of told) st.chats.get(id)?.unread || (told.delete(id), calls.seenChat(id));
   });
 }
@@ -397,17 +401,82 @@ const muted = (c) => c.mute && (c.mute === true || c.mute === -1 || c.mute > cor
 function build() {
   rows.clear();
   const list = h('div.list', {}), off = h('div.off', { hidden: true }, 'Connecting…');
+  tab = 'chats';
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search chats', oninput: (e) => ((find = e.target.value.trim().toLowerCase()), render()) });
   const p = h('section.pane', { 'aria-label': 'Chat' });
   const tip = h('div.tip', { hidden: true }, icon('call', 22), h('div', {}, h('b', {}, 'Get calls and messages here'), h('small', {}, 'An alert when BAATLY is behind other windows'), h('p', {}, h('button.btn', { onclick: alertsOn }, 'Turn on'), h('button.link', { onclick: () => (calls.notNow(), render()) }, 'Not now'))));
-  const root = h('div.main', {},
-    h('aside.side', {},
+  const count = h('i.dot', { hidden: true }), fil = h('div.fil', { role: 'group', 'aria-label': 'Filter' }), mine = h('aside.side', { hidden: true });
+  const go = (k, i, t, x) => h('button', { 'data-tab': k, title: t, onclick: () => setTab(k) }, icon(i, 25), h('span', {}, t), x);
+  const rail = h('nav.rail', { 'aria-label': 'BAATLY' }, go('chats', 'forum', 'Chats', count), go('calls', 'call', 'Calls'), h('i.gap'), go('media', 'photo_library', 'Media'), go('settings', 'settings', 'Settings'));
+  const root = h('div.main', {}, rail,
+    h('aside.side.list1', {},
       h('header', {}, h('h1', {}, 'Chats'), h('div', {},
         h('button.icon', { 'aria-label': 'New chat', title: 'New chat', onclick: newChat }, icon('edit', 23)),
         h('button.icon', { 'aria-label': 'Menu', title: 'Menu', onclick: (e) => menu(e.currentTarget, [calls.alerts() === 'on' ? [calls.hidesNames() ? 'visibility' : 'visibility_off', calls.hidesNames() ? 'Show names in alerts' : 'Hide names in alerts', () => (calls.hideNames(!calls.hidesNames()), toast(calls.hidesNames() ? 'Alerts say only BAATLY now' : 'Alerts show names and messages'))] : desk ? ['computer', 'This computer', thisComputer] : calls.alerts() === 'none' ? null : ['notifications', 'Turn on alerts', alertsOn], ['lock', 'Privacy Policy', () => open(`${API_SITE}/privacy`, '_blank', 'noopener')], ['logout', 'Log out', logOut]]) }, icon('more_vert', 24)))),
-      h('label.find', {}, icon('search', 21), search), off, tip, list), p);
-  ui = { root, list, off, tip, pane: p, chat: undefined };
+      h('label.find', {}, icon('search', 21), search), off, tip, fil, list), mine, p);
+  ui = { root, list, off, tip, count, fil, mine, rail, search, pane: p, chat: undefined };
   app.replaceChildren(root);
+  setTab('chats');
+}
+// ------------------------------------------------------------------ the bar on the left
+let tab = 'chats', only = 'all', callFind = '', deep = false;
+/** 'chats', 'calls', 'media' or 'settings'. The open chat stays as it is behind the last two. */
+function setTab(t) {
+  if (!ui) return;
+  tab = t;
+  deep = false;
+  menuNow?.();
+  ui.wide?.remove();
+  ui.wide = ui.calls = null;
+  for (const b of ui.rail.querySelectorAll('button')) b.setAttribute('aria-current', String(b.dataset.tab === t));
+  ui.root.dataset.tab = t;
+  ui.root.querySelector('.list1').hidden = t !== 'chats';
+  ui.mine.hidden = t !== 'calls' && t !== 'settings';
+  ui.pane.hidden = t === 'media' || t === 'settings';
+  if (t === 'media') ui.root.append((ui.wide = more.mediaPage()));
+  if (t === 'settings') {
+    const show = (first) => {
+      deep = !first;
+      ui.mine.replaceChildren(h('header', {}, h('h1', {}, 'Settings')), h('div.list', {}, more.settingsList(() => show())));
+      ui.wide?.remove();
+      ui.root.append((ui.wide = more.settingsPage()));
+      render();
+    };
+    show(true);
+  }
+  if (t === 'calls') {
+    const list = h('div.list', {});
+    ui.mine.replaceChildren(h('header', {}, h('h1', {}, 'Calls'), h('div', {}, h('button.icon', { 'aria-label': 'New call link', title: 'New call link', onclick: more.newLink }, icon('link', 23)), h('button.icon', { 'aria-label': 'New call', title: 'New call', onclick: more.newCall }, icon('call', 22)))),
+      h('label.find', {}, icon('search', 21), h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search calls', value: callFind, oninput: (e) => ((callFind = e.target.value.trim().toLowerCase()), (ui.calls.sig = null), render()) })), list);
+    ui.calls = { list, sig: null };
+  }
+  render();
+}
+function other() {
+  ui.root.classList.toggle('chat', tab === 'settings' ? deep : !!st.open && tab !== 'media');
+  if (!ui.calls) return;
+  const l = more.allCalls(), sig = JSON.stringify([callFind, l.length, l[0]?.m.id, [...st.chats.values()].filter((c) => c.fav).map((c) => [c.id, c.name, c.pv])]);
+  if (ui.calls.sig !== sig) (ui.calls.sig = sig), ui.calls.list.replaceChildren(...more.callsList(callFind));
+}
+/** To this message, in its chat. */
+function goTo(c, m) {
+  if (tab === 'media' || tab === 'settings') setTab('chats');
+  if (st.open !== c.id) openChat(c.id);
+  const i = c.msgs.indexOf(m);
+  shown = Math.max(shown, c.msgs.length - i + 20);
+  atEnd = false;
+  render();
+  setTimeout(() => {
+    const e = bubbles.get(m.id)?.e;
+    if (!e?.isConnected) return;
+    e.scrollIntoView({ block: 'center' });
+    e.classList.add('lit');
+    setTimeout(() => e.classList.remove('lit'), 1600);
+  }, 90);
+}
+/** The open chat is drawn anew, where it was. */
+function again() {
+  if (ui) (ui.kind = null), render();
 }
 async function alertsOn() {
   if (calls.alerts() === 'off') return void dialog(h('h2', {}, 'Alerts are blocked'), h('p', {}, 'Click the icon at the left of the address bar, set Notifications to Allow, then reload this page.'));
@@ -455,11 +524,16 @@ async function logOut() {
 function side() {
   ui.off.hidden = st.online;
   ui.tip.hidden = calls.alerts() !== 'ask';
-  ui.root.classList.toggle('chat', !!st.open);
   const at = (c) => c.msgs.at(-1)?.at ?? 0;
   let l = [...st.chats.values()].filter((c) => !c.hide);
   const old = l.filter((c) => c.archived);
+  const names = [...new Set(l.flatMap((c) => c.ls ?? []))].sort((a, b) => a.localeCompare(b)), un = l.filter((c) => c.unread > 0 && !c.archived).length;
+  const FIL = [['all', 'All'], ['unread', un ? `Unread ${un}` : 'Unread'], ['groups', 'Groups'], ['fav', 'Favourites'], ...names.map((n) => ['ls:' + n, n])];
+  if (!FIL.some((x) => x[0] === only)) only = 'all';
+  const fs = JSON.stringify([FIL, only]);
+  if (ui.fil.sig !== fs) (ui.fil.sig = fs), ui.fil.replaceChildren(...FIL.map(([k, t]) => h('button' + (k === only ? '.on' : ''), { 'aria-pressed': String(k === only), onclick: () => ((only = k), (archived = false), render()) }, t)));
   if (find) l = l.filter((c) => c.name?.toLowerCase().includes(find) || c.msgs.some((m) => !m.dl && m.k !== 4 && m.t.toLowerCase().includes(find)));
+  else if (only !== 'all') l = l.filter((c) => !c.archived && (only === 'unread' ? c.unread > 0 || c.id === st.open : only === 'groups' ? c.gid : only === 'fav' ? c.fav : c.ls?.includes(only.slice(3))));
   else l = l.filter((c) => !!c.archived === archived);
   l.sort((a, b) => (find ? 0 : (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)) || at(b) - at(a) || (a.name ?? '').localeCompare(b.name ?? ''));
   const out = l.map((c) => {
@@ -469,18 +543,18 @@ function side() {
     const have = rows.get(c.id);
     if (have?.sig === sig) return have.e;
     const words = core.closed(c) ? 'Only on your phone' : m ? `${c.gid && !m.me && m.f && m.k !== 4 ? core.nameOf(m.f, c) + ': ' : ''}${short(m, c)}` : '';
-    const e = h('button.row' + (st.open === c.id ? '.on' : '') + (un ? '.new' : ''), { onclick: () => openChat(c.id), 'aria-current': st.open === c.id ? 'true' : null }, avatar(c),
+    const e = h('button.row' + (st.open === c.id ? '.on' : '') + (un ? '.new' : ''), { onclick: () => openChat(c.id), oncontextmenu: (ev) => (ev.preventDefault(), more.rowMenu(ev.currentTarget, c)), 'aria-current': st.open === c.id ? 'true' : null }, avatar(c),
       h('div', {}, h('p', {}, h('b', {}, c.name || 'Unknown'), m && !core.closed(c) && h('time', {}, shortDay(m.at))),
         h('p.last', {}, ty ? h('span.on-text', {}, ty) : [m?.me && m.k !== 4 && !core.closed(c) && tick(m, 18), h('span', {}, words)], muted(c) && icon('volume_off', 17), c.pinned && icon('push_pin', 16), un && h('i.badge', { 'aria-label': `${c.unread} unread` }, c.unread > 99 ? '99+' : String(c.unread)))));
     e.querySelectorAll('.badge').forEach((b) => (b.style.fontStyle = 'normal'));
     rows.set(c.id, { sig, e });
     return e;
   });
-  if (!find && (archived || old.length)) {
+  if (!find && only === 'all' && (archived || old.length)) {
     const n = old.filter((c) => c.unread > 0).length;
     out.unshift(h('button.row', { onclick: () => ((archived = !archived), render()) }, icon(archived ? 'arrow_back' : 'archive', 22), h('div', {}, h('b', {}, archived ? 'All chats' : 'Archived')), !archived && n > 0 && h('span.badge', {}, String(n))));
   }
-  if (!out.length) out.push(h('p.none', {}, find ? 'Nothing found' : 'No chats yet. Start one with the pencil above.'));
+  if (!out.length) out.push(h('p.none', {}, find ? 'Nothing found' : only !== 'all' ? { unread: 'All read', groups: 'No groups yet', fav: 'No favourites yet. Right-click a chat to add it.' }[only] ?? 'Nothing here' : 'No chats yet. Start one with the pencil above.'));
   place(ui.list, out);
 }
 /** Puts `want` into `box` and touches only what changed, so focus and scrolling stay. */
@@ -503,9 +577,9 @@ function newChat() {
       } catch (e) {
         toast(why(e));
       }
-    } }, avatar([...st.chats.values()].find((c) => c.peer === id) ?? { id, color: [...id].reduce((a, x) => a + x.charCodeAt(0), 0) % 7, initials: n.slice(0, 1).toUpperCase() }), h('div', {}, h('b', {}, n)))) : [h('p.none', {}, 'Nobody found. Add new people on your phone.')]));
+    } }, avatar([...st.chats.values()].find((c) => c.peer === id) ?? { id, color: [...id].reduce((a, x) => a + x.charCodeAt(0), 0) % 7, initials: n.slice(0, 1).toUpperCase() }), h('div', {}, h('b', {}, n)))) : [h('p.none', {}, 'Nobody found. Try their number or @username with the button above.')]));
   };
-  const d = dialog(h('h2', {}, 'New chat'), h('label.find', {}, icon('search', 21), h('input', { type: 'search', placeholder: 'Search name', 'aria-label': 'Search name', oninput: (e) => draw(e.target.value.trim().toLowerCase()) })), list);
+  const d = dialog(h('h2', {}, 'New chat'), h('label.find', {}, icon('search', 21), h('input', { type: 'search', placeholder: 'Search name', 'aria-label': 'Search name', oninput: (e) => draw(e.target.value.trim().toLowerCase()) })), h('div.first', {}, [['group_add', 'New group', more.newGroup], ['person_add', 'By number or @username', more.newPerson]].map(([i, t, f]) => h('button.row', { onclick: () => (d.close(), f()) }, h('span.ci', {}, icon(i, 23)), h('div', {}, h('b', {}, t))))), list);
   draw('');
 }
 const blockedOrHidden = (id) => {
@@ -514,8 +588,10 @@ const blockedOrHidden = (id) => {
 };
 
 function openChat(id) {
+  if (tab === 'media' || tab === 'settings') setTab('chats');
   if (st.open === id) return;
   saveDraft();
+  more.endPick();
   reply = null;
   shown = 60;
   atEnd = true;
@@ -533,24 +609,28 @@ function saveDraft() {
 function pane() {
   const c = st.chats.get(st.open);
   const kind = c ? `${c.id}|${core.closed(c)}|${core.canWrite(c)}` : '';
+  let from = null;
   if (ui.kind !== kind) {
-    if (ui.chat === c?.id) saveDraft();
+    if (ui.chat === c?.id) saveDraft(), !atEnd && ui.box?.isConnected && (from = ui.box.scrollHeight - ui.box.scrollTop);
     ui.kind = kind;
     ui.chat = c?.id;
     c ? frameChat(c) : idle();
   }
+  more.follow(c);
   if (!c) return;
+  more.paint(ui.pane, c);
   const sub = typingText(c) || (c.blk ? '' : c.gid ? (c.mem ?? []).filter((x) => x !== st.me.id).map((x) => core.nameOf(x, c)).slice(0, 12).join(', ') : c.presence || '');
   if (ui.sub.textContent !== sub) ui.sub.textContent = sub;
   ui.sub.className = sub.endsWith('typing…') || sub === 'online' ? 'on-text' : '';
   if (ui.name.textContent !== c.name) ui.name.textContent = c.name;
   const face = core.face(c.gid ?? c.peer, c.pv, !!c.gid);
   if (ui.face !== face) (ui.face = face), ui.av.replaceWith((ui.av = avatar(c, '.s')));
-  if (!core.closed(c)) messages(c);
+  if (!core.closed(c)) messages(c), from !== null && ((ui.box.scrollTop = ui.box.scrollHeight - from), (atEnd = false));
 }
 function idle() {
   ui.text = ui.box = null;
-  ui.pane.replaceChildren(h('div.idle', {}, h('img', { src: '/img/baatu.webp', height: 130, alt: '' }), h('h2', {}, 'BAATLY on your computer'), h('p', {}, 'Pick a chat to start. What you write here is on your phone too.')));
+  ui.pane.replaceChildren(h('div.idle', {}, h('img', { src: '/img/baatu.webp', height: 130, alt: '' }), h('h2', {}, 'BAATLY on your computer'), h('p', {}, 'Pick a chat, or start here. What you do is on your phone too.'),
+    h('div.quick', {}, [['edit', 'New chat', newChat], ['person_add', 'Find someone', more.newPerson], ['mail', 'Invite a friend', more.invite], ['call', 'New call', more.newCall]].map(([i, t, f]) => h('button', { onclick: f }, h('span.ci', {}, icon(i, 24)), t)))));
 }
 function frameChat(c) {
   bubbles.clear();
@@ -560,7 +640,8 @@ function frameChat(c) {
   ui.face = core.face(c.gid ?? c.peer, c.pv, !!c.gid);
   ui.text = null;
   const ring = (video, i, t) => h('button.icon', { 'aria-label': t, title: t, onclick: () => calls.start(c, video) }, icon(i, 24));
-  const head = h('header', {}, h('button.icon.back', { 'aria-label': 'Back', onclick: () => openChat(null) }, icon('arrow_back')), ui.av, h('div', {}, ui.name, ui.sub), c.peer && c.peer !== st.me.id && !c.blk && [ring(true, 'videocam', 'Video call'), ring(false, 'call', 'Voice call')]);
+  const head = h('header', {}, h('button.icon.back', { 'aria-label': 'Back', onclick: () => openChat(null) }, icon('arrow_back')), h('button.hd', { title: c.peer ? 'Contact info' : 'Group info', onclick: () => more.openInfo(c) }, ui.av, h('div', {}, ui.name, ui.sub)), c.peer && c.peer !== st.me.id && !c.blk && [ring(true, 'videocam', 'Video call'), ring(false, 'call', 'Voice call')],
+    !core.closed(c) && h('button.icon', { 'aria-label': 'Search in this chat', title: 'Search', onclick: () => more.openSearch(c) }, icon('search', 24)), h('button.icon', { 'aria-label': 'Chat options', title: 'Options', onclick: (e) => more.chatMenu(e.currentTarget, c) }, icon('more_vert', 24)));
   if (core.closed(c)) {
     ui.pane.replaceChildren(head, h('div.idle', {}, icon('smartphone', 46), h('h2', {}, 'Only on your phone'), h('p', {}, 'Sharing is stopped in this chat, so its messages stay on your phone.')));
     return;
@@ -582,9 +663,10 @@ function frameChat(c) {
   const seen = ui.box;
   new ResizeObserver(() => atEnd && (seen.scrollTop = seen.scrollHeight)).observe(seen); // a panel opened, or the window changed
   ui.down = h('button.down', { hidden: true, 'aria-label': 'Go to the newest message', onclick: () => ((atEnd = true), (ui.box.scrollTop = ui.box.scrollHeight)) }, icon('keyboard_arrow_down', 28));
-  ui.write = h('div.write', {}, no ? h('p.no', {}, no) : null);
+  const pick = more.picking(c);
+  ui.write = h('div.write', {}, pick ? more.pickBar() : no ? h('p.no', {}, no) : null);
   ui.pane.replaceChildren(head, ui.box, ui.down, ui.write);
-  if (!no) composer(c);
+  if (!no && !pick) composer(c);
 }
 
 function composer(c) {
@@ -648,7 +730,7 @@ function messages(c) {
     const who = m.k === 4 ? 'sys' : m.me ? 'me' : m.f ?? c.peer, first = who !== last;
     last = who;
     const url = core.ready(m);
-    const sig = JSON.stringify([m.t, core.tickOf(m), m.s > 0, m.md && { ...m.md, thumb: 0 }, m.r, m.rx, m.dl, m.err, m.p === undefined ? null : Math.round(m.p * 100), m.shown, first, !!url, c.gid && !m.me && core.nameOf(who, c)]);
+    const sig = JSON.stringify([m.t, core.tickOf(m), m.s > 0, m.md && { ...m.md, thumb: 0 }, m.r, m.rx, m.dl, m.err, m.p === undefined ? null : Math.round(m.p * 100), m.shown, m.st, more.picking(c) && more.picking(c).ids.has(m.id), first, !!url, c.gid && !m.me && core.nameOf(who, c)]);
     const have = bubbles.get(m.id);
     out.push(have?.sig === sig ? have.e : remember(m.id, bubble(c, m, first), sig));
   }
@@ -715,12 +797,23 @@ function bubble(c, m, first) {
     const x = hidden && !m.k ? h('button.phone', { onclick: () => ((m.shown = true), render()) }, icon('visibility', 22), 'Hidden message. Click to see it.') : part(c, m, md, hidden);
     if (x) inside.push(x);
     if (hidden) text = '';
-    if (text.trim()) inside.push(words(text));
+    if (text.trim() && m.k !== 10) inside.push(words(text));
   }
   // A double click answers too, unless it was to pick a word.
   const e = h('div.m', { ondblclick: (ev) => !m.dl && !m.bad && !core.canWrite(c) && (m.s || !m.me) && !ev.target.closest('button,a,input') && !String(getSelection()).trim() && answer(m) },
-    h('div.b', {}, inside, h('footer', {}, m.x && !m.dl && icon('timer', 14), md.ed && !m.dl && h('span', {}, 'Edited'), h('span', {}, clock(m.at)), tick(m)), rxs(m)),
+    h('div.b', {}, inside, h('footer', {}, m.st && !m.dl && icon('star', 14), m.x && !m.dl && icon('timer', 14), md.ed && !m.dl && h('span', {}, 'Edited'), h('span', {}, clock(m.at)), tick(m)), rxs(m)),
     !m.dl && !m.bad && acts(c, m));
+  const pick = more.picking(c);
+  if (pick) {
+    const on = pick.ids.has(m.id);
+    e.classList.add('pick');
+    e.setAttribute('role', 'checkbox');
+    e.setAttribute('aria-checked', String(on));
+    e.tabIndex = 0;
+    e.prepend(icon(on ? 'check_box' : 'check_box_outline_blank', 24, on ? 'ck yes' : 'ck'));
+    e.addEventListener('click', (ev) => (ev.preventDefault(), ev.stopPropagation(), more.toggle(m)), true);
+    e.addEventListener('keydown', (ev) => ev.key === ' ' && (ev.preventDefault(), more.toggle(m)));
+  }
   e.classList.toggle('me', !!m.me);
   e.classList.toggle('gap', first);
   e.classList.toggle('rx', !!(m.r || Object.keys(m.rx ?? {}).length));
@@ -836,16 +929,20 @@ const EMOJI = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 function acts(c, m) {
   if (!m.s && m.me) return null;
   const no = core.canWrite(c);
-  const more = (e) => menu(e.currentTarget, [
+  const all = (e) => menu(e.currentTarget, [
     !no && ['reply', 'Reply', () => answer(m)],
     (!m.k || m.t.trim()) && !(m.md?.sp && !m.shown && !m.me) && ['content_copy', 'Copy', () => navigator.clipboard.writeText(m.t.startsWith('↪ ') ? m.t.slice(m.t.indexOf('\n') + 1) : m.t).then(() => toast('Copied'), () => toast("Couldn't copy"))],
     m.md?.id && [1, 2, 3, 9].includes(m.k) && !m.md.once && !m.md.stk && ['download', 'Save', () => save(m)],
+    more.mayForward(m) && ['forward', 'Forward', () => more.forward([m])],
+    [m.st ? 'star' : 'star_border', m.st ? 'Unstar' : 'Star', () => more.starOne(c, m)],
+    ['check_box', 'Select', () => more.select(c, m)],
     core.young(m) && !m.k && !m.md?.mr && !no && ['edit', 'Edit', () => editIt(c, m)],
     core.young(m) && !no && ['delete', 'Delete for everyone', async () => {
       if (await ask('Delete for everyone?', 'It is removed from every phone in this chat.', 'Delete', true)) core.deleteForAll(c, m).catch((x) => toast(why(x)));
-    }],
+    }, 1],
+    ['remove_circle_outline', 'Delete for me', () => more.dropOne(c, m), 1],
   ], !no && h('div.emo', { role: 'group', 'aria-label': 'React' }, EMOJI.map((x) => h('button' + (m.r === x ? '.on' : ''), { 'aria-label': `React ${x}`, onclick: () => (menuNow?.(), core.react(c, m, x)) }, x))));
-  return h('div.acts', {}, !no && h('button', { 'aria-label': 'Reply', title: 'Reply', onclick: () => answer(m) }, icon('reply', 22)), h('button', { 'aria-label': 'Message options', title: 'Options', onclick: more }, icon('expand_more', 23)));
+  return h('div.acts', {}, !no && h('button', { 'aria-label': 'Reply', title: 'Reply', onclick: () => answer(m) }, icon('reply', 22)), h('button', { 'aria-label': 'Message options', title: 'Options', onclick: all }, icon('expand_more', 23)));
 }
 function editIt(c, m) {
   const q = m.t.startsWith('↪ ') ? m.t.slice(0, m.t.indexOf('\n') + 1) : '';
@@ -1024,10 +1121,35 @@ async function record(c, line, text) {
 }
 
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && st.open && !document.querySelector('dialog') && !reply && document.activeElement?.tagName !== 'INPUT') openChat(null);
+  if (!ui || !st.me || document.querySelector('dialog')) return;
+  const c = st.chats.get(st.open), k = e.key.toLowerCase(), go = (f) => (e.preventDefault(), f());
+  if (e.ctrlKey && !e.altKey && !e.shiftKey && k === 'k') return go(() => (setTab('chats'), ui.search.focus(), ui.search.select()));
+  if (e.ctrlKey && e.altKey && k === 'n') return go(newChat);
+  if (e.ctrlKey && e.altKey && k === 'g') return go(more.newGroup);
+  if (c && e.ctrlKey && e.shiftKey && k === 'f') return go(() => core.closed(c) || more.openSearch(c));
+  if (c && e.ctrlKey && e.altKey && k === 'i') return go(() => more.openInfo(c));
+  if (c && e.ctrlKey && e.altKey && k === 'm') return go(() => more.quickMute(c));
+  if (e.altKey && !e.ctrlKey && (k === 'arrowup' || k === 'arrowdown') && tab === 'chats') {
+    const l = [...ui.list.querySelectorAll('.row')], i = l.findIndex((x) => x.classList.contains('on')) + (k === 'arrowup' ? -1 : 1);
+    return go(() => l[Math.max(0, i)]?.click());
+  }
+  if (e.key !== 'Escape') return;
+  if (more.picking(c)) return more.endPick();
+  if (more.panel()) return more.closeInfo();
+});
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !e.defaultPrevented && !gone && st.open && !document.querySelector('dialog') && !reply && document.activeElement?.tagName !== 'INPUT') openChat(null);
 });
 
 // ------------------------------------------------------------------ start
+let gone = false; // this Esc has closed something already
+addEventListener('keydown', (e) => (gone = e.key === 'Escape' && !!(more.panel() || more.picking(st.chats.get(st.open)))), true);
+more.setup({
+  h, icon, avatar, toast, dialog, ask, menu, muted, why, short, cleanName, load, view, save, voice, thumb, size, shortDay, dayName, callWords, blockedOrHidden, thisComputer, logOut, help, alertsOn, goTo, again, COUNTRIES,
+  render, openChat,
+  place: (e) => (ui.root.append(e), render()),
+  backToList: () => ((deep = false), render()),
+});
 calls.setup({
   h, icon, avatar, toast, render, message: tellMe,
   openChat: (id) => st.chats.has(id) && !st.chats.get(id).hide && (openChat(id), render()),
@@ -1047,6 +1169,7 @@ desk?.onReply(({ chat, text }) => {
 core.listen(render, (reason) => {
   told.clear();
   calls.drop();
+  more.closeInfo();
   menuNow?.();
   document.querySelectorAll('dialog').forEach((d) => d.close());
   drafts.clear();

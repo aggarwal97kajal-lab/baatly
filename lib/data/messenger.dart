@@ -3151,6 +3151,10 @@ class Messenger {
       await _saveNow();
       return true;
     }
+    if (x['k'] == 'do') {
+      await WebLink.instance.does(x);
+      return true;
+    }
     if (x['k'] != 'out' || !safeId('${x['id']}')) return true;
     final Chat? chat;
     if (x['g'] is String) {

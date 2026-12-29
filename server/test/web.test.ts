@@ -131,9 +131,9 @@ describe('BAATLY Web', () => {
     expect(s1.closed()).toBe(true);
     expect((await call('GET', '/v1/me', undefined, w1)).status).toBe(401);
     for (const [m, p, body] of [
-      ['DELETE', '/v1/me', undefined], ['PATCH', '/v1/me', { name: 'x' }], ['PUT', '/v1/keys', { x25519: K }], ['DELETE', '/v1/me/two-step', undefined], ['PUT', '/v1/me/two-step', { pin: '111111' }],
+      ['DELETE', '/v1/me', undefined], ['PUT', '/v1/keys', { x25519: K }], ['DELETE', '/v1/me/two-step', undefined], ['PUT', '/v1/me/two-step', { pin: '111111' }],
       ['POST', '/v1/me/number/send', { countryCode: '+91', number: '9844400059' }], ['GET', '/v1/me/sessions', undefined], ['POST', '/v1/web/approve', {}], ['GET', '/v1/web/links', undefined],
-      ['PUT', '/v1/push/token', { token: 'x'.repeat(30) }], ['POST', '/v1/auth/device/register', {}], ['POST', '/v1/groups', { name: 'x', members: [] }], ['PUT', '/v1/web/sync/0', undefined], ['POST', '/v1/contacts/match', { numbers: [] }], ['GET', '/v1/admin/metrics', undefined],
+      ['PUT', '/v1/push/token', { token: 'x'.repeat(30) }], ['POST', '/v1/auth/device/register', {}], ['PATCH', '/v1/groups/x', { name: 'x' }], ['PUT', '/v1/groups/x/members/y', { role: 'admin' }], ['PUT', '/v1/web/sync/0', undefined], ['POST', '/v1/contacts/match', { numbers: [] }], ['GET', '/v1/admin/metrics', undefined],
     ] as [string, string, unknown][]) {
       expect([p, (await call(m, p, body, w2)).error]).toEqual([p, 'PHONE_ONLY']);
     }
@@ -260,6 +260,27 @@ describe('BAATLY Web', () => {
     expect((await call('GET', '/v1/me', undefined, d)).status).toBe(200);
     expect(sql("SELECT DISTINCT sid FROM web_inbox WHERE to_user = '" + a.id + "'").map((x) => x.sid)).toEqual([sid.desktop]);
     for (const x of [ph, sd]) x.w.close();
+    free();
+  });
+
+  it('from a computer: new people, groups, blocking, my name; never my username or my contacts', async () => {
+    free();
+    const [a, f] = [await login('9844400091', 'Asha'), await login('9844400092', 'Farid')];
+    await call('PATCH', '/v1/me', { name: 'Asha', username: 'asha.web91' }, a);
+    await call('POST', '/v1/contacts/match', { numbers: ['+919844400092'] }, a);
+    const w = await link(a);
+    expect((await call('POST', '/v1/web/person', { countryCode: '+91', number: '98444 00092' }, w)).id).toBe(f.id);
+    expect((await call('POST', '/v1/web/person', { countryCode: '+91', number: '9844400099' }, w)).error).toBe('USER_NOT_FOUND');
+    expect(sql(`SELECT contact_id FROM user_contacts WHERE user_id = '${a.id}'`).map((x) => x.contact_id)).toEqual([f.id]);
+    const g = (await call('POST', '/v1/groups', { name: 'Web group', members: [f.id] }, w)).group;
+    expect(g.members).toHaveLength(2);
+    expect((await call('PATCH', '/v1/me', { name: 'Asha K', about: 'Hi', username: 'stolen' }, w)).user).toMatchObject({ name: 'Asha K', about: 'Hi', username: 'asha.web91' });
+    expect((await call('PUT', `/v1/blocks/${f.id}`, undefined, w)).status).toBe(200);
+    await call('POST', '/v1/messages', { to: f.id, msgId: 'bl-1', body: 'x' }, w);
+    expect((await inbox(f)).some((e) => e.msgId === 'bl-1')).toBe(false);
+    expect((await call('DELETE', `/v1/blocks/${f.id}`, undefined, w)).status).toBe(200);
+    expect((await call('PUT', '/v1/me/privacy', { privacy: { lastSeen: { m: 3 } } }, w)).privacy.lastSeen.m).toBe(3);
+    expect((await call('DELETE', `/v1/groups/${g.id}/members/${a.id}`, undefined, w)).status).toBe(200);
     free();
   });
 });

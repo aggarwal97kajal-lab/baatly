@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config.dart';
 import 'messenger.dart';
+import 'web_link.dart';
 import 'status_service.dart';
 import 'models.dart';
 
@@ -618,6 +619,7 @@ class AppState extends ChangeNotifier {
   void toggleStar(Message m) {
     m.starred = !m.starred;
     notifyListeners();
+    WebLink.instance.starred(m);
   }
 
   void setStatusHidden(String userId, bool hidden) {
