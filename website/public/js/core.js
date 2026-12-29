@@ -964,7 +964,7 @@ async function sendFile(m) {
   const f = m.file, md = m.md;
   if (f.size > 2 * 1024 ** 3) throw new ApiError(413, 'TOO_LARGE', 'Files up to 2 GB can be sent.');
   if (!f.size) throw new ApiError(400, 'EMPTY', 'This file is empty.');
-  const show = (n) => ((m.p = Math.min(1, n)), m.at ? m.at(m.p) : onChange());
+  const show = (n) => ((m.p = Math.min(1, n)), m.tell ? m.tell(m.p) : onChange());
   show(0);
   if (f.size <= 2 * C.PIECE) {
     const { key, blob } = await C.lock(await f.arrayBuffer());
@@ -1103,7 +1103,7 @@ export async function postFilm(film, at) {
 }
 /** A photo for a channel: its key goes with the post, which anyone may read. */
 export async function sendPhoto(file, md, at) {
-  const m = { file, md, at };
+  const m = { file, md, tell: at };
   await sendFile(m);
   return m.md;
 }
