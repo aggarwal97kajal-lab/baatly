@@ -230,7 +230,6 @@ try {
   await page.setViewportSize({ width: 400, height: 800 });
   await wait(300);
   await shot('53-narrow');
-  console.log('  too wide:', await page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest('.fil')).slice(0, 6).map((e) => e.className + ' ' + Math.round(e.getBoundingClientRect().right))));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await shot('53-narrow');
   assert.deepEqual(errors, []);

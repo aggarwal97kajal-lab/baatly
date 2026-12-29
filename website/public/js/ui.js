@@ -3,6 +3,7 @@ import * as core from './core.js';
 import * as store from './store.js';
 import * as calls from './calls.js';
 import * as more from './more.js';
+import * as updates from './updates.js';
 import { ICONS } from './icons.js';
 import { qrcode } from './qrcode.js';
 
@@ -320,6 +321,7 @@ function short(m, c) {
   if (m.k === 1) return md.audio ? md.name ?? 'Audio' : `Voice message, ${secs(m.vs ?? 0)}`;
   if (m.k === 3) return md.name ?? 'Document';
   if (m.k === 10) return callWords(m);
+  if (md.mention && !m.t) return 'Mentioned in a status';
   if (CARD[m.k]) return `${CARD[m.k]}${md.q || md.title || md.name ? `: ${md.q ?? md.title ?? md.name}` : ''}`;
   return plain(m.t);
 }
@@ -407,7 +409,7 @@ function build() {
   const tip = h('div.tip', { hidden: true }, icon('call', 22), h('div', {}, h('b', {}, 'Get calls and messages here'), h('small', {}, 'An alert when BAATLY is behind other windows'), h('p', {}, h('button.btn', { onclick: alertsOn }, 'Turn on'), h('button.link', { onclick: () => (calls.notNow(), render()) }, 'Not now'))));
   const count = h('i.dot', { hidden: true }), fil = h('div.fil', { role: 'group', 'aria-label': 'Filter' }), mine = h('aside.side', { hidden: true });
   const go = (k, i, t, x) => h('button', { 'data-tab': k, title: t, onclick: () => setTab(k) }, icon(i, 25), h('span', {}, t), x);
-  const rail = h('nav.rail', { 'aria-label': 'BAATLY' }, go('chats', 'forum', 'Chats', count), go('calls', 'call', 'Calls'), h('i.gap'), go('media', 'photo_library', 'Media'), go('settings', 'settings', 'Settings'));
+  const rail = h('nav.rail', { 'aria-label': 'BAATLY' }, go('chats', 'forum', 'Chats', count), go('calls', 'call', 'Calls'), go('status', 'motion_photos_on', 'Status', h('i.dot.s', { hidden: true })), go('channels', 'campaign', 'Channels', h('i.dot.s', { hidden: true })), go('community', 'groups', 'Community'), h('i.gap'), go('media', 'photo_library', 'Media'), go('settings', 'settings', 'Settings'));
   const root = h('div.main', {}, rail,
     h('aside.side.list1', {},
       h('header', {}, h('h1', {}, 'Chats'), h('div', {},
@@ -417,8 +419,10 @@ function build() {
   ui = { root, list, off, tip, count, fil, mine, rail, search, pane: p, chat: undefined };
   app.replaceChildren(root);
   setTab('chats');
+  updates.begin();
 }
 // ------------------------------------------------------------------ the bar on the left
+const BESIDE = ['media', 'settings', 'status', 'channels']; // these have a page of their own instead of a chat
 let tab = 'chats', only = 'all', callFind = '', deep = false;
 /** 'chats', 'calls', 'media' or 'settings'. The open chat stays as it is behind the last two. */
 function setTab(t) {
@@ -428,11 +432,17 @@ function setTab(t) {
   menuNow?.();
   ui.wide?.remove();
   ui.wide = ui.calls = null;
+  updates.close();
+  if (BESIDE.includes(t)) more.closeInfo();
   for (const b of ui.rail.querySelectorAll('button')) b.setAttribute('aria-current', String(b.dataset.tab === t));
   ui.root.dataset.tab = t;
   ui.root.querySelector('.list1').hidden = t !== 'chats';
-  ui.mine.hidden = t !== 'calls' && t !== 'settings';
-  ui.pane.hidden = t === 'media' || t === 'settings';
+  ui.mine.hidden = t === 'chats' || t === 'media';
+  ui.pane.hidden = BESIDE.includes(t);
+  if (['status', 'channels', 'community'].includes(t)) {
+    for (const k of Object.keys(ui.mine.dataset)) delete ui.mine.dataset[k];
+    updates.open(t, { side: ui.mine, page: (e, open) => ((deep = !!open), ui.wide?.remove(), ui.root.append((ui.wide = e)), render()) });
+  }
   if (t === 'media') ui.root.append((ui.wide = more.mediaPage()));
   if (t === 'settings') {
     const show = (first) => {
@@ -453,14 +463,17 @@ function setTab(t) {
   render();
 }
 function other() {
-  ui.root.classList.toggle('chat', tab === 'settings' ? deep : !!st.open && tab !== 'media');
+  ui.root.classList.toggle('chat', tab === 'media' ? false : BESIDE.includes(tab) ? deep : !!st.open);
+  const f = updates.fresh();
+  for (const k of ['status', 'channels']) ui.rail.querySelector(`button[data-tab=${k}] .dot`).hidden = !f[k];
+  updates.drawPlaces();
   if (!ui.calls) return;
   const l = more.allCalls(), sig = JSON.stringify([callFind, l.length, l[0]?.m.id, [...st.chats.values()].filter((c) => c.fav).map((c) => [c.id, c.name, c.pv])]);
   if (ui.calls.sig !== sig) (ui.calls.sig = sig), ui.calls.list.replaceChildren(...more.callsList(callFind));
 }
 /** To this message, in its chat. */
 function goTo(c, m) {
-  if (tab === 'media' || tab === 'settings') setTab('chats');
+  if (BESIDE.includes(tab)) setTab('chats');
   if (st.open !== c.id) openChat(c.id);
   const i = c.msgs.indexOf(m);
   shown = Math.max(shown, c.msgs.length - i + 20);
@@ -588,7 +601,7 @@ const blockedOrHidden = (id) => {
 };
 
 function openChat(id) {
-  if (tab === 'media' || tab === 'settings') setTab('chats');
+  if (BESIDE.includes(tab)) setTab('chats');
   if (st.open === id) return;
   saveDraft();
   more.endPick();
@@ -787,6 +800,8 @@ function bubble(c, m, first) {
     const tp = m.tpc && c.tps?.find((t) => t.i === m.tpc);
     if (tp) inside.push(h('div.tp', {}, `In "${tp.n}"`));
     if (md.fw) inside.push(h('div.tp', {}, 'Forwarded'));
+    if (md.sr) inside.push(h('div.q.st', {}, picture(md.sr.th), h('div', {}, h('b', {}, m.me ? `Status of ${md.sr.n ?? ''}` : 'Your status'), String(md.sr.t ?? ''))));
+    if (md.mention) inside.push(h('div.q.st', {}, picture(md.mention.th), h('div', {}, h('b', {}, m.me ? 'You mentioned them in your status' : 'Mentioned you in their status'), String(md.mention.t ?? ''))));
     if (md.gq) inside.push(h('div.q', {}, h('b', {}, `${md.gq.n ?? ''} in ${md.gq.g ?? 'a group'}`), String(md.gq.t ?? '')));
     if (text.startsWith('↪ ')) {
       const i = text.indexOf('\n');
@@ -820,6 +835,8 @@ function bubble(c, m, first) {
   if (!m.err) return e;
   return h('div', {}, e, h('button.err', { onclick: (ev) => menu(ev.currentTarget, [(!core.api || m.md?.id || !m.k || m.file) && ['refresh', 'Try again', () => core.tryAgain(c, m)], ['delete', 'Delete', () => core.giveUp(c, m)]]) }, `${m.err} Click for options.`));
 }
+/** A small copy that came inside a message. */
+const picture = (b) => (typeof b === 'string' && b.length < 60_000 && /^[A-Za-z0-9+/=]+$/.test(b) ? h('img', { src: `data:image/${b.startsWith('UklG') ? 'webp' : b.startsWith('/9j') ? 'jpeg' : 'png'};base64,${b}`, alt: '' }) : null);
 function rxs(m) {
   if (m.dl) return null;
   const all = [...Object.values(m.rx ?? {}), ...(m.r ? [m.r] : [])];
@@ -1150,6 +1167,11 @@ more.setup({
   place: (e) => (ui.root.append(e), render()),
   backToList: () => ((deep = false), render()),
 });
+updates.setup({
+  h, icon, avatar, toast, dialog, ask, menu, why, short, words, load, view, save, prepare, drawn, clock, shortDay, dayName, render, openChat,
+  closeMenu: () => menuNow?.(),
+  backToList: () => ((deep = false), render()),
+});
 calls.setup({
   h, icon, avatar, toast, render, message: tellMe,
   openChat: (id) => st.chats.has(id) && !st.chats.get(id).hide && (openChat(id), render()),
@@ -1168,6 +1190,8 @@ desk?.onReply(({ chat, text }) => {
 });
 core.listen(render, (reason) => {
   told.clear();
+  updates.close();
+  updates.forget();
   calls.drop();
   more.closeInfo();
   menuNow?.();

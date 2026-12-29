@@ -9,9 +9,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'app_state.dart';
+import 'contacts.dart';
 import 'e2e.dart';
 import 'messenger.dart';
 import 'models.dart';
+import 'status_service.dart';
 import '../theme/palettes.dart';
 
 /// One computer that is linked: a browser, or the desktop app.
@@ -62,6 +64,7 @@ class WebLink extends ChangeNotifier {
   Future<void> start(String uid) async {
     if (_of != uid) {
       _of = uid;
+      _storySig = '';
       computers.clear();
       _metas.clear();
       _unreadWas.clear();
@@ -152,6 +155,7 @@ class WebLink extends ChangeNotifier {
     _look(); // what the other one doesn't know yet
     final desktop = ev['spot'] == 'desktop';
     // It takes the place of the one before it of the same kind.
+    _storySig = '';
     computers
       ..removeWhere((c) => c.desktop == desktop)
       ..add(LinkedComputer(ev['session'] as String? ?? '', p.$2, desktop, p.$1, until: DateTime.now().millisecondsSinceEpoch));
@@ -422,12 +426,32 @@ class WebLink extends ChangeNotifier {
       ..addListener(_soon);
   }
 
+  String _storySig = '';
+  bool _asking = false;
+
+  /// Who may see my stories, so that I can post from the computer: only to exactly these people.
+  Future<void> _stories() async {
+    final s = AppState.instance;
+    final sig = jsonEncode([s.statusAudience, s.statusExcept.toList(), s.statusOnly.toList(), s.closeFriends.toList(), s.statusAllowSharing, s.hiddenStatus.toList(), Messenger.instance.blockedIds.length, ContactBook.instance.names.length, computers.length]);
+    if (sig == _storySig || _asking) return;
+    _asking = true;
+    try {
+      final ids = await StatusService.instance.audienceIds();
+      if (ids == null) return;
+      _storySig = sig;
+      _tell({'k': 'aud', 'ids': ids.take(4000).toList(), 'share': s.statusAllowSharing, 'hid': s.hiddenStatus.toList()});
+    } finally {
+      _asking = false;
+    }
+  }
+
   void _soon() => _timer ??= Timer(const Duration(seconds: 1), _look);
 
   /// Something changed on the phone: what of it does the browser show?
   void _look() {
     _timer = null;
     if (computers.every((c) => c.next == 0)) return;
+    unawaited(_stories());
     final news = <Map<String, dynamic>>[];
     for (final c in AppState.instance.chats) {
       if (!_goes(c)) continue;

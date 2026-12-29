@@ -59,6 +59,8 @@ export async function statusRoute(c: Ctx, me: Me, m: string, p: string): Promise
     for (let i = 0; i < viewers.length; i += 20) {
       await Promise.all(viewers.slice(i, i + 20).map((v) => push(env, v, { type: 'status', from: me.id, id })));
     }
+    // My own other devices show it as well.
+    await push(env, me.id, { type: 'status', from: me.id, id });
     if (source) {
       const old = await env.DB.prepare('SELECT reshared FROM status_views WHERE status_id = ? AND viewer_id = ?').bind(from, me.id).first<{ reshared: number }>();
       await env.DB.prepare('INSERT INTO status_views (status_id, viewer_id, at, reshared) VALUES (?,?,?,1) ON CONFLICT(status_id, viewer_id) DO UPDATE SET reshared = 1').bind(from, me.id, t).run();
@@ -152,6 +154,7 @@ export async function statusRoute(c: Ctx, me: Me, m: string, p: string): Promise
     const viewers = await env.DB.prepare('SELECT viewer_id FROM status_keys WHERE status_id = ? AND viewer_id != ?').bind(id, me.id).all<{ viewer_id: string }>();
     await deleteStatuses(env, [id]);
     await Promise.all(viewers.results.slice(0, 200).map((v) => push(env, v.viewer_id, { type: 'status', from: me.id, id, deleted: true })));
+    await push(env, me.id, { type: 'status', from: me.id, id, deleted: true });
     return json({ ok: true });
   }
   return null;
