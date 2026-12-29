@@ -391,8 +391,18 @@ class CallService {
       _incoming(callId!, ev['from'] as String, ev['video'] == true, ev['offer'] as String, ev['note'] as String?);
       return;
     }
+    // My computer took this call, or is done with one.
+    if (action == 'over') return _syncSoon();
+    if (action == 'taken') {
+      if (ev['by'] == 'phone') return;
+      if (callId != null) unawaited(takenElsewhere(callId, answered: ev['how'] == 'answer'));
+      return;
+    }
     final s = current;
-    if (s == null || s.id != callId) return;
+    if (s == null || s.id != callId) {
+      if (action == 'end' || action == 'reject' || action == 'busy') _syncSoon();
+      return;
+    }
     switch (action) {
       case 'ringing':
         if (s.state == CallState.calling) s.state = CallState.ringing;
@@ -447,6 +457,23 @@ class CallService {
       case 'end':
         unawaited(hangUp(reason: s.state == CallState.incoming ? 'Missed call' : 'Call ended', remote: true));
     }
+  }
+
+  Timer? _soon;
+  /// A call I had on my computer belongs in the list here too.
+  void _syncSoon() {
+    _soon?.cancel();
+    _soon = Timer(const Duration(seconds: 2), () => unawaited(syncRecent()));
+  }
+
+  static const onComputer = 'Answered on your computer';
+
+  /// It rings here no longer: my computer has it.
+  Future<void> takenElsewhere(String callId, {required bool answered}) async {
+    if (current == null || current!.id != callId) return _stopRing();
+    if (current!.state != CallState.incoming && current!.state != CallState.connecting) return;
+    await hangUp(reason: answered ? onComputer : 'Declined', remote: true, elsewhere: true);
+    _syncSoon();
   }
 
   final _opening = <String, Future<void>>{};
@@ -538,7 +565,14 @@ class CallService {
         answered ? unawaited(route(c)) : early.add(c);
       };
       await s.pc!.setLocalDescription(answer);
-      await _signal(s, 'answer', jsonEncode({'sdp': answer.sdp, 'type': answer.type}));
+      try {
+        await Api.instance.request('POST', '/v1/calls/${s.id}/signal', {'action': 'answer', 'data': jsonEncode({'sdp': answer.sdp, 'type': answer.type})});
+      } on ApiException catch (e) {
+        // Answered on my computer in the same moment, or they gave up.
+        if (e.status == 409) {
+          return e.code == 'TAKEN' ? await takenElsewhere(s.id, answered: true) : await hangUp(reason: 'Call ended', remote: true);
+        }
+      }
       answered = true;
       for (final c in early) {
         unawaited(route(c));
@@ -707,7 +741,7 @@ class CallService {
   }
 
   /// Ends the call (tells the other side unless they ended it).
-  Future<void> hangUp({String reason = '', bool remote = false, bool silent = false, bool quick = false}) async {
+  Future<void> hangUp({String reason = '', bool remote = false, bool silent = false, bool quick = false, bool elsewhere = false}) async {
     final s = current;
     if (s == null || s.state == CallState.ended) return;
     final wasConnected = s.state == CallState.connected;
@@ -747,10 +781,13 @@ class CallService {
       Helper.setSpeakerphoneOn(false);
     } catch (_) {}
     final missedIn = !s.outgoing && !wasConnected && (wasIncoming || reason == 'Missed call') && reason != 'Declined';
-    _log(s, missed: missedIn, seconds: dur);
-    unawaited(Messenger.instance.addCallRecord(s.peerId, s.id,
-        video: s.video, outgoing: s.outgoing, missed: s.outgoing ? !wasConnected : (missedIn || !wasConnected), seconds: dur, at: s.started, about: s.about));
-    if (missedIn) unawaited(Notifier.instance.showMissedCall(s.id, s.peerId, s.peerName, s.video, about: s.about));
+    // On my computer: it comes into the list when that call is over.
+    if (!elsewhere) {
+      _log(s, missed: missedIn, seconds: dur);
+      unawaited(Messenger.instance.addCallRecord(s.peerId, s.id,
+          video: s.video, outgoing: s.outgoing, missed: s.outgoing ? !wasConnected : (missedIn || !wasConnected), seconds: dur, at: s.started, about: s.about));
+    }
+    if (missedIn && !elsewhere) unawaited(Notifier.instance.showMissedCall(s.id, s.peerId, s.peerName, s.video, about: s.about));
     if (!quick) await Future<void>.delayed(const Duration(milliseconds: 1200));
     if (current == s) current = null;
     final nav = navigatorKey.currentState;

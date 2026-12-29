@@ -697,8 +697,8 @@ async function route(c: Ctx): Promise<Response> {
     if (r) return r;
   }
   if (/^\/v1\/calls(\/|$)/.test(p)) {
-    const { user } = await requireUser(c);
-    const r = await callRoute(c, user, m, p);
+    const { user, web } = await requireUser(c);
+    const r = await callRoute(c, user, m, p, web);
     if (r) return r;
   }
   if (/^\/v1\/me\/identities(\/|$)/.test(p)) {

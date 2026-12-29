@@ -378,6 +378,22 @@ class Notifier {
     } catch (_) {}
   }
 
+  /// My computer has the call: stop, and say so for a moment.
+  Future<void> callTaken(bool answered) async {
+    await init();
+    await stopRing();
+    if (!answered) return;
+    await _plugin.show(
+      _idFor('call_taken'),
+      'Answered on your computer',
+      null,
+      const NotificationDetails(
+        android: AndroidNotificationDetails('call_taken', 'Calls answered elsewhere',
+            channelDescription: 'When you answer a call on your computer', importance: Importance.low, priority: Priority.low, silent: true, timeoutAfter: 8000),
+      ),
+    );
+  }
+
   Future<void> _showCall(Map<String, dynamic> data, {bool knownName = false}) async {
     await init();
     await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(_callChannel);
@@ -495,6 +511,7 @@ class Notifier {
     // Like WhatsApp: the message reached this phone = double tick for the sender,
     // even if BAATLY isn't open.
     final mid = data['msgId'] as String? ?? '';
+    if (data['type'] == 'call_taken') return callTaken(data['how'] == 'answer');
     if (data['type'] == 'gone') return _gone(acct, data['chat'] as String? ?? '', '${data['from'] ?? ''}', mid);
     if (data['type'] == 'msg' && data['from'] is String && mid.isNotEmpty && !mid.startsWith('test-')) {
       try {
