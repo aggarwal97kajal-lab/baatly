@@ -77,11 +77,11 @@ function drawStories() {
   if (tab !== 'status') return;
   const { own, others } = all, rows = (l) => l.map((x) => h('button.row', { onclick: () => watch(x) }, ring(person(x.id), x.l), h('div', {}, h('b', {}, core.nameOf(x.id)), h('p.last', {}, h('span', {}, ago(x.l.at(-1).at))))));
   const mine = { id: st.me.id, l: own, me: true }, seen = others.filter((x) => x.seen), now = others.filter((x) => !x.seen), views = own.reduce((a, x) => Math.max(a, x.views ?? 0), 0);
-  side.replaceChildren(title('Status', button('photo_camera', 'Photo status', newPhoto), button('edit', 'Text status', newText)), h('div.list', {},
+  side.replaceChildren(title('Status', button('photo_camera', 'Photo or video status', newPhoto), button('edit', 'Text status', newText)), h('div.list', {},
     h('button.row', { onclick: () => (own.length ? watch(mine) : newText()) }, own.length ? ring(person(st.me.id), own) : person(st.me.id), h('div', {}, h('b', {}, 'My status'), h('p.last', {}, h('span', {}, own.length ? `${ago(own.at(-1).at)}${views ? `, seen by ${views}` : ''}` : 'Add an update')))),
     now.length > 0 && [h('p.sec', {}, 'Recent'), rows(now)], seen.length > 0 && [h('p.sec', {}, 'Viewed'), rows(seen)],
     !others.length && none(asked ? 'Updates of your contacts show up here for 24 hours.' : 'Loading…')));
-  if (!side.dataset.st) (side.dataset.st = 1), page(start('motion_photos_on', 'Share a status', 'Photos and words that go away after 24 hours. Only the people you allow on your phone see them.', [['title', 'Text', newText], ['photo_camera', 'Photo', newPhoto]]));
+  if (!side.dataset.st) (side.dataset.st = 1), page(start('motion_photos_on', 'Share a status', 'Photos, videos and words that go away after 24 hours. Only the people you allow on your phone see them.', [['title', 'Text', newText], ['photo_camera', 'Photo or video', newPhoto]]));
 }
 
 const COLOURS = [0xffc8553d, 0xff2a211c, 0xff1f7a5c, 0xff2b4fb8, 0xffb5651d, 0xff7446b8];
@@ -110,7 +110,7 @@ export function newText() {
   t.focus();
 }
 const choose = (f) => {
-  const i = h('input', { type: 'file', accept: 'image/*', onchange: () => i.files[0] && f(i.files[0]) });
+  const i = h('input', { type: 'file', accept: 'image/*,video/*', onchange: () => i.files[0] && f(i.files[0]) });
   i.click();
 };
 /** Drawn again: small enough, and without the place it was taken at. */
@@ -123,6 +123,7 @@ async function shrink(file) {
   throw new core.ApiError(413, '', 'This photo is too large.');
 }
 export const newPhoto = () => choose(async (file) => {
+  if (file.type.startsWith('video/') || /\.(mov|mp4|m4v|webm|mkv)$/i.test(file.name)) return newFilm(file);
   let pic;
   try {
     pic = await shrink(file);
@@ -135,17 +136,125 @@ export const newPhoto = () => choose(async (file) => {
   d.classList.add('make');
 });
 
+const LONGEST = 180; // seconds
+const length = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+/** A video: choose the part, then it is made small here and shared. */
+async function newFilm(file) {
+  const url = URL.createObjectURL(file), v = h('video', { playsInline: true, preload: 'auto' }), loaded = (e) => new Promise((ok, no) => {
+    v.addEventListener(e, ok, { once: true });
+    v.addEventListener('error', no, { once: true });
+    setTimeout(no, 15_000);
+  });
+  v.muted = true;
+  v.src = url;
+  try {
+    await loaded('loadeddata');
+    if (!v.videoWidth || !Number.isFinite(v.duration)) {
+      v.currentTime = 1e7; // some recordings only say how long they are at their end
+      await loaded('seeked');
+    }
+    if (!v.videoWidth || !(v.duration > 0.5)) throw 0;
+  } catch {
+    URL.revokeObjectURL(url);
+    return u.toast("This video can't be played here. Post it from your phone.");
+  }
+  const all = v.duration, least = Math.min(1, all), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  let from = 0, to = Math.min(all, LONGEST), busy = false, stop = false;
+  const pic = (side) => {
+    const s = Math.min(1, side / Math.max(v.videoWidth, v.videoHeight));
+    return u.drawn(v, Math.round(v.videoWidth * s), Math.round(v.videoHeight * s));
+  };
+  const seek = async (t) => {
+    if (Math.abs(v.currentTime - t) < 0.01) return;
+    const done = loaded('seeked');
+    v.currentTime = t;
+    await done;
+  };
+  const pics = h('div.pics', {}), a = h('button.end', { role: 'slider', 'aria-label': 'Start' }), b = h('button.end.right', { role: 'slider', 'aria-label': 'End' }), part = h('div.part', {}, a, b), dark = [h('i', {}), h('i.right', {})], line = h('i.now', {}), strip = h('div.strip', {}, pics, dark, line, part), said = h('b', {});
+  const draw = () => {
+    dark[0].style.width = part.style.left = `${(100 * from) / all}%`;
+    dark[1].style.width = part.style.right = `${100 - (100 * to) / all}%`;
+    said.textContent = length(to - from);
+    for (const [e, x] of [[a, from], [b, to]]) e.setAttribute('aria-valuenow', Math.round(x)), e.setAttribute('aria-valuemin', 0), e.setAttribute('aria-valuemax', Math.round(all)), e.setAttribute('aria-valuetext', length(x));
+  };
+  const move = (what, f, t, by) => {
+    if (what === a) from = clamp(f + by, Math.max(0, t - LONGEST), t - least);
+    else if (what === b) to = clamp(t + by, f + least, Math.min(all, f + LONGEST));
+    else (from = clamp(f + by, 0, all - (t - f))), (to = from + (t - f));
+    v.currentTime = what === b ? Math.max(from, to - 0.1) : from;
+    draw();
+  };
+  strip.addEventListener('pointerdown', (e) => {
+    if (busy) return;
+    const x0 = e.clientX, [f, t, what] = [from, to, [a, b].find((k) => k.contains(e.target))], w = strip.clientWidth;
+    strip.setPointerCapture(e.pointerId);
+    v.pause();
+    strip.onpointermove = (m) => move(what, f, t, ((m.clientX - x0) / w) * all);
+    strip.onpointerup = strip.onpointercancel = () => {
+      strip.onpointermove = strip.onpointerup = strip.onpointercancel = null;
+      v.currentTime = from;
+      v.play().catch(() => {});
+    };
+  });
+  for (const k of [a, b]) k.addEventListener('keydown', (e) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (by) e.preventDefault(), move(k, from, to, by);
+  });
+  const t = h('textarea', { rows: 2, placeholder: 'Add a caption', 'aria-label': 'Caption', maxlength: 700 });
+  const mute = h('input', { type: 'checkbox', checked: true, onchange: () => (v.muted = !mute.checked) });
+  const go = h('button.btn', { onclick: async () => {
+    busy = go.disabled = true;
+    const say = (n) => (go.textContent = `Sharing… ${Math.floor(n * 100)}%`);
+    say(0);
+    v.pause();
+    v.controls = false;
+    const n = await tried(async () => {
+      await seek(from);
+      const img = pic(720).toDataURL('image/jpeg', 0.75).split(',')[1];
+      return { n: await core.postFilm({ file, from, to, all, mute: !mute.checked, w: v.videoWidth, h: v.videoHeight, img, caption: t.value.trim() }, say) };
+    });
+    busy = false;
+    if (n) return d.close(), u.toast(n.n ? `Shared with ${n.n} ${n.n === 1 ? 'person' : 'people'}` : 'Shared. Nobody can see it yet: none of your contacts are allowed or on BAATLY.'), loadStories();
+    go.disabled = false;
+    go.textContent = 'Share';
+  } }, 'Share');
+  const d = u.dialog(h('h2', {}, 'Video status'), h('div.big1.film', {}, v), strip, h('div.len', {}, said, h('label', {}, mute, 'Sound'), all > LONGEST && h('span', {}, 'Up to 3 minutes. Drag to choose the part.')), t, h('div.do', {}, h('button.btn.soft', { onclick: () => d.close() }, 'Cancel'), go));
+  d.classList.add('make');
+  // While it is on its way, only the button closes it.
+  d.addEventListener('cancel', (e) => busy && e.preventDefault());
+  d.addEventListener('close', () => {
+    stop = true;
+    v.pause();
+    URL.revokeObjectURL(url);
+  });
+  draw();
+  for (let i = 0; i < 8 && !stop; i++) {
+    await seek((all * (i + 0.5)) / 8).catch(() => {});
+    pics.append(pic(160));
+  }
+  if (stop) return;
+  v.muted = !mute.checked;
+  v.currentTime = from;
+  v.addEventListener('timeupdate', () => {
+    line.style.left = `${(100 * v.currentTime) / all}%`;
+    if (!v.paused && (v.currentTime >= to || v.currentTime < from - 0.7)) v.currentTime = from;
+  });
+  v.addEventListener('ended', () => ((v.currentTime = from), v.play().catch(() => {})));
+  v.addEventListener('click', () => !busy && (v.paused ? v.play().catch(() => {}) : v.pause()));
+  if (!busy) v.play().catch(() => {});
+}
+
 let watching = null;
 /** One person's stories after another, like leafing through. */
 function watch(who) {
   const line = who.me ? [who] : [...all.others.filter((x) => !x.seen), ...all.others.filter((x) => x.seen)];
-  let p = Math.max(0, line.findIndex((x) => x.id === who.id)), i = Math.max(0, who.me ? 0 : who.l.findIndex((x) => !x.viewed)), timer, at = 0, long = 6000, still = false, song = null, turn = 0;
+  let p = Math.max(0, line.findIndex((x) => x.id === who.id)), i = Math.max(0, who.me ? 0 : who.l.findIndex((x) => !x.viewed)), timer, at = 0, long = 6000, still = false, song = null, film = null, coming = false, turn = 0;
   const bars = h('div.bars', {}), head = h('div.whose', {}), see = h('div.story', {}), foot = h('div.under2', {});
   const box = h('div.phone1', {}, see, bars, head, foot);
   const d = u.dialog(h('button.icon.shut', { 'aria-label': 'Close', onclick: () => d.close() }, icon('close', 26)), h('button.icon.prev', { 'aria-label': 'Back', onclick: () => step(-1) }, icon('chevron_left', 34)), box, h('button.icon.next', { 'aria-label': 'Next', onclick: () => step(1) }, icon('chevron_right', 34)));
   d.classList.add('view', 'watch');
   const slide = () => line[p]?.l[i];
-  const hush = () => (song?.pause(), (song = null));
+  const hush = () => (song?.pause(), film?.pause(), (song = film = null), (coming = false));
   const step = (n) => {
     if (i + n >= 0 && i + n < line[p].l.length) i += n;
     else if (line[p + n]) (p += n), (i = n > 0 ? Math.max(0, line[p].l.findIndex((x) => !x.viewed)) : line[p].l.length - 1);
@@ -153,7 +262,7 @@ function watch(who) {
     else i = 0;
     show();
   };
-  const hold = (on) => ((still = on), song && (on ? song.pause() : song.play().catch(() => {})));
+  const hold = (on) => ((still = on), [song, film].forEach((x) => x && (on ? x.pause() : x.play().catch(() => {}))));
   async function show() {
     const my = ++turn, x = slide();
     clearInterval(timer);
@@ -183,6 +292,7 @@ function watch(who) {
       see.style.background = css(s.bg);
     }
     if (s.rs) see.append(h('span.rs', {}, 'Reshared'));
+    if (s.type === 'video') bring(s, my);
     long = Math.max(5000, Math.min(15_000, (s.text ?? s.caption ?? '').length * 60 + 3500));
     if (s.audio?.id) {
       long = Math.max(5000, Math.min(60_000, s.audio.dur || long));
@@ -200,11 +310,40 @@ function watch(who) {
     const bar = bars.children[i].firstChild;
     timer = setInterval(() => {
       if (!d.isConnected) return clearInterval(timer);
-      if (still || document.hidden) return;
+      if (still || coming || (document.hidden && !film)) return;
+      if (film) {
+        if (film.ended) return step(1);
+        bar.style.width = `${(100 * film.currentTime) / (film.duration || 1e9)}%`;
+        return;
+      }
       at += 50;
       bar.style.width = `${Math.min(100, (100 * at) / long)}%`;
       if (at >= long) step(1);
     }, 50);
+  }
+  /** The film, over its first picture. */
+  async function bring(s, my) {
+    coming = true;
+    const load = h('span.load', { role: 'status' }, 'Loading…'), m = { id: `story-${s.v.id}`, md: { ...s.v, type: 'video' } };
+    see.append(load);
+    const tell = setInterval(() => m.p > 0 && (load.textContent = `Loading… ${Math.floor(m.p * 100)}%`), 200);
+    try {
+      const url = await core.fetchFile(m);
+      if (my !== turn) return;
+      const v = h('video', { playsInline: true, src: url });
+      await new Promise((ok, no) => ((v.onloadeddata = ok), (v.onerror = no)));
+      if (my !== turn) return;
+      see.querySelector('img').after(v);
+      film = v;
+      if (!still) v.play().catch(() => {});
+      load.remove();
+    } catch {
+      if (my === turn) load.textContent = "Couldn't load this video";
+      return; // it stays until I go on
+    } finally {
+      clearInterval(tell);
+    }
+    coming = false;
   }
   function under(x) {
     if (x.me) return foot.replaceChildren(h('button.eyes', { onclick: () => eyes(x) }, icon('visibility', 22), `${x.views ?? 0}`, (x.likes ?? 0) > 0 && [icon('favorite', 19), `${x.likes}`]));
@@ -277,7 +416,7 @@ async function answer(id, x, words) {
     th = u.drawn(i, Math.round(i.naturalWidth * Math.min(1, r)), Math.round(i.naturalHeight * Math.min(1, r))).toDataURL('image/jpeg', 0.6).split(',')[1];
     if (th.length > 26_000) th = undefined;
   }
-  core.send(c, words, { sr: { n: core.nameOf(id), t: (s.url ? s.caption || 'Photo' : s.text ?? '').split('\n')[0], ...(s.url ? {} : { bg: s.bg }), ...(th ? { th } : {}), id: x.id } });
+  core.send(c, words, { sr: { n: core.nameOf(id), t: (s.url ? s.caption || (s.type === 'video' ? 'Video' : 'Photo') : s.text ?? '').split('\n')[0], ...(s.url ? {} : { bg: s.bg }), ...(th ? { th } : {}), id: x.id } });
   u.toast('Reply sent');
 }
 

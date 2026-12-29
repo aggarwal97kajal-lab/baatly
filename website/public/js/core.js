@@ -964,7 +964,7 @@ async function sendFile(m) {
   const f = m.file, md = m.md;
   if (f.size > 2 * 1024 ** 3) throw new ApiError(413, 'TOO_LARGE', 'Files up to 2 GB can be sent.');
   if (!f.size) throw new ApiError(400, 'EMPTY', 'This file is empty.');
-  const show = (n) => ((m.p = Math.min(1, n)), onChange());
+  const show = (n) => ((m.p = Math.min(1, n)), m.at ? m.at(m.p) : onChange());
   show(0);
   if (f.size <= 2 * C.PIECE) {
     const { key, blob } = await C.lock(await f.arrayBuffer());
@@ -1068,16 +1068,20 @@ export function story(x) {
     const job = (async () => {
       const { k } = await C.open(mine, x.sealed, x.me ? mine.pub : C.unb64(x.x25519));
       const p = JSON.parse(new TextDecoder().decode(await C.unlock(C.unb64((await api('GET', `/v1/status/${x.id}/body`)).body), C.unb64(k))));
-      return p.type === 'photo' ? { ...p, img: undefined, url: URL.createObjectURL(new Blob([C.unb64(p.img)], { type: 'image/jpeg' })) } : p;
+      if (p.type === 'video' && !(p.v?.id && p.v.size < 400 * 1024 * 1024)) return { ...p, type: 'text' };
+      return p.type === 'photo' || p.type === 'video' ? { ...p, img: undefined, url: URL.createObjectURL(new Blob([C.unb64(p.img)], { type: 'image/jpeg' })) } : p;
     })();
     job.catch(() => bodies.delete(x.id));
     bodies.set(x.id, job);
   }
   return bodies.get(x.id);
 }
-/** Goes to exactly the people the phone named, and to nobody when it hasn't named any yet. */
-export async function postStory(p) {
+const named = () => {
   if (!st.aud) throw new ApiError(400, 'NO_AUDIENCE', 'Open BAATLY on your phone once, so this computer knows who may see your status.');
+};
+/** Goes to exactly the people the phone named, and to nobody when it hasn't named any yet. */
+export async function postStory(p, media) {
+  named();
   const { key, blob } = await C.lock(new TextEncoder().encode(JSON.stringify(p)));
   const want = st.aud.ids.filter((id) => id !== st.me.id), missing = want.filter((id) => !peers.get(id)?.key);
   if (missing.length) await lookUp(missing);
@@ -1086,12 +1090,20 @@ export async function postStory(p) {
     const to = peers.get(id)?.key;
     if (to) keys[id] = await C.seal(mine, k, to);
   }));
-  await api('POST', '/v1/status', { body: C.b64(blob), keys, allowShare: st.aud.share });
+  await api('POST', '/v1/status', { body: C.b64(blob), keys, allowShare: st.aud.share, media });
   return Object.keys(keys).length - 1;
 }
+/** `film`: { file, from, to, all, mute, w, h, img, caption }, times in seconds. `at`: how far it is, 0..1. */
+export async function postFilm(film, at) {
+  named();
+  const { small } = await import('./film.js');
+  const file = await small(film, (n) => at(n * 0.6));
+  const v = await sendPhoto(file, { mime: file.type, dur: Math.round((film.to - film.from) * 1000), w: film.w, h: film.h }, (n) => at(0.6 + n * 0.4));
+  return postStory({ type: 'video', text: 'Video status. Update BAATLY to watch it.', bg: 0xffc8553d, caption: film.caption, img: film.img, v }, v.id);
+}
 /** A photo for a channel: its key goes with the post, which anyone may read. */
-export async function sendPhoto(file, md) {
-  const m = { file, md };
+export async function sendPhoto(file, md, at) {
+  const m = { file, md, at };
   await sendFile(m);
   return m.md;
 }

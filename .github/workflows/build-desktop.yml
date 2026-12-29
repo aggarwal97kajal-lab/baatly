@@ -34,6 +34,26 @@ jobs:
           npm run dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      # The small one that people download: it brings the big one.
+      - name: Build the small setup file
+        shell: pwsh
+        run: |
+          $cache = "$env:LOCALAPPDATA/electron-builder/Cache"
+          $make = @(Get-ChildItem $cache -Recurse -Filter makensis.exe) | Select-Object -First 1
+          $plug = @(Get-ChildItem $cache -Recurse -Filter INetC.dll | Where-Object { $_.FullName -match 'x86-unicode' }) | Select-Object -First 1
+          if (-not $make -or -not $plug) { Get-ChildItem $cache -Recurse -Depth 3 | ForEach-Object FullName; throw 'no NSIS here' }
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          & $make.FullName /V3 "/DVERSION=$v" "/DPLUG=$($plug.DirectoryName)" setup.nsi
+          if ($LASTEXITCODE) { throw 'makensis' }
+          $f = Get-Item dist/BAATLY-Setup.exe
+          "BAATLY-Setup.exe: $([math]::Round($f.Length / 1KB)) KB"
+          if ($f.Length -gt 1MB) { throw 'more than 1 MB' }
+          $def = Get-ChildItem "$env:ProgramData/Microsoft/Windows Defender/Platform" -Recurse -Filter MpCmdRun.exe -ErrorAction SilentlyContinue | Select-Object -Last 1
+          if (-not $def) { $def = Get-Item "$env:ProgramFiles/Windows Defender/MpCmdRun.exe" }
+          & $def.FullName -Scan -ScanType 3 -File $f.FullName -DisableRemediation
+          "Defender says $LASTEXITCODE (0: clean)"
+          if ($LASTEXITCODE -eq 2) { throw 'Defender does not like it' }
+          exit 0
       # As a person would: install it, open it, look at it.
       - name: Install and open it
         shell: pwsh
@@ -64,11 +84,30 @@ jobs:
           Start-Process $exe.FullName; Start-Sleep 5
           if ((Get-Process BAATLY | Where-Object MainWindowTitle).Count -gt $n) { throw 'it opened twice' }
           Get-Process BAATLY | Stop-Process -Force
+      - name: The small one brings the published version, installs and opens it
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA/Programs"
+          Start-Process "$dir/baatly-desktop/Uninstall BAATLY.exe" -ArgumentList '/S' -Wait
+          foreach ($i in 1..30) { Start-Sleep 1; if (-not (Test-Path "$dir/baatly-desktop/BAATLY.exe")) { break } }
+          if (Test-Path "$dir/baatly-desktop/BAATLY.exe") { throw 'the old one is still there' }
+          $p = Start-Process dist/BAATLY-Setup.exe -PassThru
+          Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+          $i.Save("$pwd/dist/setup.png")
+          if (-not $p.WaitForExit(240000)) { throw 'it does not finish' }
+          "Finished with $($p.ExitCode) after $([int]($p.ExitTime - $p.StartTime).TotalSeconds) s"
+          Start-Sleep 12
+          if (-not (Get-Process BAATLY -ErrorAction SilentlyContinue)) { throw 'BAATLY did not open' }
+          Get-Process BAATLY | Stop-Process -Force
       - name: Keep the picture of it (trial runs only)
         if: always() && github.ref != 'refs/heads/main'
         shell: bash
         run: |
-          mkdir ../shot && cp dist/open.png ../shot/ && cd ../shot && git init -q && git add -A
+          mkdir ../shot && cp dist/*.png ../shot/ && cd ../shot && git init -q && git add -A
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Picture"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/desktop-shot
       # One place that never changes: the website links to it, and the app looks there for a newer one.
@@ -79,6 +118,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view desktop >/dev/null 2>&1 || gh release create desktop --latest=false --title "BAATLY for Windows" --notes "Download BAATLY-Installer.exe and open it."
-          gh release upload desktop dist/BAATLY-Installer.exe dist/BAATLY-Installer.exe.blockmap --clobber
+          gh release view desktop >/dev/null 2>&1 || gh release create desktop --latest=false --title "BAATLY for Windows" --notes "Download BAATLY-Setup.exe and open it."
+          gh release upload desktop dist/BAATLY-Setup.exe dist/BAATLY-Installer.exe dist/BAATLY-Installer.exe.blockmap --clobber
           gh release upload desktop dist/latest.yml --clobber

@@ -1,4 +1,5 @@
 import '../call/voice_ui.dart';
+import '../../data/story_film.dart';
 import '../../data/file_finder.dart';
 import 'file_suggest.dart';
 import '../call/call_about_ui.dart';
@@ -723,6 +724,7 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     final name = f.name.isEmpty ? 'video.mp4' : f.name;
+    if (src != f.path) await StoryFilm.forgetPlace(File(src));
     final kept = await _keep(src, name.toLowerCase().endsWith('.mp4') ? name : '$name.mp4');
     if (chat.isReal) {
       Messenger.instance.sendMedia(chat, path: kept, kind: MsgKind.video, caption: caption, name: name, seconds: secs, extra: {if (thumb != null) 'thumb': thumb, if (note) 'note': true, if (spoiler) 'sp': true});
