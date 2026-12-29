@@ -29,7 +29,9 @@ jobs:
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
       - name: Build the installer
-        run: npm run dist -- -c.extraMetadata.version=1.0.${{ github.run_number }}
+        run: |
+          npm version --no-git-tag-version 1.0.${{ github.run_number }}
+          npm run dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       # As a person would: install it, open it, look at it.
@@ -62,13 +64,13 @@ jobs:
           Start-Process $exe.FullName; Start-Sleep 5
           if ((Get-Process BAATLY | Where-Object MainWindowTitle).Count -gt $n) { throw 'it opened twice' }
           Get-Process BAATLY | Stop-Process -Force
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: desktop-check
-          path: desktop/dist/open.png
-          retention-days: 3
-          if-no-files-found: ignore
+      - name: Keep the picture of it (trial runs only)
+        if: always() && github.ref != 'refs/heads/main'
+        shell: bash
+        run: |
+          mkdir ../shot && cp dist/open.png ../shot/ && cd ../shot && git init -q && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Picture"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/desktop-shot
       # One place that never changes: the website links to it, and the app looks there for a newer one.
       # Never the "latest" release: that is the phone app's.
       - name: Publish

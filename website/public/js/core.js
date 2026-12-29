@@ -419,7 +419,85 @@ async function onSelf(ev) {
     if (x.all) return empty(c);
     const gone = new Set(x.m);
     c.msgs.filter((m) => gone.has(m.id)).forEach((m) => drop(c, m));
+  } else if (x.k === 'do') {
+    const c = st.chats.get(x.c);
+    if (c || !x.c) apply(c, x.a, x.v, x);
+  } else if (x.k === 'star') {
+    const ids = new Set(x.m);
+    for (const c of st.chats.values()) for (const m of c.msgs) if (ids.has(m.id)) (m.st = x.on === true), keep(c, m);
   } else if (x.k === 'set') st.rr = x.rr !== false, dirty.add('sync');
+}
+
+/** What was done with a chat, here or on my other computer. The phone does the same with its own. */
+function apply(c, a, v, x = {}) {
+  const ids = new Set(x.m ?? []);
+  if (a === 'rr') return (st.rr = v === true), dirty.add('sync');
+  if (a === 'me') return v.name && ((st.me.name = v.name), dirty.add('sync'));
+  if (!c) return;
+  if (a === 'mute') v ? (c.mute = v) : delete c.mute;
+  else if (a === 'fav') c.fav = v;
+  else if (a === 'top') c.pinned = v;
+  else if (a === 'arch') c.archived = v;
+  else if (a === 'dis') c.dis = v;
+  else if (a === 'theme') v === null ? delete c.tp : (c.tp = v);
+  else if (a === 'list') c.ls = [...new Set([...(c.ls ?? []).filter((n) => n !== x.n), ...(v ? [x.n] : [])])];
+  else if (a === 'unread') c.unread = Math.max(1, c.unread ?? 0);
+  else if (a === 'star') c.msgs.filter((m) => ids.has(m.id)).forEach((m) => ((m.st = v), keep(c, m)));
+  else if (a === 'rm') c.msgs.filter((m) => ids.has(m.id)).forEach((m) => drop(c, m));
+  else if (a === 'clear') empty(c);
+  else if (a === 'lock') (c.hide = 1), empty(c), st.open === c.id && (st.open = null);
+  else if (a === 'del') empty(c), st.chats.delete(c.id), st.open === c.id && (st.open = null);
+  keep(c);
+}
+export function act(c, a, v, x = {}) {
+  if (a === 'mute') again(() => api('PUT', '/v1/mutes', { peer: c.peer ?? c.gid, until: v < 0 ? 253370764800000 : v || null }));
+  note({ k: 'do', a, ...(c ? { c: c.id } : {}), v, ...x });
+  apply(c, a, v, x);
+  changed();
+}
+export async function block(c, on) {
+  await api(on ? 'PUT' : 'DELETE', `/v1/blocks/${c.peer}`);
+  on ? (c.blk = 1) : delete c.blk;
+  keep(c);
+  note({ k: 'do', a: 'blk', u: c.peer, v: on });
+  changed();
+}
+export async function report(c, also) {
+  await api('POST', '/v1/reports', { user: c.peer, reason: 'spam', evidence: also ? c.msgs.filter((m) => !m.me && !m.dl && m.k !== 4).slice(-5).map((m) => m.t) : [] });
+}
+export async function newGroup(name, ids) {
+  const g = (await api('POST', '/v1/groups', { name, members: ids })).group, c = await group(g.id, true);
+  changed();
+  return c;
+}
+export async function addTo(c, ids) {
+  await api('POST', `/v1/groups/${c.gid}/members`, { add: ids });
+  await group(c.gid, true);
+  changed();
+}
+export async function leave(c) {
+  await api('DELETE', `/v1/groups/${c.gid}/members/${st.me.id}`);
+  c.left = true;
+  keep(c);
+  changed();
+}
+/** Someone by their number or @username. */
+export async function person({ username, countryCode, number }) {
+  const id = username ? (await api('GET', `/v1/users/find?u=${encodeURIComponent(username)}`)).user.id : (await api('POST', '/v1/web/person', { countryCode, number })).id;
+  return chatWith(id);
+}
+export const about = async (id) => (await api('GET', `/v1/users/${id}`)).user;
+/** Every member of a group, as shown there. */
+export const members = async (c) => (await api('GET', `/v1/groups/${c.gid}`)).group.members;
+export async function saveMe(x) {
+  const { user } = await api('PATCH', '/v1/me', x);
+  act(null, 'me', { name: user.name, about: user.about });
+  return user;
+}
+export async function savePrivacy(v) {
+  const { privacy } = await api('PUT', '/v1/me/privacy', { privacy: v });
+  note({ k: 'do', a: 'priv', v: privacy });
+  return privacy;
 }
 
 /** A chat as it is on the phone now. */

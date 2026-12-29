@@ -622,7 +622,8 @@ async function alertNow(s, missed) {
   if (!missed && (cur !== s || s.state !== 'incoming')) return;
   const closed = s.secret || hidesNames();
   const what = `${missed ? 'Missed' : 'Incoming'} ${s.video ? 'video' : 'voice'} call`;
-  await r.showNotification(closed ? 'BAATLY' : s.name, {
+  if (missed) await unalert(); // one after the other: at the same time the new one sometimes got lost
+  const put = () => r.showNotification(closed ? 'BAATLY' : s.name, {
     body: missed || closed ? what : [kind(s), s.why].filter(Boolean).join('\n'),
     icon: '/img/icon-192.png',
     badge: '/img/icon-192.png',
@@ -632,6 +633,11 @@ async function alertNow(s, missed) {
     data: missed ? { chat: s.secret ? null : s.peer } : { id: s.id },
     ...(missed ? {} : { actions: [{ action: 'accept', title: 'Accept' }, { action: 'decline', title: 'Decline' }] }),
   });
+  await put();
+  if (missed) {
+    await new Promise((ok) => setTimeout(ok, 400));
+    if (!(await r.getNotifications({ tag: `missed-${s.id}` })).length) await put();
+  }
   s.told = true;
   if (!missed && (cur !== s || s.state !== 'incoming')) unalert();
 }

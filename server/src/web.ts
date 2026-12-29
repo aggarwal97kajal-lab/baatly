@@ -1,6 +1,6 @@
 import { deliver, hubPush, signOutSockets } from './chat';
 import { log } from './log';
-import { limit } from './safety';
+import { blocked, limit } from './safety';
 import { clientIp, Env, fromB64url, HttpError, json, normalisePhone, now, randomId, readJson, sha256Hex } from './util';
 
 /**
@@ -27,6 +27,13 @@ const ALLOWED: [string, RegExp][] = [
   ['GET', /^\/v1\/media\/[\w-]+$/],
   ['GET', /^\/v1\/web\/sync\/\d+$/],
   ['GET', /^\/v1\/calls\/[\w-]+$/],
+  ['GET', /^\/v1\/users\/find$/],
+  ['PATCH', /^\/v1\/me$/],
+  ['PUT', /^\/v1\/(mutes|me\/privacy|blocks\/[\w-]+)$/],
+  ['DELETE', /^\/v1\/blocks\/[\w-]+$/],
+  ['POST', /^\/v1\/(reports|groups|web\/person)$/],
+  ['POST', /^\/v1\/groups\/[\w-]+\/members$/],
+  ['DELETE', /^\/v1\/groups\/[\w-]+\/members\/[\w-]+$/],
   ['POST', /^\/v1\/calls(\/[\w-]+\/signal)?$/],
   ['POST', /^\/v1\/(messages|messages\/recall|typing|receipts|inbox\/ack|media|media\/big|self|auth\/logout)$/],
   ['POST', /^\/v1\/media\/big\/[\w-]+\/done$/],
@@ -146,6 +153,15 @@ export async function webRoute(c: Ctx, me: Me, web: boolean, m: string, p: strin
     return json({ ok: true, device: r.device });
   }
 
+  // Who has this number. The phone finds people through its phone book; that list must not be touched from here.
+  if (m === 'POST' && p === '/v1/web/person') {
+    const b = await readJson<{ countryCode?: string; number?: string }>(c.req);
+    await limit(env, 'person', me.id, 30, 3600);
+    const u = await env.DB.prepare('SELECT id FROM users WHERE phone = ?').bind(normalisePhone(String(b.countryCode ?? ''), String(b.number ?? ''))).first<{ id: string }>();
+    if (!u || u.id === me.id || (await blocked(env, me.id, u.id))) throw new HttpError(404, 'USER_NOT_FOUND', 'Nobody on BAATLY has this number.');
+    return json({ id: u.id });
+  }
+
   // Something for my own other device, sealed by me for me.
   if (m === 'POST' && p === '/v1/self') {
     const b = await readJson<{ body: string }>(c.req);
@@ -191,13 +207,13 @@ export async function webRoute(c: Ctx, me: Me, web: boolean, m: string, p: strin
 }
 
 const webOf = (env: Env, user: string, sid?: string | null) =>
-  env.DB.prepare(`SELECT id FROM sessions WHERE user_id = ? AND kind = 'web' ${sid ? 'AND id = ?' : ''} ORDER BY created_at DESC`).bind(...[user, ...(sid ? [sid] : [])]).first<{ id: string }>();
+  env.DB.prepare("SELECT id FROM sessions WHERE user_id = ?1 AND kind = 'web' AND (?2 IS NULL OR id = ?2) ORDER BY created_at DESC").bind(user, sid ?? null).first<{ id: string }>();
 
 /** From the phone: for all my computers, or `one` of them. */
 async function toWeb(env: Env, user: string, event: Record<string, unknown>, one?: string) {
   const ev = { ...event, id: randomId(), at: now() };
-  await env.DB.prepare(`INSERT INTO web_inbox (id, sid, to_user, event, created_at) SELECT ?1, id, user_id, ?2, ?3 FROM sessions WHERE user_id = ?4 AND kind = 'web' ${one ? 'AND id = ?5' : ''}`)
-    .bind(...[ev.id, JSON.stringify(ev), ev.at, user, ...(one ? [one] : [])]).run();
+  await env.DB.prepare("INSERT INTO web_inbox (id, sid, to_user, event, created_at) SELECT ?1, id, user_id, ?2, ?3 FROM sessions WHERE user_id = ?4 AND kind = 'web' AND (?5 IS NULL OR id = ?5)")
+    .bind(ev.id, JSON.stringify(ev), ev.at, user, one ?? null).run();
   await hubPush(env, user, ev, 'web', one ? { to: one } : undefined);
 }
 

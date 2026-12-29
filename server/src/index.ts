@@ -404,8 +404,9 @@ async function me(c: Ctx) {
 }
 
 async function updateMe(c: Ctx) {
-  const { user } = await requireUser(c);
+  const { user, web } = await requireUser(c);
   const b = await readJson<{ name?: string; username?: string; about?: string }>(c.req);
+  if (web) delete b.username; // that needs the phone
   const name = (b.name ?? user.name).trim().slice(0, 60);
   const about = (b.about ?? user.about).trim().slice(0, 140);
   let username = b.username === undefined ? user.username : b.username.trim().toLowerCase();
