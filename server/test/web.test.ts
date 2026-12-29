@@ -160,4 +160,55 @@ describe('BAATLY Web', () => {
     ph.w.close();
     free();
   });
+
+  it('calls ring on the phone and in the browser; the first to answer has it, and the other has no say any more', async () => {
+    free();
+    const [a, b] = [await login('9844400071'), await login('9844400072')];
+    await call('PUT', '/v1/push/token', { token: 'call-test-phone-token-01234' }, b);
+    const w = await link(b);
+    const [ph, br, from] = [await open(b), await open(w), await open(a)];
+    const start = (id: string, u: { token: string } = a, to = b.id) => call('POST', '/v1/calls', { to, callId: id, offer: '{"sdp":"x"}' }, u);
+    const sig = (id: string, action: string, u: { token: string }, data?: string) => call('POST', `/v1/calls/${id}/signal`, { action, data }, u);
+    const calls = (l: Record<string, unknown>[], id: string) => l.filter((e) => e.type === 'call' && e.callId === id).map((e) => `${e.action}${e.how ? `:${e.how}` : ''}`);
+    expect((await start('wc-1')).status).toBe(200);
+    await wait(300);
+    expect([calls(ph.got, 'wc-1'), calls(br.got, 'wc-1')]).toEqual([['offer'], ['offer']]);
+    expect((await call('GET', '/v1/calls/ringing', undefined, w)).call).toMatchObject({ id: 'wc-1', caller: a.id, video: false });
+    // Both say yes at once: one gets it.
+    const both = await Promise.all([sig('wc-1', 'answer', w, 'W'), sig('wc-1', 'answer', b, 'P')]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    const [won, lost, lostLive] = both[0].status === 200 ? [w, b, ph] : [b, w, br];
+    await wait(300);
+    expect(from.got.filter((e) => e.action === 'answer')).toHaveLength(1);
+    expect(calls(lostLive.got, 'wc-1')).toContain('taken:answer');
+    // The one that lost stops ringing after 45 seconds, or hangs up: the call goes on.
+    for (const x of ['end', 'reject', 'busy']) expect((await sig('wc-1', x, lost)).elsewhere).toBe(true);
+    expect(sql("SELECT status FROM calls WHERE id = 'wc-1'")[0].status).toBe('answered');
+    expect(from.got.some((e) => e.action === 'end' || e.action === 'reject')).toBe(false);
+    await sig('wc-1', 'end', won);
+    await wait(300);
+    expect(calls(from.got, 'wc-1')).toContain('end');
+    expect(calls(lostLive.got, 'wc-1')).toContain('over');
+    // No in the browser: quiet on the phone, also when it only got a push.
+    await start('wc-2');
+    await sig('wc-2', 'reject', w);
+    await wait(500);
+    expect(calls(ph.got, 'wc-2')).toEqual(['offer', 'taken:reject', 'over']);
+    const pushes = (await (await fetch('http://127.0.0.1:8796/pushes')).json()) as { data: Record<string, string> }[];
+    expect(pushes.filter((x) => x.data.type === 'call_taken' && x.data.callId === 'wc-2').map((x) => x.data.how)).toEqual(['reject']);
+    expect((await call('GET', '/v1/calls/ringing', undefined, w)).call).toBe(null);
+    // Too late to answer.
+    expect((await sig('wc-2', 'answer', b, 'P')).error).toBe('CALL_OVER');
+    // From the browser: the phone of the one who called hears only that it is over.
+    expect((await start('wc-3', w, a.id)).status).toBe(200);
+    expect((await sig('wc-3', 'answer', a, 'A')).status).toBe(200);
+    expect((await sig('wc-3', 'end', b)).elsewhere).toBe(true);
+    await sig('wc-3', 'end', w);
+    await wait(300);
+    expect(calls(ph.got, 'wc-3')).toContain('over');
+    expect((await call('GET', '/v1/calls/recent', undefined, w)).calls.map((c: { id: string }) => c.id).sort()).toEqual(['wc-1', 'wc-2', 'wc-3']);
+    expect((await call('GET', '/v1/calls/ice', undefined, w)).iceServers.length).toBeGreaterThan(0);
+    for (const x of [ph, br, from]) x.w.close();
+    free();
+  });
 });

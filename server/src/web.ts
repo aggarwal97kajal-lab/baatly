@@ -25,6 +25,8 @@ const ALLOWED: [string, RegExp][] = [
   ['GET', /^\/v1\/groups\/[\w-]+(\/photo|\/members\/[\w-]+\/photo)?$/],
   ['GET', /^\/v1\/media\/[\w-]+$/],
   ['GET', /^\/v1\/web\/sync\/\d+$/],
+  ['GET', /^\/v1\/calls\/[\w-]+$/],
+  ['POST', /^\/v1\/calls(\/[\w-]+\/signal)?$/],
   ['POST', /^\/v1\/(messages|messages\/recall|typing|receipts|inbox\/ack|media|media\/big|self|auth\/logout)$/],
   ['POST', /^\/v1\/media\/big\/[\w-]+\/done$/],
   ['POST', /^\/v1\/users\/(batch|presence|[\w-]+\/presence)$/],

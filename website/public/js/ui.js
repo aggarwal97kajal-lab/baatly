@@ -1,6 +1,7 @@
 import * as C from './crypto.js';
 import * as core from './core.js';
 import * as store from './store.js';
+import * as calls from './calls.js';
 import { ICONS } from './icons.js';
 import { qrcode } from './qrcode.js';
 
@@ -162,6 +163,7 @@ function help() {
     h('ul', {},
       h('li', {}, 'You need the latest BAATLY on your phone. Update it if you see no Linked devices in Settings.'),
       h('li', {}, "Your camera won't scan? Tap Link with phone number instead, on your phone and here."),
+      h('li', {}, 'Calls ring here and on your phone. Allow the microphone and notifications when your browser asks.'),
       h('li', {}, 'BAATLY works on one computer at a time. Linking a new one logs the old one out.'),
       h('li', {}, 'Chats loading slowly? Keep BAATLY open on your phone until they are here.')),
     h('div.do', {}, h('button.btn', { onclick: () => d.close() }, 'OK')));
@@ -294,6 +296,12 @@ const avatar = (c, cls = '') => {
 };
 const CARD = { 4: '', 5: 'Poll', 6: 'Location', 7: 'Contact', 8: 'Event', 10: 'Call', 11: 'Checklist', 12: 'Hisaab', 13: 'Capsule', 14: 'Screen share' };
 const plain = (t) => t.split('\n').filter((l) => !l.startsWith('↪ ')).join(' ').trim();
+/** "Voice call, 4 min", "Missed video call", "No answer". */
+function callWords(m) {
+  const md = m.md ?? {}, what = md.v ? 'Video call' : 'Voice call', d = md.dur ?? 0;
+  if (md.missed) return m.me ? `${what}, no answer` : `Missed ${what.toLowerCase()}`;
+  return `${what}${d >= 60 ? `, ${Math.round(d / 60)} min` : d ? `, ${d} sec` : ''}`;
+}
 /** A message in a few words. */
 function short(m, c) {
   if (m.dl) return 'This message was deleted';
@@ -304,11 +312,12 @@ function short(m, c) {
   if (m.k === 9) return m.t.trim() ? `Video: ${plain(m.t)}` : 'Video';
   if (m.k === 1) return md.audio ? md.name ?? 'Audio' : `Voice message, ${secs(m.vs ?? 0)}`;
   if (m.k === 3) return md.name ?? 'Document';
+  if (m.k === 10) return callWords(m);
   if (CARD[m.k]) return `${CARD[m.k]}${md.q || md.title || md.name ? `: ${md.q ?? md.title ?? md.name}` : ''}`;
   return plain(m.t);
 }
 function tick(m, s = 17) {
-  if (!m.me || m.dl) return null;
+  if (!m.me || m.dl || m.k === 10) return null;
   const now = core.tickOf(m), i = m.err ? 'error' : ['schedule', 'done', 'done_all', 'done_all'][now];
   const e = icon(i, s, m.s === 3 ? 'read' : '');
   e.setAttribute('aria-hidden', 'false');
@@ -332,6 +341,7 @@ function render() {
     if (!ui?.root.isConnected) build();
     side();
     pane();
+    calls.draw();
     const n = [...st.chats.values()].filter((c) => c.unread > 0 && !c.hide && !c.archived && !muted(c)).length;
     document.title = n ? `(${n}) BAATLY Web` : 'BAATLY Web';
   });
@@ -343,14 +353,20 @@ function build() {
   const list = h('div.list', {}), off = h('div.off', { hidden: true }, 'Connecting…');
   const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search chats', oninput: (e) => ((find = e.target.value.trim().toLowerCase()), render()) });
   const p = h('section.pane', { 'aria-label': 'Chat' });
+  const tip = h('div.tip', { hidden: true }, icon('call', 22), h('div', {}, h('b', {}, 'Answer calls on this computer'), h('small', {}, 'Get an alert when BAATLY is behind other windows'), h('p', {}, h('button.btn', { onclick: alertsOn }, 'Turn on'), h('button.link', { onclick: () => (calls.notNow(), render()) }, 'Not now'))));
   const root = h('div.main', {},
     h('aside.side', {},
       h('header', {}, h('h1', {}, 'Chats'), h('div', {},
         h('button.icon', { 'aria-label': 'New chat', title: 'New chat', onclick: newChat }, icon('edit', 23)),
-        h('button.icon', { 'aria-label': 'Menu', title: 'Menu', onclick: (e) => menu(e.currentTarget, [['lock', 'Privacy Policy', () => open(`${API_SITE}/privacy`, '_blank', 'noopener')], ['logout', 'Log out', logOut]]) }, icon('more_vert', 24)))),
-      h('label.find', {}, icon('search', 21), search), off, list), p);
-  ui = { root, list, off, pane: p, chat: undefined };
+        h('button.icon', { 'aria-label': 'Menu', title: 'Menu', onclick: (e) => menu(e.currentTarget, [calls.alerts() === 'on' ? [calls.hidesNames() ? 'visibility' : 'visibility_off', calls.hidesNames() ? 'Show names in call alerts' : 'Hide names in call alerts', () => (calls.hideNames(!calls.hidesNames()), toast(calls.hidesNames() ? 'Call alerts say only BAATLY now' : 'Call alerts show who is calling'))] : calls.alerts() === 'none' ? null : ['notifications', 'Turn on call alerts', alertsOn], ['lock', 'Privacy Policy', () => open(`${API_SITE}/privacy`, '_blank', 'noopener')], ['logout', 'Log out', logOut]]) }, icon('more_vert', 24)))),
+      h('label.find', {}, icon('search', 21), search), off, tip, list), p);
+  ui = { root, list, off, tip, pane: p, chat: undefined };
   app.replaceChildren(root);
+}
+async function alertsOn() {
+  if (calls.alerts() === 'off') return void dialog(h('h2', {}, 'Call alerts are blocked'), h('p', {}, 'Click the icon at the left of the address bar, set Notifications to Allow, then reload this page.'));
+  toast((await calls.allowAlerts()) ? 'Call alerts are on' : 'Call alerts are off');
+  render();
 }
 async function logOut() {
   if (await ask('Log out of this computer?', 'Your chats are removed from this browser. They stay on your phone.', 'Log out')) core.out('me');
@@ -358,6 +374,7 @@ async function logOut() {
 
 function side() {
   ui.off.hidden = st.online;
+  ui.tip.hidden = calls.alerts() !== 'ask';
   ui.root.classList.toggle('chat', !!st.open);
   const at = (c) => c.msgs.at(-1)?.at ?? 0;
   let l = [...st.chats.values()].filter((c) => !c.hide);
@@ -367,7 +384,7 @@ function side() {
   l.sort((a, b) => (find ? 0 : (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)) || at(b) - at(a) || (a.name ?? '').localeCompare(b.name ?? ''));
   const out = l.map((c) => {
     const hit = find && !c.name?.toLowerCase().includes(find) ? c.msgs.findLast((m) => !m.dl && m.k !== 4 && m.t.toLowerCase().includes(find)) : null;
-    const m = hit ?? c.msgs.at(-1), ty = !hit && typingText(c), un = c.unread > 0 && st.open !== c.id;
+    const m = hit ?? c.msgs.at(-1), on = c.peer && calls.inCall(c.peer), ty = on ? `${calls.callName()}, ${on.toLowerCase()}` : !hit && typingText(c), un = c.unread > 0 && st.open !== c.id;
     const sig = JSON.stringify([c.name, c.pinned, muted(c), un && c.unread, st.open === c.id, ty, m?.id, m && short(m, c), m && core.tickOf(m), m?.err, m && shortDay(m.at), core.face(c.gid ?? c.peer ?? c.id, c.pv, !!c.gid), core.closed(c)]);
     const have = rows.get(c.id);
     if (have?.sig === sig) return have.e;
@@ -462,7 +479,8 @@ function frameChat(c) {
   ui.av = avatar(c, '.s');
   ui.face = core.face(c.gid ?? c.peer, c.pv, !!c.gid);
   ui.text = null;
-  const head = h('header', {}, h('button.icon.back', { 'aria-label': 'Back', onclick: () => openChat(null) }, icon('arrow_back')), ui.av, h('div', {}, ui.name, ui.sub));
+  const ring = (video, i, t) => h('button.icon', { 'aria-label': t, title: t, onclick: () => calls.start(c, video) }, icon(i, 24));
+  const head = h('header', {}, h('button.icon.back', { 'aria-label': 'Back', onclick: () => openChat(null) }, icon('arrow_back')), ui.av, h('div', {}, ui.name, ui.sub), c.peer && c.peer !== st.me.id && !c.blk && [ring(true, 'videocam', 'Video call'), ring(false, 'call', 'Voice call')]);
   if (core.closed(c)) {
     ui.pane.replaceChildren(head, h('div.idle', {}, icon('smartphone', 46), h('h2', {}, 'Only on your phone'), h('p', {}, 'Sharing is stopped in this chat, so its messages stay on your phone.')));
     return;
@@ -553,6 +571,11 @@ function messages(c) {
     const sig = JSON.stringify([m.t, core.tickOf(m), m.s > 0, m.md && { ...m.md, thumb: 0 }, m.r, m.rx, m.dl, m.err, m.p === undefined ? null : Math.round(m.p * 100), m.shown, first, !!url, c.gid && !m.me && core.nameOf(who, c)]);
     const have = bubbles.get(m.id);
     out.push(have?.sig === sig ? have.e : remember(m.id, bubble(c, m, first), sig));
+  }
+  const on = c.peer && calls.inCall(c.peer);
+  if (on) {
+    const k = `call${calls.current().id}${on}`;
+    out.push(bubbles.get(k)?.e ?? remember(k, h('div.m.gap', {}, h('button.b.now', { onclick: calls.show }, h('span', {}, icon('call', 22)), h('span', {}, h('b', {}, calls.callName()), h('small', {}, `${on}. Click to return`))))));
   }
   const from = box.scrollHeight - box.scrollTop, stick = atEnd;
   place(box, out);
@@ -676,7 +699,8 @@ function part(c, m, md, hidden) {
   }
   if (m.k === 6 && typeof md.lat === 'number') return h('div', {}, onPhone('location_on', md.live ? 'Live location. See it move on your phone.' : 'Location'), h('a', { href: `https://www.google.com/maps/search/?api=1&query=${md.lat},${md.lng}`, target: '_blank', rel: 'noopener noreferrer' }, 'Open in Google Maps'));
   if (m.k === 7) return h('div', {}, onPhone('person', md.name ?? 'Contact'), (md.phones ?? (md.phone ? [md.phone] : [])).map((p) => h('div', {}, String(p?.n ?? p))));
-  if (m.k) return onPhone({ 8: 'event', 10: 'call', 11: 'checklist', 12: 'account_balance_wallet', 13: 'inventory_2', 14: 'screen_share' }[m.k] ?? 'smartphone', `${short(m, c)}. Open it on your phone.`);
+  if (m.k === 10) return h('div.phone', {}, icon(md.missed && !m.me ? 'call_missed' : md.v ? 'videocam' : 'call', 22), h('span', {}, callWords(m)));
+  if (m.k) return onPhone({ 8: 'event', 11: 'checklist', 12: 'account_balance_wallet', 13: 'inventory_2', 14: 'screen_share' }[m.k] ?? 'smartphone', `${short(m, c)}. Open it on your phone.`);
   return null;
 }
 const thumb = (md) => (typeof md.thumb === 'string' && /^[A-Za-z0-9+/=]+$/.test(md.thumb) ? `data:image/png;base64,${md.thumb}` : null);
@@ -924,7 +948,16 @@ addEventListener('keydown', (e) => {
 });
 
 // ------------------------------------------------------------------ start
+calls.setup({
+  h, icon, avatar, toast, render,
+  /** The chat with this person. */
+  open: async (peer) => {
+    const c = await core.chatWith(peer).catch(() => null);
+    if (c && !c.hide) openChat(c.id), render();
+  },
+});
 core.listen(render, (reason) => {
+  calls.drop();
   menuNow?.();
   document.querySelectorAll('dialog').forEach((d) => d.close());
   drafts.clear();
@@ -946,7 +979,7 @@ async function main() {
   // One window at a time: two would both take the messages.
   const hold = (o) => navigator.locks.request('baatly', o, (l) => (l ? (go(), new Promise(() => {})) : other()));
   const other = () => app.replaceChildren(h('main.plain', {}, logo(64), h('h1', {}, 'BAATLY is open in another window'), h('p', {}, 'Use it there, or continue here.'), h('p', {}, h('button.btn', { onclick: () => hold({ steal: true }).catch(taken) }, 'Use here'))));
-  const taken = () => (turn++, core.stop(), other());
+  const taken = () => (turn++, calls.drop(), core.stop(), other());
   const go = async () => {
     try {
       if ((await store.unlockStore()) && (st.me || (await core.load()))) return core.start(), render();

@@ -1,6 +1,6 @@
 import { log } from './log';
 import { shownName, waiting } from './privacy';
-import { push } from './chat';
+import { hubPush, push } from './chat';
 import { notify, pushConfigured } from './fcm';
 import { blocked, limit } from './safety';
 import { Env, HttpError, json, now, readJson, fetchT } from './util';
@@ -32,9 +32,10 @@ async function iceServers(env: Env) {
   return servers;
 }
 
-export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<Response | null> {
+export async function callRoute(c: Ctx, me: Me, m: string, p: string, web = false): Promise<Response | null> {
   const env = c.env;
   const t = now();
+  const dev = web ? 'web' : 'phone';
 
   if (m === 'GET' && p === '/v1/calls/ice') return json({ iceServers: await iceServers(env), turn: !!(env.TURN_KEY_ID && env.TURN_KEY_TOKEN) });
 
@@ -50,7 +51,7 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
     await limit(env, 'call', me.id, 20, 600);
     if (await blocked(env, me.id, to)) throw new HttpError(403, 'CANT_CALL', "Couldn't place this call.");
     if (await waiting(env, to, me.id)) throw new HttpError(403, 'NOT_ACCEPTED', "You can call once they accept your message request.");
-    await env.DB.prepare('INSERT INTO calls (id, caller, callee, video, offer, created_at, note) VALUES (?,?,?,?,?,?,?)').bind(id, me.id, to, b.video ? 1 : 0, offer, t, note).run();
+    await env.DB.prepare('INSERT INTO calls (id, caller, callee, video, offer, created_at, note, caller_dev) VALUES (?,?,?,?,?,?,?,?)').bind(id, me.id, to, b.video ? 1 : 0, offer, t, note, dev).run();
     const live = await push(env, to, { type: 'call', action: 'offer', callId: id, from: me.id, video: !!b.video, offer, ...(note ? { note } : {}) });
     if (pushConfigured(env)) {
       try {
@@ -66,6 +67,13 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
       } catch {}
     }
     return json({ ok: true });
+  }
+
+  // What is ringing for me now: for a browser that has just come back.
+  if (m === 'GET' && p === '/v1/calls/ringing') {
+    const r = await env.DB.prepare("SELECT id, caller, video, offer, note FROM calls WHERE callee = ? AND status = 'ringing' AND created_at > ? ORDER BY created_at DESC LIMIT 1")
+      .bind(me.id, t - RING_MS + 5000).first<{ id: string; caller: string; video: number; offer: string; note: string | null }>();
+    return json({ call: r ? { ...r, video: r.video === 1 } : null });
   }
 
   // Recent calls (both directions), so a phone that was off can fill its call log and chat history.
@@ -87,7 +95,7 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
   const g = p.match(/^\/v1\/calls\/([\w-]+)(\/signal)?$/);
   if (!g) return null;
   const call = await env.DB.prepare('SELECT * FROM calls WHERE id = ?').bind(g[1]).first<{
-    id: string; caller: string; callee: string; video: number; offer: string; status: string; created_at: number; note: string | null;
+    id: string; caller: string; callee: string; video: number; offer: string; status: string; created_at: number; note: string | null; caller_dev: string | null; callee_dev: string | null;
   }>();
   if (!call || (call.caller !== me.id && call.callee !== me.id)) throw new HttpError(404, 'CALL_NOT_FOUND');
   const other = call.caller === me.id ? call.callee : call.caller;
@@ -101,8 +109,24 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
     const b = await readJson<{ action: string; data?: string }>(c.req);
     const action = String(b.action ?? '');
     if (!['answer', 'ice', 'end', 'reject', 'ringing', 'busy', 'reoffer', 'reanswer', 'cam', 'hold'].includes(action)) throw new HttpError(400, 'BAD_ACTION');
-    if (action === 'answer') await env.DB.prepare("UPDATE calls SET status = 'answered', answered_at = ? WHERE id = ?").bind(t, call.id).run();
-    if (action === 'reject' || action === 'busy') await env.DB.prepare("UPDATE calls SET status = 'rejected', ended_at = ? WHERE id = ?").bind(t, call.id).run();
+    const caller = call.caller === me.id;
+    // My other device is in this call: this one has no say in it any more (its ringing running out, say).
+    const has = caller ? call.caller_dev : call.callee_dev;
+    if (has && has !== dev && action !== 'answer') return json({ ok: true, elsewhere: true });
+    if (action === 'answer') {
+      // Both of my devices can say yes in the same moment. The first one gets it.
+      const won = await env.DB.prepare("UPDATE calls SET status = 'answered', answered_at = ?1, callee_dev = ?2 WHERE id = ?3 AND callee = ?4 AND (status = 'ringing' OR (status = 'answered' AND callee_dev = ?2))").bind(t, dev, call.id, me.id).run();
+      if (!won.meta.changes) throw new HttpError(409, call.status === 'ringing' || call.status === 'answered' ? 'TAKEN' : 'CALL_OVER', 'This call was answered on your other device.');
+    }
+    if (action === 'reject' || action === 'busy') {
+      const no = await env.DB.prepare("UPDATE calls SET status = 'rejected', ended_at = ?1, callee_dev = ?2 WHERE id = ?3 AND status = 'ringing'").bind(t, dev, call.id).run();
+      if (!no.meta.changes) return json({ ok: true, elsewhere: true });
+    }
+    if (!caller && ['answer', 'reject', 'busy'].includes(action)) {
+      await hubPush(env, me.id, { type: 'call', action: 'taken', callId: call.id, by: dev, how: action === 'answer' ? 'answer' : 'reject' }, web ? 'phone' : 'web');
+      // A phone that only shows the notification hears it this way.
+      if (web && pushConfigured(env)) await notify(env, me.id, '', '', { type: 'call_taken', callId: call.id, how: action === 'answer' ? 'answer' : 'reject' }).catch(() => []);
+    }
     if (action === 'end') {
       const status = call.status === 'answered' ? 'ended' : call.status === 'rejected' ? 'rejected' : 'missed';
       await env.DB.prepare('UPDATE calls SET status = ?, ended_at = ? WHERE id = ?').bind(status, t, call.id).run();
@@ -121,6 +145,8 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string): Promise<R
       }
     }
     await push(env, other, { type: 'call', action, callId: call.id, from: me.id, data: b.data ?? null });
+    // My other device puts it in its list too.
+    if (['end', 'reject', 'busy'].includes(action)) await hubPush(env, me.id, { type: 'call', action: 'over', callId: call.id }, web ? 'phone' : 'web');
     return json({ ok: true });
   }
   return null;

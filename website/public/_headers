@@ -6,7 +6,7 @@
   Referrer-Policy: no-referrer
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Resource-Policy: same-origin
-  Permissions-Policy: camera=(), geolocation=(), microphone=(self)
+  Permissions-Policy: camera=(self), display-capture=(self), geolocation=(), microphone=(self)
   Cache-Control: no-cache
 /stickers/*
   ! Cache-Control

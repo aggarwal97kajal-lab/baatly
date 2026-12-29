@@ -17,6 +17,9 @@ let sk; // the key for history from the phone
 let onChange = () => {};
 let onOut = () => {};
 export const listen = (change, out) => ((onChange = change), (onOut = out));
+/** What calls.js wants to hear: an event of a call, and that the connection is back. */
+let phone = { event() {}, back() {} };
+export const answer = (x) => (phone = x);
 
 const KIND = { voice: 1, image: 2, doc: 3, poll: 5, location: 6, contact: 7, event: 8, video: 9, checklist: 11, ledger: 12, capsule: 13, screen: 14 };
 const CONTROLS = ['del', 'opened', 'vote', 'pin', 'unpin', 'live', 'edit', 'cl', 'hs', 'vz', 'nsh', 'rx', 'ss', 'tpc'];
@@ -110,7 +113,7 @@ async function save() {
     await store.write(
       keys.map((k) => {
         if (k === 'people') return [k, st.people];
-        if (k === 'sync') return [k, { ...st.sync, loaded: st.loaded, rr: st.rr, skew }];
+        if (k === 'sync') return [k, { ...st.sync, loaded: st.loaded, rr: st.rr, skew, calls: callsAt }];
         const [t, id, b] = k.split(':');
         const c = st.chats.get(id);
         if (t === 'c') return [k, c && (({ msgs, typing, presence, reading, ...x }) => x)(c)];
@@ -136,6 +139,7 @@ export async function load() {
   st.loaded = !!s.loaded;
   st.rr = s.rr !== false;
   skew ||= s.skew ?? 0;
+  callsAt = s.calls ?? 0;
   for (const [, c] of await store.all('c:')) st.chats.set(c.id, { ...c, msgs: [] });
   for (const [k, l] of await store.all('m:')) st.chats.get(k.split(':')[1])?.msgs.push(...l);
   for (const c of st.chats.values()) c.msgs.sort((a, b) => a.at - b.at);
@@ -157,6 +161,7 @@ function forget() {
   st.people = {};
   st.loaded = false;
   st.sync = { n: 0, of: 0 };
+  callsAt = 0;
   st.open = null;
   dirty.clear();
   peers.clear();
@@ -515,6 +520,37 @@ function typing(ev, on) {
   } else delete c.typing[ev.from];
 }
 
+// ------------------------------------------------------------------ calls
+let callsAt = 0; // the newest call that is in the chats here
+export const chatOf = (id) => [...st.chats.values()].find((c) => c.peer === id);
+export const inView = () => inFront();
+/** Why they call: sealed by their phone for me. */
+export async function whyCall(from, note) {
+  try {
+    const j = (await C.open(mine, note, (await peer(from)).key))?.ca, n = (k, max) => Math.max(0, Math.min(max, Number(j?.[k]) || 0));
+    return [String(j?.r ?? '').replace(/\s+/g, ' ').trim().slice(0, 120), n('m', 600) && `about ${n('m', 600)} min`, ['', 'Important', 'Urgent'][n('p', 2)]].filter(Boolean).join(', ');
+  } catch {
+    return '';
+  }
+}
+/** The calls that are over, whichever of my devices had them, go into their chats. */
+let calling = null;
+export const syncCalls = () => (calling ??= readCalls().catch(() => {}).finally(() => (calling = null)));
+async function readCalls() {
+  if (!st.me || !st.loaded) return;
+  const { calls } = await api('GET', `/v1/calls/recent?since=${(callsAt || now() - 10 * 60_000) - 120_000}`);
+  for (const x of calls.reverse()) {
+    callsAt = Math.max(callsAt, x.created_at);
+    const me = x.caller === st.me.id, c = await direct(me ? x.callee : x.caller), id = 'call-' + x.id;
+    if (closed(c) || !safeId(id) || find(c, id)) continue;
+    const dur = x.status === 'ended' && x.answered_at && x.ended_at ? Math.round((x.ended_at - x.answered_at) / 1000) : 0, missed = x.status !== 'ended';
+    add(c, { id, t: x.video ? 'Video call' : 'Voice call', me, at: x.created_at, k: 10, s: 3, md: { cid: x.id, v: x.video, missed, dur } });
+    if (missed && !me && x.status === 'missed' && !(st.open === c.id && inFront())) (c.unread = (c.unread ?? 0) + 1), keep(c);
+  }
+  dirty.add('sync');
+  changed();
+}
+
 // ------------------------------------------------------------------ connection
 let began = 0;
 let ws, running = false, tries = 0, heard = 0, retry;
@@ -548,6 +584,7 @@ function connect() {
     lastSeen = null;
     tellSeen();
     onChange();
+    phone.back();
     fetchInbox().then(() => (resend(), watch()), () => {});
   };
   w.onmessage = (e) => {
@@ -562,6 +599,7 @@ function connect() {
     if (ev.type === 'signed_out') return void out('phone');
     if (ev.type === 'ack') return acks.get(ev.rid)?.(ev.ok === true);
     if (ev.type === 'send_failed') return refused(ev);
+    if (ev.type === 'call') return phone.event(ev); // a call waits for nothing else
     take([ev]);
   };
   w.onclose = () => {

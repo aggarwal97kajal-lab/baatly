@@ -58,7 +58,7 @@ class FileSuggestions extends StatelessWidget {
               const SizedBox(width: 11),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(f.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(height: 1.25, fontSize: 14.5, fontWeight: FontWeight.w600, color: bc.text)),
+                  Text(f.ext.isEmpty ? f.name : f.name.substring(0, f.name.length - f.ext.length - 1), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(height: 1.25, fontSize: 14.5, fontWeight: FontWeight.w600, color: bc.text)),
                   Text(_about(f), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: bc.muted)),
                 ]),
               ),
