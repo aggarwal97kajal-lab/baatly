@@ -151,7 +151,7 @@ async function claim(l, mine) {
   return false;
 }
 
-const APP = 'https://github.com/aggarwal97kajal-lab/baatly/releases/download/desktop/BAATLY-Installer.exe';
+const APP = 'https://github.com/aggarwal97kajal-lab/baatly/releases/download/desktop/BAATLY-Setup.exe';
 /** Really on Windows: a phone that asks for the desktop site says it is Linux. */
 const windows = !desk && (navigator.userAgentData ? navigator.userAgentData.platform === 'Windows' : /Windows NT/.test(navigator.userAgent));
 function frame(card) {

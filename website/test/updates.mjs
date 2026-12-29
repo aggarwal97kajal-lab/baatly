@@ -1,9 +1,11 @@
 // Stories, channels and communities in the browser, with phones on the other side.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import * as C from '../public/js/crypto.js';
-import { Phone, wait } from './phone.mjs';
+import { API, Phone, wait } from './phone.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const WEB = 'http://localhost:8797', SHOTS = process.env.SHOTS;
@@ -22,6 +24,13 @@ const post = async (who, to, p, x = {}) => {
   const { key, blob } = await C.lock(new TextEncoder().encode(JSON.stringify(p))), k = { k: C.b64(key) }, keys = { [who.id]: await C.seal(who.me, k, who.me.pub) };
   for (const v of to) keys[v.id] = await C.seal(who.me, k, v.me.pub);
   return (await who.call('POST', '/v1/status', { body: C.b64(blob), keys, ...x })).id;
+};
+const postFilm = async (who, to, data) => {
+  const cs = 100_000, key = C.random(32), box = await C.pieces(key), n = Math.ceil(data.length / cs), out = [];
+  for (let i = 0; i < n; i++) out.push(Buffer.from(await box.lock(data.subarray(i * cs, (i + 1) * cs), i)));
+  const { id } = await (await fetch(`${API}/v1/media`, { method: 'POST', headers: { authorization: `Bearer ${who.token}` }, body: Buffer.concat(out) })).json();
+  const img = execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=teal:s=320x180', '-frames:v', '1', '-f', 'mjpeg', '-']).toString('base64');
+  return post(who, to, { type: 'video', text: 'x', bg: 1, caption: '', img, v: { id, k: C.b64u(key), cv: 2, cs, size: data.length, dur: 6000 } }, { media: id });
 };
 const read = async (who, id, from) => {
   const x = [...(await who.call('GET', '/v1/status/feed')).statuses].find((s) => s.id === id);
@@ -93,7 +102,7 @@ try {
   step('A photo: made small, without where it was taken');
   const jpg = Buffer.from(await page.evaluate(() => { const k = document.createElement('canvas'); k.width = 3000; k.height = 2000; const x = k.getContext('2d'); x.fillStyle = '#1f7a5c'; x.fillRect(0, 0, 3000, 2000); return k.toDataURL('image/jpeg', 0.9).split(',')[1]; }), 'base64');
   const pick = page.waitForEvent('filechooser');
-  await btn('Photo status').click();
+  await btn('Photo or video status').click();
   await (await pick).setFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: jpg });
   await page.getByLabel('Caption').fill('Dukaan');
   await shot('62-photo');
@@ -114,6 +123,64 @@ try {
   await page.locator('dialog.watch').getByLabel('Delete').click();
   await btn('Delete').last().click();
   await shi.next('status', (e) => e.deleted && e.id === st2);
+  await page.locator('dialog.watch').getByLabel('Close').click();
+
+  step('A video: the part I choose, made small, played by others, and theirs here');
+  const dir = mkdtempSync(`${tmpdir()}/film-`), make = (name, secs, size, ...x) => (execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', `testsrc2=s=${size}:r=15:d=${secs}`, '-f', 'lavfi', '-i', `sine=d=${secs}`, '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-c:a', 'libopus', ...x, `${dir}/${name}`]), `${dir}/${name}`);
+  const film = async (f) => {
+    const pick = page.waitForEvent('filechooser');
+    await btn('Photo or video status').click();
+    await (await pick).setFiles(f);
+    await page.locator('.strip').waitFor();
+  };
+  await film(make('long.webm', 200, '160x90', '-b:v', '20k'));
+  assert.equal(await page.locator('.len b').textContent(), '3:00');
+  await page.getByText('Up to 3 minutes').waitFor();
+  const end = await page.locator('.end.right').boundingBox();
+  await page.mouse.move(end.x + 6, end.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(end.x + 200, end.y + 20, { steps: 4 });
+  assert.equal(await page.locator('.len b').textContent(), '3:00', 'not longer');
+  await page.mouse.move(end.x - 100, end.y + 20, { steps: 4 });
+  await page.mouse.up();
+  assert.match(await page.locator('.len b').textContent(), /^2:/);
+  await btn('Cancel').click();
+  await film(make('a.webm', 6, '1920x1080', '-metadata', 'location=+28.6139+077.2090/'));
+  await until(async () => (await page.locator('.pics canvas').count()) === 8, 'pictures');
+  await page.getByLabel('Start').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.getByLabel('End').focus();
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.locator('.len b').textContent(), '0:04');
+  await page.getByLabel('Caption').fill('Pahadon ka video');
+  await shot('67-film');
+  await btn('Share').click();
+  const st3 = (await shi.next('status', (e) => e.from === me.id && !e.deleted)).id, fp = await read(shi, st3, me);
+  assert.deepEqual([fp.type, fp.caption, Math.round(fp.v.dur / 100), Buffer.from(fp.img, 'base64').subarray(0, 2).toString('hex')], ['video', 'Pahadon ka video', 40, 'ffd8']);
+  const raw = Buffer.from(await C.unlock(new Uint8Array(await (await fetch(`${API}/v1/media/${fp.v.id}`, { headers: { authorization: `Bearer ${shi.token}` } })).arrayBuffer()), C.unb64(fp.v.k)));
+  writeFileSync(`${dir}/out`, raw);
+  const info = JSON.parse(execFileSync('ffprobe', ['-loglevel', 'error', '-show_streams', '-show_format', '-of', 'json', `${dir}/out`]));
+  console.log('  film', info.format.format_name, info.streams.map((x) => `${x.codec_name} ${x.width ?? ''}x${x.height ?? ''}`).join(', '), info.format.duration, raw.length);
+  assert.ok(Math.abs(info.format.duration - 4) < 0.4);
+  assert.deepEqual([info.streams.length, info.streams.find((x) => x.width).width], [2, 1280]);
+  assert.ok(!raw.includes('28.6139'));
+  // Mine plays, and the line on top goes with it.
+  await page.locator('dialog').waitFor({ state: 'detached' });
+  await page.locator('.side:not(.list1) .row', { hasText: 'My status' }).click();
+  await btn('Next').click();
+  await page.locator('.story video').waitFor();
+  await until(() => page.locator('.story video').evaluate((v) => v.currentTime > 1), 'it plays');
+  await shot('68-film');
+  await page.locator('dialog.watch').waitFor({ state: 'detached', timeout: 15_000 });
+  // One from a phone, in pieces.
+  await postFilm(shi, [me], readFileSync(`${dir}/a.webm`));
+  await page.locator('.side:not(.list1) .row', { hasText: 'Shivani' }).locator('.ring:not(.old)').waitFor();
+  await page.locator('.side:not(.list1) .row', { hasText: 'Shivani' }).click();
+  await until(() => page.locator('.story video').evaluate((v) => v.currentTime > 0.5), 'theirs plays');
+  await page.getByLabel('Reply', { exact: true }).fill('Wah');
+  assert.ok(await page.locator('.story video').evaluate((v) => v.paused), 'it waits while I write');
+  await page.keyboard.press('Enter');
+  assert.equal((await shi.next('msg')).plain.md.sr.t, 'Video');
   await page.locator('dialog.watch').getByLabel('Close').click();
 
   step('Channels: find, follow, read, react');

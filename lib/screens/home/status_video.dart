@@ -334,7 +334,9 @@ class _FilmStripState extends State<FilmStrip> {
               final (da, db) = ((p - a).abs(), (p - b).abs());
               // The nearer end; the middle when neither is close.
               _grip = da < 30 && da <= db ? -1 : (db < 30 ? 1 : 0);
-              (_a, _b, _moved) = (w.from, w.to, 0);
+              _a = w.from;
+              _b = w.to;
+              _moved = 0;
               w.onStart?.call();
             },
             onHorizontalDragUpdate: (d) {

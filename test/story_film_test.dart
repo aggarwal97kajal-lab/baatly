@@ -2,10 +2,71 @@ import 'dart:io';
 
 import 'package:baatly/data/models.dart';
 import 'package:baatly/data/story_film.dart';
+import 'package:baatly/screens/home/status_tab.dart';
 import 'package:baatly/screens/home/status_video.dart';
+import 'package:baatly/theme/app_theme.dart';
+import 'package:baatly/theme/palettes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+
+/// A player whose films last as long as their name says ("12.mp4").
+class FakeFilms extends VideoPlayerPlatform {
+  final log = <String>[];
+  final _all = <int, Duration>{}, _at = <int, Duration>{}, _since = <int, DateTime>{};
+  DateTime Function() clock = DateTime.now;
+  int _n = 0;
+  @override
+  Future<void> init() async {}
+  @override
+  Future<int?> create(DataSource d) async {
+    final secs = int.parse(RegExp(r'(\d+)\.mp4').firstMatch(d.uri!)!.group(1)!);
+    _all[++_n] = Duration(seconds: secs);
+    log.add('open $secs');
+    return _n;
+  }
+
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions o) => create(o.dataSource);
+  @override
+  Stream<VideoEvent> videoEventsFor(int id) => Stream.value(VideoEvent(eventType: VideoEventType.initialized, duration: _all[id], size: const Size(720, 1280)));
+  @override
+  Future<void> play(int id) async {
+    _since[id] = clock();
+    log.add('play');
+  }
+
+  @override
+  Future<void> pause(int id) async {
+    _at[id] = await getPosition(id);
+    _since.remove(id);
+    log.add('pause');
+  }
+
+  @override
+  Future<void> seekTo(int id, Duration to) async {
+    _at[id] = to;
+    if (_since.containsKey(id)) _since[id] = clock();
+  }
+
+  @override
+  Future<Duration> getPosition(int id) async => (_at[id] ?? Duration.zero) + (_since[id] == null ? Duration.zero : clock().difference(_since[id]!));
+  @override
+  Future<void> dispose(int id) async => log.add('gone');
+  @override
+  Future<void> setLooping(int id, bool on) async {}
+  @override
+  Future<void> setVolume(int id, double v) async => log.add('volume $v');
+  @override
+  Future<void> setPlaybackSpeed(int id, double v) async {}
+  @override
+  Future<void> setMixWithOthers(bool on) async {}
+  @override
+  Widget buildView(int id) => const ColoredBox(color: Colors.teal);
+  @override
+  Widget buildViewWithOptions(VideoViewOptions o) => const ColoredBox(color: Colors.teal);
+}
 
 Duration s(num x) => Duration(milliseconds: (x * 1000).round());
 
@@ -75,5 +136,73 @@ void main() {
     await tester.pump();
     expect(from, Duration.zero);
     expect(to.inSeconds, inInclusiveRange(115, 145));
+  });
+
+  group('With a player', () {
+    late FakeFilms films;
+    late Directory dir;
+    String film(int secs) => (File('${dir.path}/$secs.mp4')..writeAsStringSync('x')).path;
+    setUp(() {
+      VideoPlayerPlatform.instance = films = FakeFilms();
+      dir = Directory.systemTemp.createTempSync();
+    });
+    Widget app(Widget w) => MaterialApp(theme: AppTheme.dark(paletteAt(0)), home: w);
+
+    testWidgets('A video story plays to its end, then the next one comes', (tester) async {
+      films.clock = tester.binding.clock.now;
+      StatusSlide video(int secs) => StatusSlide.photo('assets/brand/welcome.webp')
+        ..video = {'dur': secs * 1000}
+        ..videoPath = film(secs);
+      await tester.pumpWidget(app(StatusViewer(item: StatusItem('Neha', 'N', 1, 'now', [video(12), StatusSlide.text('After it', 0xFFC8553D)]))));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(films.log, ['open 12', 'play']);
+      // Holding stops it.
+      final g = await tester.startGesture(const Offset(400, 300));
+      await tester.pump(const Duration(seconds: 1));
+      expect(films.log.last, 'pause');
+      await tester.pump(const Duration(seconds: 20));
+      expect(find.text('After it'), findsNothing);
+      await g.up();
+      await tester.pump();
+      expect(films.log.last, 'play');
+      await tester.pump(const Duration(seconds: 9));
+      expect(find.text('After it'), findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('After it'), findsOneWidget);
+      expect(films.log.last, 'gone');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('A video that did not come says so, and a tap goes on', (tester) async {
+      await tester.pumpWidget(app(StatusViewer(item: StatusItem('Neha', 'N', 1, 'now', [StatusSlide.photo('assets/brand/welcome.webp')..video = {'dur': 5000}, StatusSlide.text('After it', 0xFFC8553D)]))));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text("Couldn't load this video"), findsOneWidget);
+      await tester.tapAt(const Offset(700, 300));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('After it'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 10));
+    });
+
+    testWidgets('Making one: a long film starts with three minutes of it, and without sound if wanted', (tester) async {
+      await tester.pumpWidget(app(VideoStatusScreen(path: film(200))));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.text('3:00'), findsOneWidget);
+      expect(find.textContaining('Up to 3 minutes'), findsOneWidget);
+      await tester.tap(find.byTooltip('Turn sound off'));
+      await tester.pump();
+      expect(films.log.last, 'volume 0.0');
+      expect(find.byTooltip('Post story'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 2));
+    });
   });
 }

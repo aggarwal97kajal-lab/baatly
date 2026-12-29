@@ -408,6 +408,11 @@ class _StatusViewerState extends State<StatusViewer> with TickerProviderStateMix
     unawaited(StoryFilm.awake(false));
   }
 
+  void _noFilm() => setState(() {
+        _loading = false;
+        _broken = true;
+      });
+
   Future<void> _playFilm(StatusSlide slide) async {
     final my = ++_turn;
     unawaited(_audio.stop());
@@ -429,14 +434,14 @@ class _StatusViewerState extends State<StatusViewer> with TickerProviderStateMix
       await f?.initialize();
     } catch (_) {
       unawaited(f?.dispose());
-      if (mounted && my == _turn) setState(() => (_loading, _broken) = (false, true));
+      if (mounted && my == _turn) _noFilm();
       return;
     }
     if (!mounted || my != _turn) {
       unawaited(f?.dispose());
       return;
     }
-    if (f == null) return setState(() => (_loading, _broken) = (false, true));
+    if (f == null) return _noFilm();
     _c.duration = f.value.duration > const Duration(seconds: 1) ? f.value.duration : const Duration(seconds: 1);
     setState(() {
       _film = f;

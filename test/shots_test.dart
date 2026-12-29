@@ -1,3 +1,4 @@
+import 'package:baatly/screens/home/status_video.dart';
 import 'package:baatly/data/call_about.dart';
 import 'package:baatly/data/file_finder.dart';
 import 'package:baatly/screens/chat/file_suggest.dart';
@@ -341,4 +342,9 @@ void main() {
     await t.enterText(find.byType(TextField), 'bx4k-7');
     await t.pump();
   });
+
+  final fr = [for (var i = 0; i < 8; i++) File('assets/wallpapers/mausam.jpg').readAsBytesSync()];
+  one('vid_strip', () => Scaffold(backgroundColor: Colors.black, body: Center(child: Padding(padding: const EdgeInsets.all(16), child: FilmStrip(frames: fr, all: const Duration(seconds: 300), from: const Duration(seconds: 40), to: const Duration(seconds: 220), now: const Duration(seconds: 90), onChanged: (a, b, {required end}) {})))));
+  one('vid_tab', () { AppState.instance.statuses[1].slides.add(StatusSlide.photo('assets/wallpapers/mausam.jpg')..video = {'dur': 5000}); return const StatusTab(); });
+  one('vid_sheet', () => const StatusTab(), then: (t) async { await t.tap(find.byTooltip('Photo or video story')); await t.pump(const Duration(milliseconds: 500)); });
 }
