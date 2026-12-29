@@ -935,7 +935,7 @@ class Messenger {
         WebLink.instance.onLinked(ev);
         ok = false;
       case 'web_gone':
-        WebLink.instance.onGone();
+        WebLink.instance.onGone(ev['session'] as String?);
         ok = false;
       case 'number':
         ok = await _onNumber(ev);

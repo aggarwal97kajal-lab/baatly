@@ -6,6 +6,8 @@ const { api, st } = core;
 let ui; // h, icon, avatar, toast, render, open: from ui.js
 let cur = null;
 export const current = () => cur;
+/** The desktop app: small windows and alerts of its own (desktop/preload.js). */
+const desk = window.baatly;
 const BUSY = 'You are already on a call';
 
 // ------------------------------------------------------------------ the server
@@ -105,7 +107,7 @@ async function offerAgain(s) {
 }
 
 // ------------------------------------------------------------------ calling
-const fresh = (x) => (cur = { far: new MediaStream(), seen: new MediaStream(), early: [], at: Date.now(), ...x });
+const fresh = (x) => (desk?.inCall(true), cur = { far: new MediaStream(), seen: new MediaStream(), early: [], at: Date.now(), ...x });
 
 export async function start(c, video) {
   if (cur) return ui.toast(BUSY);
@@ -153,7 +155,7 @@ function incoming(x) {
   Promise.all([s.name === 'Someone' ? core.chatWith(s.peer).then((c) => (s.name = c.name)).catch(() => {}) : null, x.note ? core.whyCall(s.peer, x.note).then((w) => (s.why = w)) : null]).then(() => {
     if (cur !== s || s.state !== 'incoming') return;
     draw();
-    if (!core.inView()) alertNow(s);
+    if (!core.inView()) desk ? pop() : alertNow(s);
   });
 }
 
@@ -191,7 +193,7 @@ export async function accept() {
     s.timer = setTimeout(() => cur === s && s.state === 'connecting' && hangUp("Couldn't connect"), 30_000);
   } catch (e) {
     if (cur !== s) return;
-    if (e.status === 409) return over(s, e.code === 'TAKEN' ? 'Answered on your phone' : 'Call ended');
+    if (e.status === 409) return over(s, e.code === 'TAKEN' ? 'Answered on your other device' : 'Call ended');
     hangUp("Couldn't connect");
   }
 }
@@ -233,6 +235,7 @@ function over(s, why, missed) {
     ui.render();
   }, 1300);
   setTimeout(core.syncCalls, 900);
+  desk?.inCall(false);
 }
 /** Logged out, or BAATLY goes on in another window. */
 export function drop() {
@@ -260,7 +263,7 @@ async function onEvent(ev) {
   const data = () => JSON.parse(ev.data);
   switch (action) {
     case 'taken':
-      if (ev.by !== 'web' && (s.state === 'incoming' || s.state === 'connecting')) over(s, ev.how === 'answer' ? 'Answered on your phone' : 'Declined on your phone');
+      if (s.state === 'incoming' || s.state === 'connecting') over(s, `${ev.how === 'answer' ? 'Answered' : 'Declined'} on your ${ev.by === 'web' ? 'other computer' : 'phone'}`);
       break;
     case 'over':
       if (s.state === 'incoming') over(s, 'Missed call', true);
@@ -471,7 +474,8 @@ export function draw() {
   el.ask.hidden = s.state !== 'incoming';
   el.run.hidden = s.state === 'incoming' || s.state === 'ended';
   el.big.hidden = !!pip || ['incoming', 'ended'].includes(s.state);
-  el.pop.hidden = !window.documentPictureInPicture || ['incoming', 'ended'].includes(s.state);
+  if (pip && desk) desk.callSize(s.state === 'incoming' ? (s.why ? 200 : 168) : root.classList.contains('pic') ? 340 : 168);
+  el.pop.hidden = !(desk || window.documentPictureInPicture) || ['incoming', 'ended'].includes(s.state);
   const small = root.dataset.look !== 'big', say = (b, i, t, on) => {
     if (b.dataset.i !== i) (b.dataset.i = i), b.replaceChildren(icon(i, b.classList.contains('icon') ? 21 : 23));
     b.setAttribute('aria-label', t);
@@ -501,10 +505,11 @@ function play() {
 }
 /** The small window that stays above all others. The browser allows it on a click only. */
 async function pop() {
-  if (pip || !window.documentPictureInPicture || !root) return;
+  if (pip || !(desk || window.documentPictureInPicture) || !root) return;
   try {
     const pic = root.classList.contains('pic');
-    const w = await documentPictureInPicture.requestWindow({ width: 400, height: pic ? 330 : 172 });
+    const w = desk ? window.open('', 'baatly-call') : await documentPictureInPicture.requestWindow({ width: 400, height: pic ? 330 : 172 });
+    if (!w) return;
     if (!root) return w.close();
     pip = w;
     w.document.title = 'BAATLY call';
@@ -512,6 +517,7 @@ async function pop() {
     css.rel = 'stylesheet';
     css.href = `${location.origin}/style.css`;
     w.document.head.append(css);
+    w.document.documentElement.lang = 'en';
     w.document.body.append(root);
     root.style.transform = '';
     w.addEventListener('pagehide', () => {
@@ -579,7 +585,7 @@ function tone(what) {
 }
 
 // ------------------------------------------------------------------ the notification
-const can = 'Notification' in window && 'serviceWorker' in navigator;
+const can = !desk && 'Notification' in window && 'serviceWorker' in navigator;
 let sw = null;
 const kept = (k) => {
   try {
@@ -605,6 +611,11 @@ export async function allowAlerts() {
 }
 const register = () => can && !sw && navigator.serviceWorker.register('/sw.js').then((r) => (sw = r), () => {});
 async function alertNow(s, missed) {
+  if (desk) {
+    const c = s.secret ? null : core.chatOf(s.peer);
+    if (missed && !core.inView()) desk.alert({ id: `missed-${s.id}`, chat: c?.id, title: s.secret ? 'BAATLY' : s.name, body: `Missed ${s.video ? 'video' : 'voice'} call`, initials: c?.initials, color: c?.color });
+    return;
+  }
   if (!can || Notification.permission !== 'granted') return;
   await register();
   const r = await navigator.serviceWorker.ready;
@@ -624,14 +635,32 @@ async function alertNow(s, missed) {
   s.told = true;
   if (!missed && (cur !== s || s.state !== 'incoming')) unalert();
 }
+/** A message that came while I was elsewhere. */
+export async function alertMessage(c, title, body) {
+  if (!can || Notification.permission !== 'granted') return;
+  await register();
+  const r = await navigator.serviceWorker.ready, no = hidesNames();
+  if (c.unread) await r.showNotification(no ? 'BAATLY' : title, { body: no ? 'New message' : body, icon: '/img/icon-192.png', badge: '/img/icon-192.png', tag: `chat-${c.id}`, renotify: true, data: { cid: c.id } });
+}
+export const seenChat = (id) => (desk ? desk.seen(id) : sw?.getNotifications?.({ tag: `chat-${id}` }).then((l) => l.forEach((n) => n.close()), () => {}));
 const unalert = () => sw?.getNotifications?.({ tag: 'call' }).then((l) => l.forEach((n) => n.close()), () => {});
+
+/** In the desktop app a call goes on in its small window when I turn to something else, and comes back with me. */
+let away;
+function front(on) {
+  clearTimeout(away);
+  if (!cur || cur.state === 'ended') return;
+  if (on) return void (pip && cur.state !== 'incoming' && pip.close());
+  away = setTimeout(() => cur && cur.state !== 'ended' && !core.inView() && pop(), 250);
+}
 
 export function setup(parts) {
   ui = parts;
-  core.answer({ event: (ev) => onEvent(ev).catch((e) => console.warn('call', ev.action, e?.name)), back: onBack });
+  core.answer({ event: (ev) => onEvent(ev).catch((e) => console.warn('call', ev.action, e?.name)), back: onBack, message: ui.message, front });
   if (can && Notification.permission === 'granted') register();
   navigator.serviceWorker?.addEventListener('message', ({ data: d }) => {
     if (d?.type !== 'call' || !st.me) return;
+    if (d.cid) return void ui.openChat(d.cid);
     if (d.do === 'chat') return void (d.chat && ui.open(d.chat));
     if (cur?.id !== d.id) return;
     if (d.do === 'accept') accept();
@@ -641,7 +670,7 @@ export function setup(parts) {
   try {
     navigator.mediaSession.setActionHandler('enterpictureinpicture', () => cur?.state === 'connected' && pop());
   } catch {}
-  addEventListener('beforeunload', (e) => cur && !['incoming', 'ended'].includes(cur.state) && e.preventDefault());
+  addEventListener('beforeunload', (e) => !desk && cur && !['incoming', 'ended'].includes(cur.state) && e.preventDefault());
   addEventListener('pagehide', () => {
     const s = cur;
     if (!s || ['incoming', 'ended'].includes(s.state) || (s.out && !s.placed)) return;

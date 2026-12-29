@@ -15,8 +15,8 @@ const open = async (u: { token: string }) => {
   await new Promise((r, x) => ((w.onopen = r), (w.onerror = x)));
   return { w, got, closed: () => w.readyState >= 2 };
 };
-async function link(u: User, device = 'Chrome on Windows'): Promise<Web> {
-  const l = await call('POST', '/v1/web/link', { pub: K, device });
+async function link(u: User, device = 'Chrome on Windows', spot?: string): Promise<Web> {
+  const l = await call('POST', '/v1/web/link', { pub: K, device, spot });
   expect((await call('POST', '/v1/web/approve', { id: l.id, eph: K2, box: 'sealed' }, u)).device).toBe(device);
   const c = await call('POST', '/v1/web/claim', { id: l.id, secret: l.secret });
   expect(c.ready).toBe(true);
@@ -209,6 +209,57 @@ describe('BAATLY Web', () => {
     expect((await call('GET', '/v1/calls/recent', undefined, w)).calls.map((c: { id: string }) => c.id).sort()).toEqual(['wc-1', 'wc-2', 'wc-3']);
     expect((await call('GET', '/v1/calls/ice', undefined, w)).iceServers.length).toBeGreaterThan(0);
     for (const x of [ph, br, from]) x.w.close();
+    free();
+  });
+
+  it('a browser and the desktop app side by side: each gets its own copy, history goes to the right one', async () => {
+    free();
+    const [a, f] = [await login('9844400081'), await login('9844400082')];
+    const ph = await open(a);
+    const w = await link(a);
+    const d = await link(a, 'BAATLY for Windows', 'desktop');
+    const sessions = (await call('GET', '/v1/me/sessions', undefined, a)).sessions.filter((s: { kind: string }) => s.kind === 'web') as { id: string; spot: string }[];
+    expect(sessions.map((s) => s.spot).sort()).toEqual(['browser', 'desktop']);
+    const sid = Object.fromEntries(sessions.map((s) => [s.spot, s.id]));
+    expect(ph.got.filter((e) => e.type === 'web_linked').map((e) => [e.session, e.spot])).toEqual([[sid.browser, 'browser'], [sid.desktop, 'desktop']]);
+    const [sw, sd] = [await open(w), await open(d)];
+    await call('POST', '/v1/messages', { to: a.id, msgId: 'tw-1', body: 'x' }, f);
+    await wait(500);
+    const has = async (u: { token: string }) => (await inbox(u)).map((e) => e.msgId ?? e.body ?? `sync${e.n}`);
+    expect([await has(a), await has(w), await has(d)]).toEqual([['tw-1'], ['tw-1'], ['tw-1']]);
+    await call('POST', '/v1/inbox/ack', { ids: (await inbox(w)).map((e) => e.id) }, w);
+    expect([await has(w), await has(d)]).toEqual([[], ['tw-1']]);
+    // Done on one computer: the phone and the other one hear of it.
+    await call('POST', '/v1/self', { body: 'from-desktop' }, d);
+    await wait(400);
+    expect([await has(a), await has(w), await has(d)]).toEqual([['tw-1', 'from-desktop'], ['from-desktop'], ['tw-1']]);
+    expect([ph, sw, sd].map((s) => s.got.filter((e) => e.type === 'self').length)).toEqual([1, 1, 0]);
+    // History: to the one it is for. A phone that doesn't say: the newest.
+    const put = (n: number, to?: string) => fetch(`${B}/v1/web/sync/${n}?of=2${to ? `&to=${to}` : ''}`, { method: 'PUT', headers: { authorization: `Bearer ${a.token}` }, body: new Uint8Array([n]) }).then((r) => r.json());
+    expect(await put(0, sid.browser)).toMatchObject({ web: true });
+    expect(await put(1)).toMatchObject({ web: true });
+    expect(await put(0, 'gone')).toMatchObject({ web: false });
+    expect([(await has(w)).at(-1), (await has(d)).at(-1)]).toEqual(['sync0', 'sync1']);
+    const get = (n: number, u: { token: string }) => fetch(`${B}/v1/web/sync/${n}`, { headers: { authorization: `Bearer ${u.token}` } }).then((r) => r.status);
+    expect([await get(0, w), await get(0, d), await get(1, w), await get(1, d)]).toEqual([200, 404, 404, 200]);
+    // A call: three ring, one takes it, the other two hear so.
+    await call('POST', '/v1/calls', { to: a.id, callId: 'tw-c', offer: '{}' }, f);
+    expect((await call('POST', '/v1/calls/tw-c/signal', { action: 'answer', data: 'x' }, d)).status).toBe(200);
+    expect((await call('POST', '/v1/calls/tw-c/signal', { action: 'answer', data: 'x' }, w)).error).toBe('TAKEN');
+    expect((await call('POST', '/v1/calls/tw-c/signal', { action: 'end' }, w)).elsewhere).toBe(true);
+    await wait(300);
+    expect([ph, sw, sd].map((s) => s.got.filter((e) => e.action === 'taken').length)).toEqual([1, 1, 0]);
+    // A new browser takes the place of the old one, not of the desktop app.
+    const w2 = await link(a, 'Edge');
+    await wait(300);
+    expect([sw.closed(), sd.closed()]).toEqual([true, false]);
+    // One logs out: the phone hears which one, and the other goes on.
+    await call('POST', '/v1/auth/logout', undefined, w2);
+    await wait(300);
+    expect(ph.got.filter((e) => e.type === 'web_gone')).toHaveLength(1);
+    expect((await call('GET', '/v1/me', undefined, d)).status).toBe(200);
+    expect(sql("SELECT DISTINCT sid FROM web_inbox WHERE to_user = '" + a.id + "'").map((x) => x.sid)).toEqual([sid.desktop]);
+    for (const x of [ph, sd]) x.w.close();
     free();
   });
 });

@@ -431,7 +431,7 @@ async function usernameAvailable(c: Ctx) {
 
 async function listSessions(c: Ctx) {
   const { user, sessionId } = await requireUser(c);
-  const rows = await c.env.DB.prepare('SELECT id, device, method, kind, created_at, last_seen_at FROM sessions WHERE user_id = ? ORDER BY last_seen_at DESC')
+  const rows = await c.env.DB.prepare('SELECT id, device, method, kind, spot, created_at, last_seen_at FROM sessions WHERE user_id = ? ORDER BY last_seen_at DESC')
     .bind(user.id)
     .all();
   return json({ sessions: rows.results.map((r) => ({ ...r, current: r.id === sessionId })) });
@@ -442,7 +442,7 @@ async function logout(c: Ctx) {
   if (web) {
     await c.env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(sessionId).run();
     await signOutSockets(c.env, user.id, { only: sessionId });
-    await webEnded(c.env, user.id);
+    await webEnded(c.env, user.id, sessionId);
     return json({ ok: true });
   }
   // Without its phone the browser has nobody to log it out again.
@@ -459,7 +459,7 @@ async function revokeSession(c: Ctx, id: string) {
     c.env.DB.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').bind(id, user.id),
   ]);
   await signOutSockets(c.env, user.id, { only: id });
-  c.later?.(wipeSync(c.env, user.id));
+  c.later?.(wipeSync(c.env, user.id, id));
   return json({ ok: true });
 }
 
@@ -575,8 +575,8 @@ async function route(c: Ctx): Promise<Response> {
     if (r) return r;
   }
   if (p === '/v1/self' || p.startsWith('/v1/web/')) {
-    const { user, web } = await requireUser(c);
-    const r = await webRoute(c, user, web, m, p);
+    const { user, web, sessionId } = await requireUser(c);
+    const r = await webRoute(c, user, web, m, p, sessionId);
     if (r) return r;
   }
   if (m === 'POST' && p === '/v1/auth/otp/send') return otpSend(c);
@@ -697,8 +697,8 @@ async function route(c: Ctx): Promise<Response> {
     if (r) return r;
   }
   if (/^\/v1\/calls(\/|$)/.test(p)) {
-    const { user, web } = await requireUser(c);
-    const r = await callRoute(c, user, m, p, web);
+    const { user, web, sessionId } = await requireUser(c);
+    const r = await callRoute(c, user, m, p, web ? sessionId : null);
     if (r) return r;
   }
   if (/^\/v1\/me\/identities(\/|$)/.test(p)) {

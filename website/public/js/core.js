@@ -18,7 +18,7 @@ let onChange = () => {};
 let onOut = () => {};
 export const listen = (change, out) => ((onChange = change), (onOut = out));
 /** What calls.js wants to hear: an event of a call, and that the connection is back. */
-let phone = { event() {}, back() {} };
+let phone = { event() {}, back() {}, message() {} };
 export const answer = (x) => (phone = x);
 
 const KIND = { voice: 1, image: 2, doc: 3, poll: 5, location: 6, contact: 7, event: 8, video: 9, checklist: 11, ledger: 12, capsule: 13, screen: 14 };
@@ -362,6 +362,7 @@ async function onMessage(ev) {
   keep(c);
   // Two ticks for them at once, also when my phone is off. Blue ones if I am looking.
   if (!(st.open === c.id && inFront())) again(() => quick('/v1/receipts', { to: ev.from, msgIds: [ev.msgId], status: 'delivered', ...(c.gid ? { group: c.gid } : {}) }), 2);
+  if (now() - ev.at < 90_000 && !ev.silent && !(st.open === c.id && inFront())) phone.message(c, find(c, ev.msgId));
   readNow();
 }
 
@@ -672,7 +673,8 @@ async function pump() {
 
 // ------------------------------------------------------------------ in front of me
 let lastSeen = null;
-const inFront = () => document.visibilityState === 'visible' && document.hasFocus();
+let front = false; // in the desktop app, which knows better
+const inFront = () => (window.baatly ? front : document.visibilityState === 'visible' && document.hasFocus());
 function tellSeen() {
   const on = inFront();
   if (on === lastSeen || ws?.readyState !== 1) return;
@@ -680,6 +682,15 @@ function tellSeen() {
   ws.send(JSON.stringify({ type: 'seen', on }));
 }
 for (const e of ['visibilitychange', 'focus', 'blur']) (e === 'visibilitychange' ? document : window).addEventListener(e, () => (tellSeen(), readNow(), watch()));
+
+window.baatly?.onFront((on) => {
+  if (on === front) return;
+  front = on;
+  tellSeen();
+  readNow();
+  watch();
+  phone.front?.(on);
+});
 
 let watched = 0;
 /** Who I talk to: online, typing. */
@@ -706,7 +717,10 @@ export function openChat(id) {
 /** The open chat is being read. */
 function readNow() {
   const c = st.chats.get(st.open);
-  if (!c?.unread || !running || !inFront() || c.reading) return;
+  if (inFront()) markRead(c);
+}
+export function markRead(c) {
+  if (!c?.unread || !running || c.reading) return;
   const n = c.unread;
   c.unread = 0;
   keep(c);

@@ -1,4 +1,4 @@
-// Only for calls: says "Shivani is calling" when BAATLY is behind other windows, and hears the answer.
+// Only for alerts: calls and messages when BAATLY is behind other windows, and what is clicked on them.
 addEventListener('install', () => skipWaiting());
 addEventListener('activate', (e) => e.waitUntil(clients.claim()));
 addEventListener('notificationclick', (e) => {
@@ -6,7 +6,7 @@ addEventListener('notificationclick', (e) => {
   n.close();
   e.waitUntil(
     (async () => {
-      const say = { type: 'call', id: d.id, chat: d.chat, do: e.action || (d.id ? 'show' : 'chat') };
+      const say = { type: 'call', id: d.id, chat: d.chat, cid: d.cid, do: e.action || (d.id ? 'show' : 'chat') };
       const tabs = await clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const t of tabs) t.postMessage(say);
       if (e.action === 'decline' && tabs.length) return;

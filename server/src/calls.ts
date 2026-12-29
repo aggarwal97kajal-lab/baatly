@@ -32,10 +32,11 @@ async function iceServers(env: Env) {
   return servers;
 }
 
-export async function callRoute(c: Ctx, me: Me, m: string, p: string, web = false): Promise<Response | null> {
+export async function callRoute(c: Ctx, me: Me, m: string, p: string, web: string | null = null): Promise<Response | null> {
   const env = c.env;
   const t = now();
-  const dev = web ? 'web' : 'phone';
+  // Which of my devices this is: the phone, or the login of a computer.
+  const dev = web ?? 'phone', others = web ? { but: web } : undefined;
 
   if (m === 'GET' && p === '/v1/calls/ice') return json({ iceServers: await iceServers(env), turn: !!(env.TURN_KEY_ID && env.TURN_KEY_TOKEN) });
 
@@ -123,7 +124,7 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string, web = fals
       if (!no.meta.changes) return json({ ok: true, elsewhere: true });
     }
     if (!caller && ['answer', 'reject', 'busy'].includes(action)) {
-      await hubPush(env, me.id, { type: 'call', action: 'taken', callId: call.id, by: dev, how: action === 'answer' ? 'answer' : 'reject' }, web ? 'phone' : 'web');
+      await hubPush(env, me.id, { type: 'call', action: 'taken', callId: call.id, by: web ? 'web' : 'phone', how: action === 'answer' ? 'answer' : 'reject' }, web ? undefined : 'web', others);
       // A phone that only shows the notification hears it this way.
       if (web && pushConfigured(env)) await notify(env, me.id, '', '', { type: 'call_taken', callId: call.id, how: action === 'answer' ? 'answer' : 'reject' }).catch(() => []);
     }
@@ -146,7 +147,7 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string, web = fals
     }
     await push(env, other, { type: 'call', action, callId: call.id, from: me.id, data: b.data ?? null });
     // My other device puts it in its list too.
-    if (['end', 'reject', 'busy'].includes(action)) await hubPush(env, me.id, { type: 'call', action: 'over', callId: call.id }, web ? 'phone' : 'web');
+    if (['end', 'reject', 'busy'].includes(action)) await hubPush(env, me.id, { type: 'call', action: 'over', callId: call.id }, web ? undefined : 'web', others);
     return json({ ok: true });
   }
   return null;

@@ -1,0 +1,8 @@
+body{display:flex;flex-direction:column}h1{padding:22px 26px 12px;font-size:21px}
+main{flex:1;overflow:auto;padding:4px 22px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-content:start}
+main button{padding:8px 8px 10px;border-radius:20px;border:2.5px solid transparent;text-align:left}
+main button:hover{background:var(--raised)}main .on{border-color:var(--accent);background:var(--raised)}
+main span{display:block;height:128px;border-radius:13px;background:var(--surface);overflow:hidden}
+main img{width:100%;height:100%;object-fit:contain;display:block}
+main p{margin:8px 4px 0;font-size:14.5px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+footer{display:flex;justify-content:flex-end;gap:10px;padding:14px 26px 20px}

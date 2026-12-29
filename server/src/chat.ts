@@ -21,10 +21,10 @@ function hub(env: Env, userId: string) {
 /** Pushes to live sockets; returns how many phones got it live. */
 export const push = (env: Env, to: string, event: unknown) => hubPush(env, to, event);
 
-/** `only`: just the phone, or just the browser. The number counts phones. */
-export async function hubPush(env: Env, to: string, event: unknown, only?: 'phone' | 'web'): Promise<number> {
+/** `only`: just the phone, or just the computers. `which`: that login alone, or all but it. The number counts phones. */
+export async function hubPush(env: Env, to: string, event: unknown, only?: 'phone' | 'web', which?: { to?: string; but?: string }): Promise<number> {
   try {
-    const r = await hub(env, to).fetch(`https://hub/push${only ? `?only=${only}` : ''}`, { method: 'POST', body: JSON.stringify(event) });
+    const r = await hub(env, to).fetch(`https://hub/push?${new URLSearchParams({ ...(only ? { only } : {}), ...which })}`, { method: 'POST', body: JSON.stringify(event) });
     return ((await r.json()) as { live: number }).live ?? 0;
   } catch (e) {
     log.error('push failed', { err: e });
@@ -523,9 +523,9 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     const size = Math.min(500, Math.max(1, Number(c.url.searchParams.get('limit')) || 500));
     const [at, id] = (c.url.searchParams.get('after') ?? '').split('~');
     const r = await (web
-      ? env.DB.prepare('SELECT id, event, created_at FROM web_inbox WHERE to_user = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT ?')
+      ? env.DB.prepare('SELECT id, event, created_at FROM web_inbox WHERE sid = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT ?')
       : env.DB.prepare('SELECT id, event, created_at FROM inbox WHERE to_user = ? AND (created_at, id) > (?, ?) ORDER BY created_at, id LIMIT ?')
-    ).bind(me.id, Number(at) || 0, id ?? '', size + 1)
+    ).bind(web ? sessionId : me.id, Number(at) || 0, id ?? '', size + 1)
       .all<{ id: string; event: string; created_at: number }>();
     const page = r.results.slice(0, size);
     const last = page[page.length - 1];
@@ -544,7 +544,7 @@ export async function chatRoute(c: Ctx, me: Me, m: string, p: string, sessionId:
     const b = await readJson<{ ids: string[] }>(c.req);
     const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).slice(0, 500);
     if (web) {
-      await env.DB.prepare('DELETE FROM web_inbox WHERE to_user = ? AND id IN (SELECT value FROM json_each(?))').bind(me.id, JSON.stringify(ids)).run();
+      await env.DB.prepare('DELETE FROM web_inbox WHERE sid = ? AND id IN (SELECT value FROM json_each(?))').bind(sessionId, JSON.stringify(ids)).run();
       return json({ ok: true });
     }
     for (let i = 0; i < ids.length; i += 90) {

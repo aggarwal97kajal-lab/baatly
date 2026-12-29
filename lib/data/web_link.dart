@@ -13,6 +13,26 @@ import 'e2e.dart';
 import 'messenger.dart';
 import 'models.dart';
 
+/// One computer that is linked: a browser, or the desktop app.
+class LinkedComputer {
+  /// Its login on the server. Empty: linked before there could be two.
+  final String id;
+  final String device;
+  final bool desktop;
+  final List<int> key;
+  /// Pieces of history sent, of how many, and up to when.
+  int next, total;
+  final int until;
+  LinkedComputer(this.id, this.device, this.desktop, this.key, {this.next = 0, this.total = 0, required this.until});
+
+  bool get done => total > 0 && next >= total;
+  double? get syncing => next > 0 && next < total ? next / total : null;
+
+  Map<String, dynamic> toJson() => {'id': id, 'd': device, if (desktop) 'w': 1, 'k': base64Encode(key), 'n': next, 'of': total, 'at': until};
+  static LinkedComputer fromJson(Map<String, dynamic> j) => LinkedComputer(j['id'] as String? ?? '', j['d'] as String? ?? '', j['w'] == 1, base64Decode(j['k'] as String),
+      next: (j['n'] as num?)?.toInt() ?? 0, total: (j['of'] as num?)?.toInt() ?? 0, until: (j['at'] as num?)?.toInt() ?? 0);
+}
+
 /// BAATLY Web, this phone's side: hands the browser what it needs to be me, brings it the chats
 /// that are here, and tells it what I do on the phone from then on. The server only ever sees
 /// encrypted boxes.
@@ -24,14 +44,14 @@ class WebLink extends ChangeNotifier {
   /// How much older history the browser gets. The rest is on the phone.
   static const maxHistory = 15000, perChunk = 500, first = 30;
 
-  bool linked = false;
-  String device = '';
-  /// 0..1 while older messages are on their way to the browser, null when nothing is.
-  double? syncing;
+  final computers = <LinkedComputer>[];
+  bool get linked => computers.isNotEmpty;
+  /// The one linked last.
+  String get device => computers.isEmpty ? '' : computers.last.device;
+  /// 0..1 while older messages are on their way to that computer, null when nothing is.
+  double? syncing(String id) => (computers.where((c) => c.id == id).firstOrNull ?? (computers.length == 1 && computers.first.id.isEmpty ? computers.first : null))?.syncing;
 
   String? _of;
-  List<int>? _key;
-  int _next = 0, _total = 0, _until = 0;
   String _k(String what) => 'web_${what}_$_of';
 
   static final _x = X25519();
@@ -41,10 +61,7 @@ class WebLink extends ChangeNotifier {
   Future<void> start(String uid) async {
     if (_of != uid) {
       _of = uid;
-      linked = false;
-      device = '';
-      syncing = null;
-      _key = null;
+      computers.clear();
       _metas.clear();
       _unreadWas.clear();
       _idsWas.clear();
@@ -55,13 +72,8 @@ class WebLink extends ChangeNotifier {
     final raw = p.getString(_k('link'));
     if (raw == null) return;
     try {
-      final j = jsonDecode(raw) as Map<String, dynamic>;
-      device = j['d'] as String? ?? '';
-      _key = base64Decode(j['k'] as String);
-      _next = (j['n'] as num?)?.toInt() ?? 0;
-      _total = (j['of'] as num?)?.toInt() ?? 0;
-      _until = (j['at'] as num?)?.toInt() ?? 0;
-      linked = true;
+      final j = jsonDecode(raw);
+      computers.addAll([for (final x in (j is List ? j : [j])) LinkedComputer.fromJson((x as Map).cast<String, dynamic>())]);
     } catch (_) {
       return;
     }
@@ -73,19 +85,17 @@ class WebLink extends ChangeNotifier {
   void stop() {
     AppState.instance.removeListener(_soon);
     _of = null;
-    linked = false;
-    _key = null;
-    syncing = null;
+    computers.clear();
     notifyListeners();
   }
 
   Future<void> _save() async {
     if (_of == null) return;
     final p = await SharedPreferences.getInstance();
-    if (!linked || _key == null) {
+    if (!linked) {
       await p.remove(_k('link'));
     } else {
-      await p.setString(_k('link'), jsonEncode({'d': device, 'k': base64Encode(_key!), 'n': _next, 'of': _total, 'at': _until}));
+      await p.setString(_k('link'), jsonEncode([for (final c in computers) c.toJson()]));
     }
   }
 
@@ -138,16 +148,18 @@ class WebLink extends ChangeNotifier {
     final p = _pending;
     if (p == null) return;
     _pending = null;
-    linked = true;
-    device = p.$2;
-    _key = p.$1;
-    _next = 0;
-    _total = 0;
-    _until = DateTime.now().millisecondsSinceEpoch;
-    _metas.clear();
-    _unreadWas.clear();
-    _idsWas.clear();
-    _late.clear();
+    _look(); // what the other one doesn't know yet
+    final desktop = ev['spot'] == 'desktop';
+    // It takes the place of the one before it of the same kind.
+    computers
+      ..removeWhere((c) => c.desktop == desktop)
+      ..add(LinkedComputer(ev['session'] as String? ?? '', p.$2, desktop, p.$1, until: DateTime.now().millisecondsSinceEpoch));
+    if (computers.length == 1) {
+      _metas.clear();
+      _unreadWas.clear();
+      _idsWas.clear();
+      _late.clear();
+    }
     _listen();
     unawaited(_save());
     notifyListeners();
@@ -155,12 +167,16 @@ class WebLink extends ChangeNotifier {
     unawaited(_goOn());
   }
 
-  void onGone() {
-    if (!linked) return;
-    linked = false;
-    device = '';
-    syncing = null;
-    AppState.instance.removeListener(_soon);
+  /// [id]: that computer. Without: all of them.
+  void onGone([String? id]) {
+    final n = computers.length;
+    if (id == null) {
+      computers.clear();
+    } else {
+      computers.removeWhere((c) => c.id == id || (c.id.isEmpty && n == 1));
+    }
+    if (computers.length == n) return;
+    if (!linked) AppState.instance.removeListener(_soon);
     unawaited(_save());
     notifyListeners();
   }
@@ -210,26 +226,30 @@ class WebLink extends ChangeNotifier {
   /// Everything as it was when the browser was linked: first every chat with its newest messages, then
   /// the older ones, newest first. Stopped on the way (BAATLY closed), it goes on from there.
   Future<void> _goOn() async {
-    if (_busy || !linked || _key == null || (_total > 0 && _next >= _total)) return;
+    final to = computers.reversed.where((c) => !c.done).firstOrNull; // the newest first: someone is waiting there
+    if (_busy || to == null) return;
     _busy = true;
-    final uid = _of, key = _key!;
+    final uid = _of;
+    var again = false;
+    bool here() => _of == uid && computers.contains(to);
     try {
       final chats = [for (final c in AppState.instance.chats) if (_goes(c)) c]..sort((a, b) => b.sortTime.compareTo(a.sortTime));
       final open = [for (final c in chats) if (!_closed(c)) c];
       final older = <(Chat, Message)>[];
       final newest = <Chat, List<Message>>{};
       for (final c in open) {
-        final l = [for (final m in c.messages) if (m.time.millisecondsSinceEpoch <= _until) m];
+        final l = [for (final m in c.messages) if (m.time.millisecondsSinceEpoch <= to.until) m];
         final cut = max(0, l.length - first);
         newest[c] = l.sublist(cut);
         older.addAll([for (final m in l.take(cut)) (c, m)]);
       }
       older.sort((a, b) => b.$2.time.compareTo(a.$2.time));
       if (older.length > maxHistory) older.removeRange(maxHistory, older.length);
-      _total = 1 + (older.length + perChunk - 1) ~/ perChunk;
-      while (linked && _of == uid && _next < _total) {
+      to.total = 1 + (older.length + perChunk - 1) ~/ perChunk;
+      while (here() && to.next < to.total) {
         final Map<String, dynamic> piece;
-        if (_next == 0) {
+        if (to.next == 0) {
+          if (computers.length > 1) _look(); // the other computer first
           piece = {
             'v': 1,
             'me': {'id': uid, 'name': AppState.instance.name},
@@ -244,25 +264,30 @@ class WebLink extends ChangeNotifier {
           }
         } else {
           final by = <String, List<Map<String, dynamic>>>{};
-          for (final (c, m) in older.skip((_next - 1) * perChunk).take(perChunk)) {
+          for (final (c, m) in older.skip((to.next - 1) * perChunk).take(perChunk)) {
             final w = wire(m);
             if (w != null) by.putIfAbsent(c.id, () => []).add(w);
           }
           piece = {'m': by};
         }
-        final blob = await E2E.lockWith(await compute(_pack, piece), key);
-        final web = await Api.instance.putBytes('/v1/web/sync/$_next?of=$_total', blob);
-        if (web['web'] != true) return onGone();
-        _next++;
-        syncing = _next < _total ? _next / _total : null;
+        final blob = await E2E.lockWith(await compute(_pack, piece), to.key);
+        final web = await Api.instance.putBytes('/v1/web/sync/${to.next}?of=${to.total}${to.id.isEmpty ? '' : '&to=${to.id}'}', blob);
+        if (web['web'] != true) {
+          onGone(to.id);
+          break;
+        }
+        to.next++;
         await _save();
         notifyListeners();
       }
+      again = true;
     } catch (_) {
       // Offline: goes on when there is a connection again.
     } finally {
       _busy = false;
     }
+    // Another computer, or this one was linked anew meanwhile.
+    if (again && _of == uid && computers.any((c) => !c.done)) unawaited(_goOn());
   }
 
   static List<int> _pack(Map<String, dynamic> j) => gzip.encode(utf8.encode(jsonEncode(j)));
@@ -294,6 +319,14 @@ class WebLink extends ChangeNotifier {
       // Offline: with the next one, or when the connection is back.
     } finally {
       _telling = false;
+    }
+  }
+
+  /// What the server says is still logged in: anything else ended while this phone wasn't looking.
+  void only(Set<String> ids) {
+    if (ids.isEmpty) return onGone();
+    for (final c in [...computers]) {
+      if (c.id.isNotEmpty && !ids.contains(c.id)) onGone(c.id);
     }
   }
 
@@ -329,7 +362,7 @@ class WebLink extends ChangeNotifier {
   /// Something changed on the phone: what of it does the browser show?
   void _look() {
     _timer = null;
-    if (!linked || _next == 0) return;
+    if (computers.every((c) => c.next == 0)) return;
     final news = <Map<String, dynamic>>[];
     for (final c in AppState.instance.chats) {
       if (!_goes(c)) continue;

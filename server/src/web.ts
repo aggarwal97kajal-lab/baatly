@@ -11,8 +11,9 @@ type Ctx = { req: Request; env: Env; url: URL; later?: (p: Promise<unknown>) => 
 type Me = { id: string };
 type Link = { id: string; secret: string; pub: string; tag: string | null; for_user: string | null; device: string; user_id: string | null; eph: string | null; box: string | null; expires_at: number };
 
-/** Browsers per person at the same time. */
-const MAX_WEB = 1;
+/** One browser and one desktop app per person at the same time. */
+type Spot = 'browser' | 'desktop';
+const spotOf = (x: unknown): Spot => (x === 'desktop' ? 'desktop' : 'browser');
 const QR_MS = 2 * 60_000;
 const CODE_MS = 5 * 60_000;
 const DAY = 86400_000;
@@ -44,13 +45,14 @@ const key = (raw: unknown) => {
   throw new HttpError(400, 'BAD_KEY');
 };
 const live = (env: Env, id: string) => env.DB.prepare('SELECT * FROM web_links WHERE id = ? AND expires_at > ?').bind(id, now()).first<Link>();
-const folder = (user: string) => `w/${user}/`;
+/** Older messages on their way to one computer. */
+const folder = (user: string, sid?: string) => `w/${user}/${sid ? `${sid}/` : ''}`;
 
 /** Before anyone is logged in: the browser's side of linking. */
 export async function webLinkRoute(c: Ctx, m: string, p: string): Promise<Response | null> {
   const env = c.env;
   if (m === 'POST' && p === '/v1/web/link') {
-    const b = await readJson<{ pub: string; device?: string; tag?: string; countryCode?: string; number?: string }>(c.req);
+    const b = await readJson<{ pub: string; device?: string; spot?: string; tag?: string; countryCode?: string; number?: string }>(c.req);
     const pub = key(b.pub);
     const ip = clientIp(c.req) || 'x';
     await limit(env, 'weblink', ip, 200, 600);
@@ -73,7 +75,7 @@ export async function webLinkRoute(c: Ctx, m: string, p: string): Promise<Respon
     const until = now() + (byNumber ? CODE_MS : QR_MS);
     await env.DB.batch([
       env.DB.prepare('DELETE FROM web_links WHERE expires_at < ?').bind(now()),
-      env.DB.prepare('INSERT INTO web_links (id, secret, pub, tag, for_user, device, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?)').bind(
+      env.DB.prepare('INSERT INTO web_links (id, secret, pub, tag, for_user, device, created_at, expires_at, spot) VALUES (?,?,?,?,?,?,?,?,?)').bind(
         id,
         await sha256Hex(secret),
         pub,
@@ -83,6 +85,7 @@ export async function webLinkRoute(c: Ctx, m: string, p: string): Promise<Respon
         String(b.device ?? '').slice(0, 60),
         now(),
         until,
+        spotOf(b.spot),
       ),
     ]);
     return json({ id, secret, until: until - now() });
@@ -100,27 +103,29 @@ export async function webLinkRoute(c: Ctx, m: string, p: string): Promise<Respon
     }
     if (!l || l.secret !== (await sha256Hex(String(b.secret ?? '')))) throw new HttpError(404, 'LINK_GONE', 'This code is too old.');
     if (!l.user_id) return json({ ready: false });
-    const took = await env.DB.prepare('DELETE FROM web_links WHERE id = ? RETURNING user_id, eph, box').bind(l.id).first<{ user_id: string; eph: string; box: string }>();
+    const took = await env.DB.prepare('DELETE FROM web_links WHERE id = ? RETURNING user_id, eph, box, spot').bind(l.id).first<{ user_id: string; eph: string; box: string; spot: Spot }>();
     if (!took) throw new HttpError(404, 'LINK_GONE');
     const token = randomId(32);
     const sid = randomId();
-    const old = await env.DB.prepare("SELECT id FROM sessions WHERE user_id = ? AND kind = 'web' ORDER BY created_at DESC LIMIT -1 OFFSET ?").bind(took.user_id, MAX_WEB - 1).all<{ id: string }>();
+    const old = await env.DB.prepare("SELECT id FROM sessions WHERE user_id = ? AND kind = 'web' AND spot = ?").bind(took.user_id, took.spot).all<{ id: string }>();
     const phone = await env.DB.prepare("SELECT 1 FROM sessions WHERE user_id = ? AND kind = 'phone'").bind(took.user_id).first();
     if (!phone) throw new HttpError(404, 'LINK_GONE');
     await env.DB.batch([
       ...old.results.map((x) => env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(x.id)),
-      env.DB.prepare("INSERT INTO sessions (id, user_id, token_hash, device, method, created_at, last_seen_at, kind) VALUES (?,?,?,?,'web',?,?,'web')").bind(sid, took.user_id, await sha256Hex(token), l.device, now(), now()),
+      env.DB.prepare("INSERT INTO sessions (id, user_id, token_hash, device, method, created_at, last_seen_at, kind, spot) VALUES (?,?,?,?,'web',?,?,'web',?)").bind(sid, took.user_id, await sha256Hex(token), l.device, now(), now(), took.spot),
     ]);
-    for (const x of old.results) await signOutSockets(env, took.user_id, { only: x.id });
-    await wipeSync(env, took.user_id);
-    await hubPush(env, took.user_id, { type: 'web_linked', session: sid, device: l.device }, 'phone');
+    for (const x of old.results) {
+      await signOutSockets(env, took.user_id, { only: x.id });
+      await wipeSync(env, took.user_id, x.id);
+    }
+    await hubPush(env, took.user_id, { type: 'web_linked', session: sid, device: l.device, spot: took.spot }, 'phone');
     return json({ ready: true, token, user: took.user_id, eph: took.eph, box: took.box });
   }
   return null;
 }
 
 /** Logged in, on the phone or in the browser. */
-export async function webRoute(c: Ctx, me: Me, web: boolean, m: string, p: string): Promise<Response | null> {
+export async function webRoute(c: Ctx, me: Me, web: boolean, m: string, p: string, sid: string): Promise<Response | null> {
   const env = c.env;
 
   // Linking by number: the phone checks the code itself, against `tag`. We don't know the code.
@@ -148,7 +153,7 @@ export async function webRoute(c: Ctx, me: Me, web: boolean, m: string, p: strin
     if (!body || body.length > 128 * 1024) throw new HttpError(400, 'BAD_MESSAGE');
     await limit(env, 'self', me.id, 600, 60);
     if (web) {
-      await toPhone(env, me.id, { type: 'self', body });
+      await toOthers(env, me.id, sid, { type: 'self', body });
       return json({ ok: true });
     }
     if (!(await webOf(env, me.id))) return json({ ok: true, web: false });
@@ -160,13 +165,16 @@ export async function webRoute(c: Ctx, me: Me, web: boolean, m: string, p: strin
   const s = p.match(/^\/v1\/web\/sync\/(\d{1,4})$/);
   if (s) {
     if (!env.MEDIA) throw new HttpError(503, 'MEDIA_NOT_CONFIGURED');
-    const at = folder(me.id) + Number(s[1]);
+    // The phone says which computer it is for (older phones know only the newest one).
+    const to = web ? sid : (await webOf(env, me.id, c.url.searchParams.get('to')))?.id;
+    if (!to && m === 'PUT') return json({ web: false });
+    if (!to) throw new HttpError(404, 'SYNC_GONE');
+    const at = folder(me.id, to) + Number(s[1]);
     if (m === 'PUT' && !web) {
-      if (!(await webOf(env, me.id))) return json({ web: false });
       const body = await c.req.arrayBuffer();
       if (!body.byteLength || body.byteLength > CHUNK_MAX) throw new HttpError(413, 'TOO_LARGE');
       await env.MEDIA.put(at, body);
-      await toWeb(env, me.id, { type: 'sync', n: Number(s[1]), of: Number(c.url.searchParams.get('of')) || 1 });
+      await toWeb(env, me.id, { type: 'sync', n: Number(s[1]), of: Number(c.url.searchParams.get('of')) || 1 }, to);
       return json({ ok: true, web: true });
     }
     if (m === 'GET' && web) {
@@ -182,24 +190,27 @@ export async function webRoute(c: Ctx, me: Me, web: boolean, m: string, p: strin
   return null;
 }
 
-const webOf = (env: Env, user: string) => env.DB.prepare("SELECT id FROM sessions WHERE user_id = ? AND kind = 'web'").bind(user).first<{ id: string }>();
+const webOf = (env: Env, user: string, sid?: string | null) =>
+  env.DB.prepare(`SELECT id FROM sessions WHERE user_id = ? AND kind = 'web' ${sid ? 'AND id = ?' : ''} ORDER BY created_at DESC`).bind(...[user, ...(sid ? [sid] : [])]).first<{ id: string }>();
 
-async function toWeb(env: Env, user: string, event: Record<string, unknown>) {
+/** From the phone: for all my computers, or `one` of them. */
+async function toWeb(env: Env, user: string, event: Record<string, unknown>, one?: string) {
   const ev = { ...event, id: randomId(), at: now() };
-  await env.DB.prepare('INSERT INTO web_inbox (id, to_user, event, created_at) VALUES (?,?,?,?)').bind(ev.id, user, JSON.stringify(ev), ev.at).run();
-  await hubPush(env, user, ev, 'web');
+  await env.DB.prepare(`INSERT INTO web_inbox (id, sid, to_user, event, created_at) SELECT ?1, id, user_id, ?2, ?3 FROM sessions WHERE user_id = ?4 AND kind = 'web' ${one ? 'AND id = ?5' : ''}`)
+    .bind(...[ev.id, JSON.stringify(ev), ev.at, user, ...(one ? [one] : [])]).run();
+  await hubPush(env, user, ev, 'web', one ? { to: one } : undefined);
 }
 
-/** The trigger copies it for the browser too, which has no use for what it wrote itself. */
-async function toPhone(env: Env, user: string, event: Record<string, unknown>) {
+/** From one computer: for the phone and the other computer. The trigger copies it for both; what I wrote myself I have. */
+async function toOthers(env: Env, user: string, sid: string, event: Record<string, unknown>) {
   const ev = await deliver(env, user, event, 'phone');
-  await env.DB.prepare('DELETE FROM web_inbox WHERE id = ?').bind(ev.id).run();
+  await Promise.all([env.DB.prepare('DELETE FROM web_inbox WHERE id = ? AND sid = ?').bind(ev.id, sid).run(), hubPush(env, user, ev, 'web', { but: sid })]);
 }
 
-export async function wipeSync(env: Env, user: string) {
+export async function wipeSync(env: Env, user: string, sid?: string) {
   if (!env.MEDIA) return;
   try {
-    const l = await env.MEDIA.list({ prefix: folder(user), limit: 1000 });
+    const l = await env.MEDIA.list({ prefix: folder(user, sid), limit: 1000 });
     if (l.objects.length) await env.MEDIA.delete(l.objects.map((o) => o.key));
   } catch (err) {
     log.warn('sync files not removed', { err });
@@ -207,7 +218,7 @@ export async function wipeSync(env: Env, user: string) {
 }
 
 /** The browser logged itself out, or was too quiet: the phone stops sending it things. */
-export const webEnded = (env: Env, user: string) => hubPush(env, user, { type: 'web_gone' }, 'phone');
+export const webEnded = (env: Env, user: string, sid: string) => hubPush(env, user, { type: 'web_gone', session: sid }, 'phone');
 
 /** Every hour: browsers nobody used for 30 days, or whose phone has been away for 14. And history nobody fetched. */
 export async function expireWeb(env: Env) {
@@ -218,8 +229,8 @@ export async function expireWeb(env: Env) {
     .all<{ id: string; user_id: string }>();
   for (const x of r.results) {
     await signOutSockets(env, x.user_id, { only: x.id });
-    await webEnded(env, x.user_id);
-    await wipeSync(env, x.user_id);
+    await webEnded(env, x.user_id, x.id);
+    await wipeSync(env, x.user_id, x.id);
   }
   await env.DB.prepare('DELETE FROM web_inbox WHERE created_at < ?').bind(now() - 30 * DAY).run();
   if (!env.MEDIA) return;

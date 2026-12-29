@@ -1,0 +1,57 @@
+{
+  "name": "baatly-desktop",
+  "productName": "BAATLY",
+  "version": "1.0.0",
+  "description": "BAATLY for Windows",
+  "author": "BAATLY",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "build": {
+    "directories": {"buildResources": "art"},
+    "appId": "app.baatly.desktop",
+    "productName": "BAATLY",
+    "files": [
+      "main.js",
+      "preload.js",
+      "card.js",
+      "pages/**",
+      "art/icon.png"
+    ],
+    "electronLanguages": [
+      "en-US",
+      "en-GB",
+      "hi"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "art/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "BAATLY",
+      "runAfterFinish": true,
+      "artifactName": "BAATLY-Installer.${ext}",
+      "deleteAppDataOnUninstall": true
+    },
+    "publish": {
+      "provider": "generic",
+      "url": "https://github.com/aggarwal97kajal-lab/baatly/releases/download/desktop"
+    }
+  }
+}
