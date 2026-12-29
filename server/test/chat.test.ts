@@ -391,7 +391,7 @@ describe('usernames instead of numbers', () => {
     await call('POST', `/v1/groups/${g.id}/messages`, { msgId: 'num1', bodies: { [j.id]: 'x' } }, i);
     await call('POST', '/v1/messages', { to: j.id, msgId: 'num2', body: 'x' }, h);
     await wait(1500);
-    const sent = JSON.stringify(((await (await fetch('http://127.0.0.1:8796/pushes')).json()) as { data: { msgId: string } }[]).filter((x) => x.data.msgId.startsWith('num')));
+    const sent = JSON.stringify(((await (await fetch('http://127.0.0.1:8796/pushes')).json()) as { data: { msgId: string } }[]).filter((x) => x.data.msgId?.startsWith('num')));
     expect(sent).toContain('num2');
     expect(sent).not.toMatch(/97000000/);
   });

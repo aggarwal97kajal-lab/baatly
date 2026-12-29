@@ -191,13 +191,13 @@ export async function webRoute(c: Ctx, me: Me, web: boolean, m: string, p: strin
 }
 
 const webOf = (env: Env, user: string, sid?: string | null) =>
-  env.DB.prepare(`SELECT id FROM sessions WHERE user_id = ? AND kind = 'web' ${sid ? 'AND id = ?' : ''} ORDER BY created_at DESC`).bind(...[user, ...(sid ? [sid] : [])]).first<{ id: string }>();
+  env.DB.prepare("SELECT id FROM sessions WHERE user_id = ?1 AND kind = 'web' AND (?2 IS NULL OR id = ?2) ORDER BY created_at DESC").bind(user, sid ?? null).first<{ id: string }>();
 
 /** From the phone: for all my computers, or `one` of them. */
 async function toWeb(env: Env, user: string, event: Record<string, unknown>, one?: string) {
   const ev = { ...event, id: randomId(), at: now() };
-  await env.DB.prepare(`INSERT INTO web_inbox (id, sid, to_user, event, created_at) SELECT ?1, id, user_id, ?2, ?3 FROM sessions WHERE user_id = ?4 AND kind = 'web' ${one ? 'AND id = ?5' : ''}`)
-    .bind(...[ev.id, JSON.stringify(ev), ev.at, user, ...(one ? [one] : [])]).run();
+  await env.DB.prepare("INSERT INTO web_inbox (id, sid, to_user, event, created_at) SELECT ?1, id, user_id, ?2, ?3 FROM sessions WHERE user_id = ?4 AND kind = 'web' AND (?5 IS NULL OR id = ?5)")
+    .bind(ev.id, JSON.stringify(ev), ev.at, user, one ?? null).run();
   await hubPush(env, user, ev, 'web', one ? { to: one } : undefined);
 }
 
