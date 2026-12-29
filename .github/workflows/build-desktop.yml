@@ -40,7 +40,7 @@ jobs:
         run: |
           $cache = "$env:LOCALAPPDATA/electron-builder/Cache"
           $make = @(Get-ChildItem $cache -Recurse -Filter makensis.exe) | Select-Object -First 1
-          $plug = @(Get-ChildItem $cache -Recurse -Filter INetC.dll | Where-Object { $_.FullName -match 'unicode' }) | Select-Object -First 1
+          $plug = @(Get-ChildItem $cache -Recurse -Filter INetC.dll | Where-Object { $_.FullName -match 'x86-unicode' }) | Select-Object -First 1
           if (-not $make -or -not $plug) { Get-ChildItem $cache -Recurse -Depth 3 | ForEach-Object FullName; throw 'no NSIS here' }
           $v = (Get-Content package.json | ConvertFrom-Json).version
           & $make.FullName /V3 "/DVERSION=$v" "/DPLUG=$($plug.DirectoryName)" setup.nsi

@@ -387,8 +387,8 @@ class _FilmStripState extends State<FilmStrip> {
         const SizedBox(height: 7),
         Row(children: [
           Text(t(w.to - w.from), style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600)),
-          const Spacer(),
-          if (w.all > StoryFilm.longest) const Text('Up to 3 minutes. Drag to choose the part.', style: TextStyle(color: Colors.white70, fontSize: 13)),
+          const SizedBox(width: 12),
+          if (w.all > StoryFilm.longest) const Expanded(child: Text('Up to 3 minutes. Drag to choose the part.', textAlign: TextAlign.end, style: TextStyle(color: Colors.white70, fontSize: 13))),
         ]),
       ]);
     });
