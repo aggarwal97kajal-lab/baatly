@@ -19,6 +19,9 @@ let onOut = () => {};
 export const listen = (change, out) => ((onChange = change), (onOut = out));
 /** What calls.js wants to hear: an event of a call, and that the connection is back. */
 let phone = { event() {}, back() {}, message() {} };
+let news = () => {};
+/** Stories, channels and groups of a community: something is new there. */
+export const onNews = (f) => (news = f);
 export const answer = (x) => (phone = x);
 
 const KIND = { voice: 1, image: 2, doc: 3, poll: 5, location: 6, contact: 7, event: 8, video: 9, checklist: 11, ledger: 12, capsule: 13, screen: 14 };
@@ -113,7 +116,7 @@ async function save() {
     await store.write(
       keys.map((k) => {
         if (k === 'people') return [k, st.people];
-        if (k === 'sync') return [k, { ...st.sync, loaded: st.loaded, rr: st.rr, skew, calls: callsAt }];
+        if (k === 'sync') return [k, { ...st.sync, loaded: st.loaded, rr: st.rr, skew, calls: callsAt, aud: st.aud }];
         const [t, id, b] = k.split(':');
         const c = st.chats.get(id);
         if (t === 'c') return [k, c && (({ msgs, typing, presence, reading, ...x }) => x)(c)];
@@ -140,6 +143,7 @@ export async function load() {
   st.rr = s.rr !== false;
   skew ||= s.skew ?? 0;
   callsAt = s.calls ?? 0;
+  st.aud = s.aud ?? null;
   for (const [, c] of await store.all('c:')) st.chats.set(c.id, { ...c, msgs: [] });
   for (const [k, l] of await store.all('m:')) st.chats.get(k.split(':')[1])?.msgs.push(...l);
   for (const c of st.chats.values()) c.msgs.sort((a, b) => a.at - b.at);
@@ -162,6 +166,7 @@ function forget() {
   st.loaded = false;
   st.sync = { n: 0, of: 0 };
   callsAt = 0;
+  st.aud = null;
   st.open = null;
   dirty.clear();
   peers.clear();
@@ -419,6 +424,10 @@ async function onSelf(ev) {
     if (x.all) return empty(c);
     const gone = new Set(x.m);
     c.msgs.filter((m) => gone.has(m.id)).forEach((m) => drop(c, m));
+  } else if (x.k === 'aud') {
+    st.aud = { ids: x.ids ?? [], share: x.share !== false, hid: x.hid ?? [] };
+    dirty.add('sync');
+    news('status');
   } else if (x.k === 'do') {
     const c = st.chats.get(x.c);
     if (c || !x.c) apply(c, x.a, x.v, x);
@@ -574,6 +583,9 @@ const presenceText = (d) => {
 const HANDLE = {
   msg: onMessage,
   receipt,
+  status: (ev) => news('status', ev),
+  status_view: (ev) => news('status', ev),
+  channel: (ev) => news('channel', ev),
   self: onSelf,
   sync: onSync,
   async group(ev) {
@@ -1033,6 +1045,61 @@ setInterval(() => {
     for (const m of c.msgs.filter((m) => m.x && m.x < t)) n++, drop(c, m);
   if (n) changed();
 }, 10_000);
+
+// ------------------------------------------------------------------ stories
+// One key for each story, sealed for everyone who may see it (lib/data/status_service.dart).
+const bodies = new Map(); // id -> promise of what is in it
+export async function stories() {
+  const [a, b] = await Promise.all([api('GET', '/v1/status/mine'), api('GET', '/v1/status/feed')]);
+  const own = a.statuses.map((x) => ({ ...x, me: true, at: x.created_at })), by = new Map(), hid = new Set(st.aud?.hid ?? []);
+  for (const x of b.statuses) {
+    // Someone whose chat is locked on the phone isn't named here either.
+    if (!x.x25519 || hid.has(x.owner_id) || chatOf(x.owner_id)?.hide) continue;
+    if (!by.has(x.owner_id)) by.set(x.owner_id, []);
+    by.get(x.owner_id).push({ ...x, at: x.created_at });
+    if (x.name && !st.people[x.owner_id] && !peers.has(x.owner_id)) peers.set(x.owner_id, { key: C.unb64(x.x25519), name: x.name, ver: 0, at: 0 });
+  }
+  const others = [...by].map(([id, l]) => ({ id, l, seen: l.every((x) => x.viewed) }));
+  for (const id of bodies.keys()) if (!own.some((x) => x.id === id) && !b.statuses.some((x) => x.id === id)) bodies.delete(id);
+  return { own, others: others.sort((x, y) => y.l.at(-1).at - x.l.at(-1).at) };
+}
+export function story(x) {
+  if (!bodies.has(x.id)) {
+    const job = (async () => {
+      const { k } = await C.open(mine, x.sealed, x.me ? mine.pub : C.unb64(x.x25519));
+      const p = JSON.parse(new TextDecoder().decode(await C.unlock(C.unb64((await api('GET', `/v1/status/${x.id}/body`)).body), C.unb64(k))));
+      return p.type === 'photo' ? { ...p, img: undefined, url: URL.createObjectURL(new Blob([C.unb64(p.img)], { type: 'image/jpeg' })) } : p;
+    })();
+    job.catch(() => bodies.delete(x.id));
+    bodies.set(x.id, job);
+  }
+  return bodies.get(x.id);
+}
+/** Goes to exactly the people the phone named, and to nobody when it hasn't named any yet. */
+export async function postStory(p) {
+  if (!st.aud) throw new ApiError(400, 'NO_AUDIENCE', 'Open BAATLY on your phone once, so this computer knows who may see your status.');
+  const { key, blob } = await C.lock(new TextEncoder().encode(JSON.stringify(p)));
+  const want = st.aud.ids.filter((id) => id !== st.me.id), missing = want.filter((id) => !peers.get(id)?.key);
+  if (missing.length) await lookUp(missing);
+  const k = { k: C.b64(key) }, keys = { [st.me.id]: await C.seal(mine, k, mine.pub) };
+  await Promise.all(want.map(async (id) => {
+    const to = peers.get(id)?.key;
+    if (to) keys[id] = await C.seal(mine, k, to);
+  }));
+  await api('POST', '/v1/status', { body: C.b64(blob), keys, allowShare: st.aud.share });
+  return Object.keys(keys).length - 1;
+}
+/** A photo for a channel: its key goes with the post, which anyone may read. */
+export async function sendPhoto(file, md) {
+  const m = { file, md };
+  await sendFile(m);
+  return m.md;
+}
+export const inGroup = async (gid) => {
+  const c = await group(gid, true);
+  changed();
+  return c;
+};
 
 // ------------------------------------------------------------------ files and photos
 const files = new Map(); // message id -> { url, size }

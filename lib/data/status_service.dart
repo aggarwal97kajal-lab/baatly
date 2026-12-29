@@ -47,6 +47,16 @@ class StatusService {
     return {for (final id in allowed) id: withKey[id]!};
   }
 
+  /// Who sees what I post, for my computer: it can't look into the phone book. Null: not known right now.
+  Future<List<String>?> audienceIds() async {
+    if (ContactBook.instance.names.isEmpty) return null; // never ask for the permission from here
+    try {
+      return (await _audience()).keys.toList()..sort();
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Map<String, dynamic>> _payload(StatusSlide st) async {
     if (st.isPhoto) {
       final bytes = await MediaFiles.photoBytes(st.imagePath!);
