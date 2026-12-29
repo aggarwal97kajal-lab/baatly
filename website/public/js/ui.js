@@ -177,7 +177,7 @@ function help() {
     h('div.do', {}, h('button.btn', { onclick: () => d.close() }, 'OK')));
 }
 
-function drawCode(text) {
+function drawCode(text, says = 'QR code to log in') {
   const q = qrcode(0, 'M');
   q.addData(text);
   q.make();
@@ -189,7 +189,7 @@ function drawCode(text) {
   s.setAttribute('class', 'code');
   s.setAttribute('shape-rendering', 'crispEdges');
   s.setAttribute('role', 'img');
-  s.setAttribute('aria-label', 'QR code to log in');
+  s.setAttribute('aria-label', says);
   const p = document.createElementNS(SVG, 'path');
   p.setAttribute('d', d);
   p.setAttribute('fill', '#2A211C');
@@ -551,7 +551,7 @@ function side() {
   l.sort((a, b) => (find ? 0 : (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)) || at(b) - at(a) || (a.name ?? '').localeCompare(b.name ?? ''));
   const out = l.map((c) => {
     const hit = find && !c.name?.toLowerCase().includes(find) ? c.msgs.findLast((m) => !m.dl && m.k !== 4 && m.t.toLowerCase().includes(find)) : null;
-    const m = hit ?? c.msgs.at(-1), on = c.peer && calls.inCall(c.peer), ty = on ? `${calls.callName()}, ${on.toLowerCase()}` : !hit && typingText(c), un = c.unread > 0 && st.open !== c.id;
+    const m = hit ?? c.msgs.at(-1), on = calls.inCall(c.peer ?? c.gid), ty = on ? `${calls.callName()}, ${on.toLowerCase()}` : !hit && typingText(c), un = c.unread > 0 && st.open !== c.id;
     const sig = JSON.stringify([c.name, c.pinned, muted(c), un && c.unread, st.open === c.id, ty, m?.id, m && short(m, c), m && core.tickOf(m), m?.err, m && shortDay(m.at), core.face(c.gid ?? c.peer ?? c.id, c.pv, !!c.gid), core.closed(c)]);
     const have = rows.get(c.id);
     if (have?.sig === sig) return have.e;
@@ -592,7 +592,11 @@ function newChat() {
       }
     } }, avatar([...st.chats.values()].find((c) => c.peer === id) ?? { id, color: [...id].reduce((a, x) => a + x.charCodeAt(0), 0) % 7, initials: n.slice(0, 1).toUpperCase() }), h('div', {}, h('b', {}, n)))) : [h('p.none', {}, 'Nobody found. Try their number or @username with the button above.')]));
   };
-  const d = dialog(h('h2', {}, 'New chat'), h('label.find', {}, icon('search', 21), h('input', { type: 'search', placeholder: 'Search name', 'aria-label': 'Search name', oninput: (e) => draw(e.target.value.trim().toLowerCase()) })), h('div.first', {}, [['group_add', 'New group', more.newGroup], ['person_add', 'By number or @username', more.newPerson]].map(([i, t, f]) => h('button.row', { onclick: () => (d.close(), f()) }, h('span.ci', {}, icon(i, 23)), h('div', {}, h('b', {}, t))))), list);
+  const d = dialog(h('h2', {}, 'New chat'), h('label.find', {}, icon('search', 21), h('input', { type: 'search', placeholder: 'Search name', 'aria-label': 'Search name', oninput: (e) => draw(e.target.value.trim().toLowerCase()) })), h('div.first', {}, [['group_add', 'New group', more.newGroup], ['person_add', 'New contact', more.newContact], ['alternate_email', 'By number or @username', more.newPerson]].map(([i, t, f]) => h('button.row', { onclick: () => (d.close(), f()) }, h('span.ci', {}, icon(i, 23)), h('div', {}, h('b', {}, t)))), h('button.row', { onclick: async () => {
+    const c = await core.chatWith(st.me.id);
+    d.close();
+    openChat(c.id);
+  } }, avatar(core.chatOf(st.me.id) ?? { id: st.me.id, color: 2, initials: (st.me.name || 'Y').slice(0, 1).toUpperCase() }), h('div', {}, h('b', {}, `${st.me.name || 'You'}${st.me.name ? ' (You)' : ''}`), h('p.last', {}, h('span', {}, 'Message yourself'))))), list);
   draw('');
 }
 const blockedOrHidden = (id) => {
@@ -632,7 +636,7 @@ function pane() {
   more.follow(c);
   if (!c) return;
   more.paint(ui.pane, c);
-  const sub = typingText(c) || (c.blk ? '' : c.gid ? (c.mem ?? []).filter((x) => x !== st.me.id).map((x) => core.nameOf(x, c)).slice(0, 12).join(', ') : c.presence || '');
+  const sub = core.isMe(c) ? 'Message yourself' : typingText(c) || (c.blk ? '' : c.gid ? (c.mem ?? []).filter((x) => x !== st.me.id).map((x) => core.nameOf(x, c)).slice(0, 12).join(', ') : c.presence || '');
   if (ui.sub.textContent !== sub) ui.sub.textContent = sub;
   ui.sub.className = sub.endsWith('typing…') || sub === 'online' ? 'on-text' : '';
   if (ui.name.textContent !== c.name) ui.name.textContent = c.name;
@@ -652,8 +656,8 @@ function frameChat(c) {
   ui.av = avatar(c, '.s');
   ui.face = core.face(c.gid ?? c.peer, c.pv, !!c.gid);
   ui.text = null;
-  const ring = (video, i, t) => h('button.icon', { 'aria-label': t, title: t, onclick: () => calls.start(c, video) }, icon(i, 24));
-  const head = h('header', {}, h('button.icon.back', { 'aria-label': 'Back', onclick: () => openChat(null) }, icon('arrow_back')), h('button.hd', { title: c.peer ? 'Contact info' : 'Group info', onclick: () => more.openInfo(c) }, ui.av, h('div', {}, ui.name, ui.sub)), c.peer && c.peer !== st.me.id && !c.blk && [ring(true, 'videocam', 'Video call'), ring(false, 'call', 'Voice call')],
+  const ring = (video, i, t) => h('button.icon', { 'aria-label': t, title: t, onclick: () => (c.gid ? calls.startGroup(c, video) : calls.start(c, video)) }, icon(i, 24));
+  const head = h('header', {}, h('button.icon.back', { 'aria-label': 'Back', onclick: () => openChat(null) }, icon('arrow_back')), h('button.hd', { title: c.peer ? 'Contact info' : 'Group info', onclick: () => more.openInfo(c) }, ui.av, h('div', {}, ui.name, ui.sub)), c.peer && c.peer !== st.me.id && !c.blk && [ring(true, 'videocam', 'Video call'), ring(false, 'call', 'Voice call')], c.gid && !c.left && !core.closed(c) && [ring(true, 'videocam', 'Group video call'), ring(false, 'call', 'Group voice call')],
     !core.closed(c) && h('button.icon', { 'aria-label': 'Search in this chat', title: 'Search', onclick: () => more.openSearch(c) }, icon('search', 24)), h('button.icon', { 'aria-label': 'Chat options', title: 'Options', onclick: (e) => more.chatMenu(e.currentTarget, c) }, icon('more_vert', 24)));
   if (core.closed(c)) {
     ui.pane.replaceChildren(head, h('div.idle', {}, icon('smartphone', 46), h('h2', {}, 'Only on your phone'), h('p', {}, 'Sharing is stopped in this chat, so its messages stay on your phone.')));
@@ -747,7 +751,7 @@ function messages(c) {
     const have = bubbles.get(m.id);
     out.push(have?.sig === sig ? have.e : remember(m.id, bubble(c, m, first), sig));
   }
-  const on = c.peer && calls.inCall(c.peer);
+  const on = calls.inCall(c.peer ?? c.gid);
   if (on) {
     const k = `call${calls.current().id}${on}`;
     out.push(bubbles.get(k)?.e ?? remember(k, h('div.m.gap', {}, h('button.b.now', { onclick: calls.show }, h('span', {}, icon('call', 22)), h('span', {}, h('b', {}, calls.callName()), h('small', {}, `${on}. Click to return`))))));
@@ -1162,7 +1166,7 @@ addEventListener('keydown', (e) => {
 let gone = false; // this Esc has closed something already
 addEventListener('keydown', (e) => (gone = e.key === 'Escape' && !!(more.panel() || more.picking(st.chats.get(st.open)))), true);
 more.setup({
-  h, icon, avatar, toast, dialog, ask, menu, muted, why, short, cleanName, load, view, save, voice, thumb, size, shortDay, dayName, callWords, blockedOrHidden, thisComputer, logOut, help, alertsOn, goTo, again, COUNTRIES,
+  h, icon, avatar, toast, dialog, ask, menu, muted, why, short, cleanName, load, view, save, voice, thumb, size, shortDay, dayName, callWords, blockedOrHidden, thisComputer, logOut, help, alertsOn, goTo, again, COUNTRIES, drawCode,
   render, openChat,
   place: (e) => (ui.root.append(e), render()),
   backToList: () => ((deep = false), render()),
@@ -1173,7 +1177,7 @@ updates.setup({
   backToList: () => ((deep = false), render()),
 });
 calls.setup({
-  h, icon, avatar, toast, render, message: tellMe,
+  h, icon, avatar, toast, dialog, render, blockedOrHidden, message: tellMe,
   openChat: (id) => st.chats.has(id) && !st.chats.get(id).hide && (openChat(id), render()),
   /** The chat with this person. */
   open: async (peer) => {

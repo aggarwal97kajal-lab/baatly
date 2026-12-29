@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
@@ -204,7 +205,7 @@ class WebLink extends ChangeNotifier {
   static bool hidden(Chat c) => c.locked || c.vanishKeep != null || c.request;
   /// Sharing is stopped: a computer can't promise that, so its messages stay on the phone.
   static bool _closed(Chat c) => hidden(c) || c.noShare;
-  static bool _goes(Chat c) => c.isReal && !c.isNotes && !c.isBroadcast && !c.leaving;
+  static bool _goes(Chat c) => c.isReal && !c.isBroadcast && !c.leaving;
 
   static Map<String, dynamic>? wire(Message m) {
     if (m.leaving || m.media?['un'] != null || m.media?['sched'] != null || m.status == MsgStatus.sending && m.fromMe) return null;
@@ -340,6 +341,7 @@ class WebLink extends ChangeNotifier {
     if (!linked) return;
     unawaited(_flush());
     unawaited(_goOn());
+    unawaited(_savePeople());
   }
 
   /// I sent something from this phone ([silent]: an edit, a reaction, a delete…).
@@ -350,11 +352,34 @@ class WebLink extends ChangeNotifier {
     if (md is Map && md['once'] == true) {
       payload = {...payload, 'md': {'type': md['type'], 'once': true}};
     }
-    _tell({'k': 'out', 'id': id, if (c.groupId != null) 'g': c.groupId else 'u': c.peerId, 'p': payload, if (silent) 's': 1});
+    _tell({'k': 'out', 'id': id, if (c.groupId != null) 'g': c.groupId else 'u': c.isNotes ? _of : c.peerId, 'p': payload, if (silent) 's': 1});
   }
 
   /// A star given or taken here.
   void starred(Message m) => _tell({'k': 'star', 'm': [m.id], 'on': m.starred});
+
+  // ------------------------------------------------------------------ new contacts
+  bool _savingPeople = false;
+
+  /// People I added on a computer go into the phone book. Without the permission they wait until
+  /// BAATLY is open here, so that Android can ask.
+  Future<void> _savePeople([Map<String, dynamic>? one]) async {
+    final p = await SharedPreferences.getInstance(), k = _k('people');
+    if (one != null) await p.setStringList(k, [...?p.getStringList(k), jsonEncode(one)]);
+    if (_savingPeople) return;
+    _savingPeople = true;
+    try {
+      for (var l = p.getStringList(k) ?? const <String>[]; l.isNotEmpty; l = p.getStringList(k) ?? const []) {
+        final x = (jsonDecode(l.first) as Map).cast<String, dynamic>();
+        final ok = await ContactBook.instance.save('${x['name']}', '${x['phone']}', askFor: WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed);
+        if (ok == null) return _tell({'k': 'saved', 'n': x['name'], 'wait': 1});
+        await p.setStringList(k, (p.getStringList(k) ?? const []).skip(1).toList());
+        _tell({'k': 'saved', 'n': x['name'], 'ok': ok});
+      }
+    } finally {
+      _savingPeople = false;
+    }
+  }
 
   /// What I did with a chat, or in the settings, on a computer. Nothing here asks again: it did there.
   Future<void> does(Map<String, dynamic> x) async {
@@ -371,6 +396,11 @@ class WebLink extends ChangeNotifier {
         s.toggle(() => s.readReceipts = v == true);
       case 'priv':
         if (v is Map) s.applyPrivacyJson({...s.privacyJson(), ...v.cast<String, dynamic>()});
+      case 'contact':
+        if (v is! Map) return;
+        final n = '${v['name'] ?? ''}'.trim(), e = ContactBook.toE164('${v['phone'] ?? ''}');
+        if (n.isNotEmpty && n.length <= 80 && e != null) unawaited(_savePeople({'name': n, 'phone': e}).then((_) {}, onError: (_) {}));
+        return;
       case 'blk':
         final id = '${x['u'] ?? ''}';
         if (id.isNotEmpty) s.toggle(() => v == true ? ms.blockedIds.add(id) : ms.blockedIds.remove(id));

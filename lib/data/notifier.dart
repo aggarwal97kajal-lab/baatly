@@ -348,6 +348,28 @@ class Notifier {
     );
   }
 
+  /// The automatic backup stopped, because it would have replaced more chats than this phone has.
+  Future<void> showBackupWaits() async {
+    await init();
+    const text = 'Your Google Drive backup has more chats than this phone. Tap to choose which one to keep.';
+    await _plugin.show(
+      _idFor('backup'),
+      'Automatic backup paused',
+      text,
+      NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channel.id,
+          _channel.name,
+          channelDescription: _channel.description,
+          importance: Importance.high,
+          priority: Priority.high,
+          styleInformation: const BigTextStyleInformation(text),
+        ),
+      ),
+      payload: jsonEncode({'chat': 'backup'}),
+    );
+  }
+
   Future<void> showBirthday(String chatId, String name, String uid) async {
     await init();
     await _plugin.show(
@@ -1280,9 +1302,13 @@ class Notifier {
     if (call != null) {
       unawaited(stopRing());
       if (r.actionId == 'decline_call') {
-        if (call.startsWith('grp-')) return; // others may still be in it
+        // A group call goes on for the others: only my own devices stop ringing.
         try {
           await Api.instance.load();
+          if (call.startsWith('grp-')) {
+            await Api.instance.request('POST', '/v1/gcalls/$call/decline');
+            return;
+          }
           await Api.instance.request('POST', '/v1/calls/$call/signal', {'action': 'reject'});
         } catch (_) {}
         return;

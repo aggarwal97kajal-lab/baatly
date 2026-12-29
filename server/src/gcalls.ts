@@ -1,5 +1,5 @@
 import { shownNames } from './privacy';
-import { deliverMany, push, tellHub } from './chat';
+import { deliverMany, hubPush, push, tellHub } from './chat';
 import { notify, pushConfigured } from './fcm';
 import { enqueue } from './jobs';
 import { addable } from './groups';
@@ -122,9 +122,11 @@ async function voiceRoute(c: Ctx, me: Me, m: string): Promise<Response | null> {
   return json({ callId: id, existing: false });
 }
 
-export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Promise<Response | null> {
+export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string, web: string | null = null): Promise<Response | null> {
   const env = c.env;
   const t = now();
+  // Which of my devices this is, as with calls between two.
+  const dev = web ?? 'phone';
   const bg = (x: Promise<unknown>) => (c.later ? c.later(x) : x.catch(() => {}));
 
   // "Add person" on a 1:1 call: a small call between chosen people, no group needed.
@@ -169,7 +171,7 @@ export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Prom
   if (p === '/v1/voice') return voiceRoute(c, me, m);
 
   if (m === 'POST' && p === '/v1/gcalls') {
-    const b = await readJson<{ groupId: string; callId: string; video?: boolean }>(c.req);
+    const b = await readJson<{ groupId: string; callId: string; video?: boolean; people?: string[] }>(c.req);
     const gid = String(b.groupId ?? '');
     const members = await groupMembers(env, gid);
     if (!members.includes(me.id)) throw new HttpError(404, 'GROUP_NOT_FOUND');
@@ -182,7 +184,9 @@ export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Prom
     if (!id.startsWith('grp-')) throw new HttpError(400, 'BAD_CALL');
     await env.DB.prepare('INSERT INTO group_calls (id, group_id, creator, video, created_at) VALUES (?,?,?,?,?)').bind(id, gid, me.id, b.video ? 1 : 0, t).run();
     const g = await env.DB.prepare('SELECT name FROM groups WHERE id = ?').bind(gid).first<{ name: string }>();
-    const others = members.filter((u) => u !== me.id);
+    // Only the ones who were chosen ring; without a choice, everyone.
+    const chosen = Array.isArray(b.people) && b.people.length ? new Set(b.people.map(String)) : null;
+    const others = members.filter((u) => u !== me.id && (!chosen || chosen.has(u)));
     const names = await shownNames(env, me, gid);
     bg(
       Promise.all(
@@ -206,13 +210,21 @@ export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Prom
     return json({ callId: id, video: !!b.video, existing: false });
   }
 
-  const g = p.match(/^\/v1\/gcalls\/(grp-[\w-]+)(\/(join|leave|signal|alive))?$/);
+  const g = p.match(/^\/v1\/gcalls\/(grp-[\w-]+)(\/(join|leave|signal|alive|add|decline))?$/);
   if (!g) return null;
   const call = await env.DB.prepare('SELECT * FROM group_calls WHERE id = ?').bind(g[1]).first<Row>();
   if (!call) throw new HttpError(404, 'CALL_NOT_FOUND');
-  const members = await groupMembers(env, call.group_id);
+  const group = await groupMembers(env, call.group_id);
+  // Someone from outside the group who was added to the call itself.
+  const extra = /^(adhoc|dm):/.test(call.group_id) ? [] : (await env.DB.prepare('SELECT user_id FROM adhoc_call_members WHERE call_id = ?').bind(call.id).all<{ user_id: string }>()).results.map((x) => x.user_id);
+  const members = [...new Set([...group, ...extra])];
   if (!members.includes(me.id)) throw new HttpError(404, 'CALL_NOT_FOUND');
   const action = g[3];
+  /** Stops the ringing on my other devices, or takes the call away from them. */
+  const taken = async (how: 'answer' | 'reject') => {
+    await hubPush(env, me.id, { type: 'gcall', action: 'taken', callId: call.id, by: web ? 'web' : 'phone', how }, web ? undefined : 'web', web ? { but: web } : undefined);
+    if (web && pushConfigured(env)) await notify(env, me.id, '', '', { type: 'call_taken', callId: call.id, how }).catch(() => []);
+  };
 
   if (m === 'GET' && !action) {
     return json({ call: { id: call.id, groupId: call.group_id, video: call.video === 1, ended: call.ended_at != null, creator: call.creator, people: await inCall(env, call.id) } });
@@ -227,12 +239,13 @@ export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Prom
       if (call.group_id.startsWith('dm:') && !(await addable(env, members.filter((u) => u !== me.id), me.id)).length) throw new HttpError(403, 'CANT_CALL', "Couldn't join this voice chat.");
     } else if (people.length >= MAX_IN_CALL) throw new HttpError(409, 'CALL_FULL', `Group calls can have up to ${MAX_IN_CALL} people.`);
     await env.DB.prepare(
-      'INSERT INTO group_call_members (call_id, user_id, joined_at, seen_at) VALUES (?,?,?,?) ON CONFLICT(call_id, user_id) DO UPDATE SET joined_at = excluded.joined_at, seen_at = excluded.seen_at, left_at = NULL',
+      'INSERT INTO group_call_members (call_id, user_id, joined_at, seen_at, dev) VALUES (?,?,?,?,?) ON CONFLICT(call_id, user_id) DO UPDATE SET joined_at = excluded.joined_at, seen_at = excluded.seen_at, dev = excluded.dev, left_at = NULL',
     )
-      .bind(call.id, me.id, t, beats ? t : null)
+      .bind(call.id, me.id, t, beats ? t : null, dev)
       .run();
     bg(Promise.all(people.map((u) => push(env, u, { type: 'gcall', action: 'joined', callId: call.id, from: me.id }))));
     if (call.voice) bg(tellVoice(env, call, members));
+    else bg(taken('answer'));
     return json({ people, video: call.video === 1, groupId: call.group_id });
   }
 
@@ -244,11 +257,49 @@ export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Prom
   }
 
   if (m === 'POST' && action === 'alive') {
-    const here = await env.DB.prepare('UPDATE group_call_members SET seen_at = ? WHERE call_id = ? AND user_id = ? AND left_at IS NULL RETURNING user_id').bind(t, call.id, me.id).first();
+    const here = await env.DB.prepare('UPDATE group_call_members SET seen_at = ?1 WHERE call_id = ?2 AND user_id = ?3 AND left_at IS NULL AND COALESCE(dev, ?4) = ?4 RETURNING user_id').bind(t, call.id, me.id, dev).first();
     return json({ ended: call.ended_at != null || !here, people: (await inCall(env, call.id)).filter((u) => u !== me.id) });
   }
 
+  // Someone in the call brings in others: they ring, everything else goes on.
+  if (m === 'POST' && action === 'add') {
+    const b = await readJson<{ people: string[] }>(c.req);
+    const here = await inCall(env, call.id);
+    if (call.ended_at || call.voice || !here.includes(me.id)) throw new HttpError(409, 'NOT_IN_CALL', "You're not in this call any more.");
+    const wanted = [...new Set((Array.isArray(b.people) ? b.people : []).map(String))].filter((u) => !here.includes(u));
+    if (!wanted.length) throw new HttpError(400, 'BAD_CALL');
+    if (here.length + wanted.length > MAX_IN_CALL) throw new HttpError(409, 'CALL_FULL', `Group calls can have up to ${MAX_IN_CALL} people.`);
+    await limit(env, 'gcall', me.id, 20, 600);
+    const inside = new Set(group);
+    const ok = new Set(await addable(env, wanted, me.id));
+    const people = wanted.filter((u) => ok.has(u));
+    if (!people.length) throw new HttpError(403, 'CANT_CALL', "Couldn't add this person to the call.");
+    const out = people.filter((u) => !inside.has(u));
+    if (out.length) await env.DB.batch(out.map((u) => env.DB.prepare('INSERT OR IGNORE INTO adhoc_call_members (call_id, user_id) VALUES (?,?)').bind(call.id, u)));
+    const names = await shownNames(env, me);
+    bg(
+      Promise.all(
+        people.map(async (u) => {
+          const gid = inside.has(u) ? call.group_id : `adhoc:${call.id}`, name = names(u);
+          const live = await push(env, u, { type: 'gcall', action: 'ring', callId: call.id, groupId: gid, from: me.id, video: call.video === 1, name });
+          if (pushConfigured(env)) await notify(env, u, name, call.video ? 'Group video call' : 'Group voice call', { type: 'call', callId: call.id, from: me.id, group: gid, video: call.video ? '1' : '0', live: String(live) }).catch(() => []);
+        }),
+      ),
+    );
+    return json({ people });
+  }
+
+  if (m === 'POST' && action === 'decline') {
+    const here = await inCall(env, call.id);
+    if (here.includes(me.id)) return json({ ok: true, elsewhere: true });
+    bg(Promise.all([taken('reject'), ...here.map((u) => push(env, u, { type: 'gcall', action: 'declined', callId: call.id, from: me.id }))]));
+    return json({ ok: true });
+  }
+
   if (m === 'POST' && action === 'leave') {
+    // My other device has the call now: this one has nothing to end.
+    const mine = await env.DB.prepare('SELECT dev FROM group_call_members WHERE call_id = ? AND user_id = ? AND left_at IS NULL').bind(call.id, me.id).first<{ dev: string | null }>();
+    if (mine?.dev && mine.dev !== dev) return json({ ok: true, elsewhere: true });
     await env.DB.prepare('UPDATE group_call_members SET left_at = ? WHERE call_id = ? AND user_id = ?').bind(t, call.id, me.id).run();
     const people = await inCall(env, call.id);
     if (people.length === 0 && !call.ended_at) await env.DB.prepare('UPDATE group_calls SET ended_at = ? WHERE id = ?').bind(t, call.id).run();
@@ -267,7 +318,7 @@ export async function groupCallRoute(c: Ctx, me: Me, m: string, p: string): Prom
     const to = String(b.to ?? '');
     const kind = String(b.kind ?? '');
     const data = String(b.data ?? '');
-    if (!['offer', 'answer', 'hold'].includes(kind) || data.length > 60_000) throw new HttpError(400, 'BAD_SIGNAL');
+    if (!['offer', 'answer', 'hold', 'state', 'react'].includes(kind) || (kind === 'react' && data.length > 16) || data.length > 60_000) throw new HttpError(400, 'BAD_SIGNAL');
     if (!members.includes(to)) throw new HttpError(404, 'USER_NOT_FOUND');
     await push(env, to, { type: 'gcall', action: kind, callId: call.id, from: me.id, data });
     return json({ ok: true });

@@ -13,6 +13,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/common.dart';
 import '../chat/chat_screen.dart';
 import 'add_to_call.dart';
+import 'reactions.dart';
 
 /// Full-screen voice / video call, laid out like WhatsApp.
 class CallScreen extends StatefulWidget {
@@ -25,6 +26,8 @@ class CallScreen extends StatefulWidget {
 
 class _CallScreenState extends State<CallScreen> {
   bool _controls = true;
+  /// The row of emoji is open.
+  bool _bar = false;
   Offset? _selfPos;
   bool _swap = false;
   bool _encNote = true;
@@ -68,6 +71,7 @@ class _CallScreenState extends State<CallScreen> {
       builder: (sh) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const SizedBox(height: 8),
+          if (s.state == CallState.connected) _sheetItem(sh, Icons.add_reaction_outlined, 'React', () => setState(() => _bar = true)),
           if (s.video && s.local?.getVideoTracks().isNotEmpty == true)
             _sheetItem(sh, Icons.cameraswitch_rounded, 'Flip camera', cs.switchCamera),
           _sheetItem(sh, s.speaker ? Icons.phone_in_talk_rounded : Icons.volume_up_rounded, s.speaker ? 'Use phone earpiece' : 'Use speaker',
@@ -174,6 +178,17 @@ class _CallScreenState extends State<CallScreen> {
             backgroundColor: const Color(0xFF120E0C),
             body: Stack(children: [
               Positioned.fill(child: videoLayout ? _video(hasLocalVideo) : _voice()),
+              Positioned.fill(child: FlyingEmoji(stream: s.reactions.stream, size: 46)),
+              if (_bar && s.state == CallState.connected)
+                Positioned(
+                  left: 14,
+                  right: 14,
+                  bottom: MediaQuery.of(context).padding.bottom + (videoLayout ? 104 : 262),
+                  child: Row(children: [
+                    Expanded(child: ReactionBar(onPick: cs.react)),
+                    IconButton(tooltip: 'Close', onPressed: () => setState(() => _bar = false), icon: const Icon(Icons.close_rounded, color: Colors.white)),
+                  ]),
+                ),
               if (s.sharing)
                 Positioned(
                   left: 12,
@@ -393,6 +408,14 @@ class _CallScreenState extends State<CallScreen> {
                   decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xA6000000), Color(0x00000000)])),
                   child: Column(children: [
                     _topBar(overVideo: true),
+                    if (s.state == CallState.connected)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 10, 16, 0),
+                          child: RoundIconButton(tooltip: 'React', onPhoto: true, icon: Icons.add_reaction_outlined, onTap: () => setState(() => _bar = !_bar)),
+                        ),
+                      ),
                     if (hasLocalVideo)
                       Align(
                         alignment: Alignment.centerRight,

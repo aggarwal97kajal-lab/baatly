@@ -135,12 +135,22 @@ class _ChatBackupScreenState extends State<ChatBackupScreen> {
   }
 
   Future<void> _backup() async {
-    final ok = await b.backup();
+    var ok = await b.backup();
+    if (!ok && b.clash != null && mounted) {
+      switch (await askBackupClash(context, b.clash!)) {
+        case true:
+          return _restore(first: true);
+        case false:
+          ok = await b.backup(replace: true);
+        case null:
+          return;
+      }
+    }
     if (ok && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Backup complete')));
     _err();
   }
 
-  Future<void> _restore() async {
+  Future<void> _restore({bool first = false}) async {
     final info = await b.remoteInfo(interactive: true);
     if (!mounted) return;
     if (info == null) {
@@ -151,7 +161,7 @@ class _ChatBackupScreenState extends State<ChatBackupScreen> {
     if (info.encrypted) {
       pw = await _askPassword(title: 'Enter backup password', confirm: false);
       if (pw == null) return;
-    } else {
+    } else if (!first) {
       final ok = await showDialog<bool>(
         context: context,
         builder: (d) => AlertDialog(
@@ -265,6 +275,7 @@ class _ChatBackupScreenState extends State<ChatBackupScreen> {
           ],
         ),
         body: ListView(children: [
+          if (b.waiting && !b.busy) BackupWaits(onChoose: _backup),
           if (b.outOfStorage || (b.error != null && !b.busy))
             Container(
               margin: const EdgeInsets.fromLTRB(14, 12, 14, 4),
@@ -534,6 +545,72 @@ class ChatHistoryScreen extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Backing up would throw away chats. True: bring those back first. False: replace them. Null: neither.
+Future<bool?> askBackupClash(BuildContext context, BackupClash c) => showDialog<bool>(
+      context: context,
+      builder: (d) {
+        final bc = d.bc;
+        String count(int n) => n == 1 ? '1 message' : '${n.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},')} messages';
+        Widget side(IconData i, String where, String what, String? more, {bool keep = false}) => Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(color: keep ? const Color(0x262E7D55) : bc.raised, borderRadius: BorderRadius.circular(20)),
+              child: Row(children: [
+                Icon(i, color: keep ? const Color(0xFF2E7D55) : bc.muted),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(where, style: TextStyle(fontSize: 13.5, color: bc.muted)),
+                    Text(what, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: bc.text)),
+                    if (more != null) Text(more, style: TextStyle(fontSize: 13.5, color: bc.muted)),
+                  ]),
+                ),
+              ]),
+            );
+        return AlertDialog(
+          title: const Text('Replace your backup?'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(c.messages == null ? 'This backup was made before BAATLY was set up on this phone. Replacing it deletes it for good.' : 'Your backup has more chats than this phone. Replacing it deletes them for good.', style: TextStyle(color: bc.muted, height: 1.4)),
+              const SizedBox(height: 6),
+              side(Icons.cloud_done_rounded, 'In Google Drive', c.messages == null ? _when(c.at) : count(c.messages!), c.messages == null ? _size(c.size) : '${_when(c.at)}, ${_size(c.size)}', keep: true),
+              side(Icons.smartphone_rounded, 'On this phone', count(c.here), null),
+              const SizedBox(height: 18),
+              SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Restore old chats first'))),
+              const SizedBox(height: 6),
+              Row(children: [
+                Expanded(child: TextButton(style: TextButton.styleFrom(foregroundColor: Theme.of(d).colorScheme.error), onPressed: () => Navigator.pop(d, false), child: const Text('Replace it'))),
+                Expanded(child: TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel'))),
+              ]),
+            ]),
+          ),
+        );
+      },
+    );
+
+/// On the backup page while the automatic backup waits for an answer.
+class BackupWaits extends StatelessWidget {
+  final VoidCallback onChoose;
+  const BackupWaits({super.key, required this.onChoose});
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+        padding: const EdgeInsets.fromLTRB(16, 14, 10, 8),
+        decoration: BoxDecoration(color: context.bc.raised, borderRadius: BorderRadius.circular(20)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.pause_circle_filled_rounded, color: context.primary),
+            const SizedBox(width: 11),
+            Expanded(child: Text('Automatic backup paused', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: context.bc.text))),
+          ]),
+          const SizedBox(height: 6),
+          Text('Your Google Drive backup has more chats than this phone. Choose which one to keep.', style: TextStyle(color: context.bc.muted, height: 1.4)),
+          Align(alignment: Alignment.centerRight, child: TextButton(onPressed: onChoose, child: const Text('Choose'))),
+        ]),
+      );
 }
 
 /// Right after logging in on a fresh install: offer to restore chats from

@@ -1,4 +1,5 @@
 import * as core from './core.js';
+import * as G from './gcall.js';
 
 // Voice and video calls with one person, spoken the way the phone app speaks (lib/data/calls.dart):
 // one offer with all its routes, an answer at once with its routes after it, and numbered offers later on.
@@ -12,7 +13,7 @@ const BUSY = 'You are already on a call';
 
 // ------------------------------------------------------------------ the server
 let ice = null, iceAt = 0;
-async function routes() {
+export async function routes() {
   if (ice && Date.now() - iceAt < 3600_000) return ice;
   try {
     ice = (await api('GET', '/v1/calls/ice')).iceServers;
@@ -28,11 +29,12 @@ const tell = (s, action, data) => signal(s, action, data).catch(() => {});
 // ------------------------------------------------------------------ sound and picture
 const devices = () => navigator.mediaDevices;
 const CAMERA = { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' };
-const noMic = (e) => (e?.name === 'NotAllowedError' ? 'Allow the microphone for this page, then try again.' : e?.name === 'NotFoundError' ? 'No microphone found on this computer.' : "Couldn't use the microphone. Is another app using it?");
-async function hear(s) {
+const SMALL = { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: 'user' }; // to three others at once
+export const noMic = (e) => (e?.name === 'NotAllowedError' ? 'Allow the microphone for this page, then try again.' : e?.name === 'NotFoundError' ? 'No microphone found on this computer.' : "Couldn't use the microphone. Is another app using it?");
+export async function hear(s) {
   if (s.video) {
     try {
-      return (s.local = await devices().getUserMedia({ audio: true, video: CAMERA }));
+      return (s.local = await devices().getUserMedia({ audio: true, video: s.group ? SMALL : CAMERA }));
     } catch {
       s.noCam = true; // busy, refused or none: with sound only
     }
@@ -82,7 +84,7 @@ function broken(s) {
 }
 
 /** The whole of what we offer in one piece: a relay route is enough, a direct one gets a second more. */
-async function gathered(pc) {
+export async function gathered(pc) {
   await new Promise((ok) => {
     const most = setTimeout(ok, 3000);
     let soon;
@@ -107,8 +109,33 @@ async function offerAgain(s) {
 }
 
 // ------------------------------------------------------------------ calling
-const fresh = (x) => (desk?.inCall(true), cur = { far: new MediaStream(), seen: new MediaStream(), early: [], at: Date.now(), ...x });
+export const fresh = (x) => (desk?.inCall(true), cur = { far: new MediaStream(), seen: new MediaStream(), early: [], at: Date.now(), ...x });
 
+/** From one call into another with the same people: nobody hears it end. */
+export function swap(next) {
+  const s = cur;
+  if (!s.out || s.placed) tell(s, 'end');
+  s.state = 'ended';
+  clearTimeout(s.timer);
+  clearInterval(s.mend);
+  tone();
+  quiet(s);
+  s.pc?.close();
+  clear();
+  return next();
+}
+export const say = (t) => ui.toast(t);
+/** The desktop app shows it in its small window while I'm elsewhere. */
+export const aside = () => desk && !core.inView() && pop();
+/** Who in this group should ring? */
+export function startGroup(c, video) {
+  if (cur) return ui.toast(BUSY);
+  if (!st.online) return ui.toast("You're offline. Check your internet.");
+  const ids = (c.mem ?? []).filter((x) => x !== st.me.id), most = G.MOST - 1;
+  if (!ids.length) return ui.toast('Nobody else is in this group.');
+  const x = G.chooser(ui, { ids, most, ok: 'Start call', on: ids.length <= most ? ids : [], close: () => d.close(), done: (l) => (d.close(), G.start(c, video, l)) });
+  const d = ui.dialog(ui.h('h2', {}, `Group ${video ? 'video' : 'voice'} call`), ui.h('p', {}, `Choose up to ${most} people. `, x.count), ...x.parts.filter(Boolean));
+}
 export async function start(c, video) {
   if (cur) return ui.toast(BUSY);
   if (!st.online) return ui.toast("You're offline. Check your internet.");
@@ -140,6 +167,14 @@ export async function start(c, video) {
   }
 }
 
+/** Rings here: a call for a group. */
+export function ringNow(s) {
+  build();
+  draw();
+  tone('ring');
+  s.timer = setTimeout(() => s.state === 'incoming' && over(s, 'Missed call', true), 45_000);
+  if (!core.inView()) desk ? pop() : alertNow(s);
+}
 function incoming(x) {
   const c = core.chatOf(x.from);
   const s = fresh({ id: x.id, peer: x.from, name: core.nameOf(x.from), secret: !!c?.hide, out: false, video: x.video, offer: x.offer, state: 'incoming' });
@@ -176,6 +211,7 @@ export async function accept() {
   }
   if (cur !== s) return quiet(s);
   clearTimeout(s.timer);
+  if (s.group) return G.join(s).catch((e) => cur === s && over(s, e instanceof core.ApiError ? e.message : "Couldn't join the call"));
   try {
     const { sdp, type } = JSON.parse(s.offer);
     await connect(s);
@@ -200,7 +236,7 @@ export async function accept() {
 export function decline() {
   const s = cur;
   if (s?.state !== 'incoming') return;
-  tell(s, 'reject');
+  s.group ? G.no(s) : tell(s, 'reject');
   over(s, 'Declined');
 }
 
@@ -208,14 +244,15 @@ export function hangUp(why = 'Call ended') {
   const s = cur;
   if (!s || s.state === 'ended') return;
   if (s.state === 'incoming') return decline();
-  if (!s.out || s.placed) tell(s, 'end');
+  if (s.group) G.leave(s);
+  else if (!s.out || s.placed) tell(s, 'end');
   over(s, why);
 }
-function quiet(s) {
+export function quiet(s) {
   for (const m of [s.local, s.screen]) m?.getTracks().forEach((t) => ((t.onended = null), t.stop()));
 }
 /** Nothing of it goes on, and nobody has to be told. */
-function over(s, why, missed) {
+export function over(s, why, missed) {
   if (cur !== s || s.state === 'ended') return;
   s.state = 'ended';
   s.end = why;
@@ -225,6 +262,7 @@ function over(s, why, missed) {
   unalert();
   quiet(s);
   s.pc?.close();
+  if (s.group) G.close(s);
   if (missed) alertNow(s, true);
   draw();
   ui.render();
@@ -241,7 +279,8 @@ function over(s, why, missed) {
 export function drop() {
   const s = cur;
   if (!s) return;
-  if (s.state !== 'incoming') tell(s, 'end');
+  if (s.group) G.leave(s);
+  else if (s.state !== 'incoming') tell(s, 'end');
   over(s, 'Call ended');
   cur = null;
   clear();
@@ -249,7 +288,9 @@ export function drop() {
 
 // ------------------------------------------------------------------ what the server says
 async function onEvent(ev) {
+  if (ev.type === 'gcall') return G.onEvent(ev);
   const { action, callId } = ev, s = cur;
+  if (s?.group && action !== 'offer') return;
   if (action === 'offer') {
     if (s?.id === callId) return;
     if (s && s.state !== 'ended') return void api('POST', `/v1/calls/${callId}/signal`, { action: 'busy' }).catch(() => {});
@@ -308,6 +349,9 @@ async function onEvent(ev) {
       draw();
       play();
       break;
+    case 'react':
+      fly(String(ev.data ?? '').slice(0, 16), s.peer);
+      break;
     case 'hold':
       s.held = ev.data === 'on';
       draw();
@@ -326,7 +370,8 @@ async function onEvent(ev) {
 async function onBack() {
   try {
     const s = cur;
-    if (s && s.state !== 'ended') {
+    if (s?.group) await G.alive(s);
+    else if (s && s.state !== 'ended') {
       if (s.out && !s.placed) return;
       const { status } = (await api('GET', `/v1/calls/${s.id}`)).call;
       if (cur === s && !['ringing', 'answered'].includes(status)) over(s, 'Call ended', s.state === 'incoming' && status === 'missed');
@@ -342,31 +387,34 @@ async function onBack() {
 function mute() {
   cur.muted = !cur.muted;
   cur.local?.getAudioTracks().forEach((t) => (t.enabled = !cur.muted));
+  if (cur.group) G.tellState(cur);
   draw();
 }
 /** A picture of mine into the call: over the one that is there, or as something new they must agree to. */
 async function put(s, track) {
+  if (s.group) return G.show(s);
   if (s.vs) return s.vs.replaceTrack(track);
   if (!track) return;
   s.vs = s.pc.addTrack(track, s.local);
   await offerAgain(s);
 }
+const cam = (s, what) => s.group || tell(s, 'cam', what);
 async function camera() {
   const s = cur, t = camOf(s);
-  if (!['connected', 'ringing', 'calling'].includes(s.state) || !s.pc || s.busy) return;
+  if (!['connected', 'ringing', 'calling'].includes(s.state) || !(s.pc || s.group) || s.busy) return;
   s.busy = true;
   try {
     if (t) {
       t.stop(); // the light on the laptop goes off too
       s.local.removeTrack(t);
-      if (!s.screen) await put(s, null), tell(s, 'cam', 'off');
+      if (!s.screen) await put(s, null), cam(s, 'off');
     } else {
       if (s.state !== 'connected') return ui.toast('You can turn the camera on when they answer.');
-      const cam = (await devices().getUserMedia({ video: CAMERA })).getVideoTracks()[0];
-      if (cur !== s || s.state === 'ended') return cam.stop();
-      s.local.addTrack(cam);
+      const t2 = (await devices().getUserMedia({ video: s.group ? SMALL : CAMERA })).getVideoTracks()[0];
+      if (cur !== s || s.state === 'ended') return t2.stop();
+      s.local.addTrack(t2);
       s.video = true;
-      if (!s.screen) await put(s, cam), tell(s, 'cam', 'on');
+      if (!s.screen) await put(s, t2), cam(s, 'on');
     }
   } catch (e) {
     ui.toast(e?.name === 'NotAllowedError' ? 'Allow the camera for this page, then try again.' : "Couldn't use the camera.");
@@ -388,7 +436,7 @@ async function share() {
     const t = m.getVideoTracks()[0];
     t.onended = () => unshare(s);
     await put(s, t);
-    tell(s, 'cam', 'screen');
+    cam(s, 'screen');
   } catch (e) {
     if (e?.name !== 'NotAllowedError') ui.toast("Couldn't share the screen.");
   } finally {
@@ -402,7 +450,7 @@ async function unshare(s) {
   s.screen = null;
   if (cur !== s || s.state === 'ended') return;
   await put(s, camOf(s)).catch(() => {});
-  tell(s, 'cam', camOf(s) ? 'on' : 'off');
+  cam(s, camOf(s) ? 'on' : 'off');
   draw();
 }
 
@@ -412,18 +460,22 @@ const clockOf = (s) => {
   const n = Math.max(0, Math.floor((Date.now() - s.since) / 1000)), p = (x) => String(x).padStart(2, '0');
   return n >= 3600 ? `${Math.floor(n / 3600)}:${p(Math.floor(n / 60) % 60)}:${p(n % 60)}` : `${Math.floor(n / 60)}:${p(n % 60)}`;
 };
-const kind = (s) => (s.share ? 'Wants to show you their screen' : `Incoming ${s.video ? 'video' : 'voice'} call`);
+const kind = (s) => (s.group ? `Incoming group ${s.video ? 'video' : 'voice'} call` : s.share ? 'Wants to show you their screen' : `Incoming ${s.video ? 'video' : 'voice'} call`);
 const state = (s) =>
   ({ calling: 'Calling…', ringing: 'Ringing…', incoming: kind(s), connecting: 'Connecting…', ended: s.end })[s.state] ??
   (s.lost ? 'Reconnecting…' : s.held ? 'On hold' : `${s.muted ? 'You are muted, ' : ''}${clockOf(s)}`);
-export const inCall = (id) => cur && cur.peer === id && !['incoming', 'ended'].includes(cur.state) && (cur.state === 'connected' ? 'In call' : 'Calling');
-export const callName = () => (cur?.video ? 'Video call' : 'Voice call');
+export const inCall = (id) => cur && id && (cur.group ? cur.gid : cur.peer) === id && !['incoming', 'ended'].includes(cur.state) && (cur.state === 'connected' ? 'In call' : 'Calling');
+export const callName = () => `${cur?.group ? 'Group ' : ''}${cur?.video ? 'video' : 'voice'} call`.replace(/^./, (x) => x.toUpperCase());
 
-function build() {
+export function build() {
   clear();
   const { h, icon } = ui, s = cur;
   const b = (name, i, f, cls = '') => (el[name] = h('button.cb' + cls, { onclick: f }, icon(i, 23)));
   el = {};
+  el.sounds = h('div', { hidden: true });
+  el.grid = h('div.seats', {});
+  el.flies = h('i.flies', {});
+  el.bar = h('div.emos', { hidden: true }, G.EMOJI.map((e) => h('button', { 'aria-label': `Send ${e}`, onclick: () => react(e) }, e)));
   el.far = h('video', { autoplay: true, playsinline: true });
   el.near = h('video.near', { autoplay: true, playsinline: true });
   el.far.className = 'far';
@@ -440,33 +492,42 @@ function build() {
   el.top = h('div.ctop', {}, el.av, h('div', {}, el.name, el.state), el.big, el.pop);
   const word = (name, i, t, f, cls) => (el[name] = h('button.cw' + cls, { onclick: f }, icon(i, 22), t));
   el.ask = h('div.cdo.ask', {}, word('no', 'call_end', 'Decline', decline, '.bad'), word('yes', s.video ? 'videocam' : 'call', 'Accept', accept, '.ok'));
-  el.run = h('div.cdo', {}, b('mic', 'mic', mute), b('cam', 'videocam', camera), h('i.gap'), b('scr', 'screen_share', share), b('msg', 'chat', () => (pip && window.focus(), (look = 'small'), draw(), ui.open(s.peer))), b('end', 'call_end', () => hangUp(), '.bad'));
+  el.run = h('div.cdo', {}, b('mic', 'mic', mute), b('cam', 'videocam', camera), h('i.gap'), b('emo', 'add_reaction', () => ((el.bar.hidden = !el.bar.hidden), draw())), b('add', 'person_add', bring), b('scr', 'screen_share', share), b('msg', 'chat', () => (pip && window.focus(), (look = 'small'), draw(), s.group ? ui.openChat(core.chatOfGroup(s.gid)?.id) : ui.open(s.peer))), b('end', 'call_end', () => hangUp(), '.bad'));
   el.msg.setAttribute('aria-label', (el.msg.title = 'Message'));
   el.end.setAttribute('aria-label', (el.end.title = 'End call'));
-  root = h('section.call', { role: 'dialog', 'aria-label': `Call with ${s.name}` }, el.far, el.near, el.top, el.why, el.ask, el.run);
+  root = h('section.call' + (s.group ? '.grp' : ''), { role: 'dialog', 'aria-label': `Call with ${s.name}` }, s.group ? null : [el.far, el.near], el.top, el.why, s.group && el.grid, el.ask, el.flies, el.bar, el.run);
   drag(root);
-  document.body.append(root, el.sound);
+  document.body.append(root, el.sound, el.sounds);
   clearInterval(ticking);
   ticking = setInterval(() => cur?.state === 'connected' && (el.state.textContent = state(cur)), 1000);
 }
-function clear() {
+/** Something to hear one of the others with: it stays in the page. */
+export const sound = () => {
+  const a = ui.h('audio', { autoplay: true });
+  el.sounds.append(a);
+  return a;
+};
+export function clear() {
   clearInterval(ticking);
   pip?.close();
   pip = null;
   root?.remove();
   el.sound?.remove();
+  el.sounds?.remove();
   root = null;
   look = null;
 }
 export function draw() {
   const s = cur;
   if (!s || !root) return;
-  const { icon } = ui, cam = camOf(s), theirs = s.remoteVideo && s.state === 'connected';
+  const { icon } = ui, cam = camOf(s), G4 = s.group && !['incoming', 'ended'].includes(s.state), theirs = s.remoteVideo && s.state === 'connected';
   root.dataset.state = s.state;
-  root.dataset.look = pip ? 'pip' : s.state === 'incoming' ? 'ask' : s.state === 'ended' && !s.since ? 'small' : look ?? (s.video || theirs ? 'big' : 'small');
-  root.classList.toggle('pic', theirs || (!!cam && !theirs && s.state !== 'incoming'));
-  const c = s.secret ? null : core.chatOf(s.peer), face = c ? core.face(c.peer, c.pv) : null;
-  if (el.face !== `${face}${s.name}`) (el.face = `${face}${s.name}`), el.av.replaceWith((el.av = ui.avatar(s.secret ? { initials: '•' } : c ?? { id: s.peer, initials: s.name.slice(0, 1).toUpperCase() })));
+  root.dataset.look = pip ? 'pip' : s.state === 'incoming' ? 'ask' : s.state === 'ended' && !s.since ? 'small' : look ?? (s.group || s.video || theirs ? 'big' : 'small');
+  root.classList.toggle('pic', G4 || theirs || (!!cam && !theirs && s.state !== 'incoming'));
+  if (s.group) el.grid.hidden = !G4;
+  if (G4) G.tiles(s, el.grid, ui);
+  const c = s.secret ? null : s.group ? core.chatOfGroup(s.gid) : core.chatOf(s.peer), face = c ? core.face(c.gid ?? c.peer, c.pv, !!c.gid) : null;
+  if (el.face !== `${face}${s.name}`) (el.face = `${face}${s.name}`), el.av.replaceWith((el.av = ui.avatar(s.secret ? { initials: '•' } : c ?? { id: s.peer ?? s.id, color: 4, initials: s.name.slice(0, 1).toUpperCase() })));
   el.name.textContent = s.secret ? 'Locked chat' : s.name;
   el.state.textContent = state(s);
   el.why.hidden = !(s.why && s.state === 'incoming');
@@ -486,8 +547,16 @@ export function draw() {
   say(el.mic, s.muted ? 'mic_off' : 'mic', s.muted ? 'Unmute' : 'Mute', !!s.muted);
   say(el.cam, cam ? 'videocam' : 'videocam_off', cam ? 'Turn camera off' : 'Turn camera on', false);
   say(el.scr, s.screen ? 'stop_screen_share' : 'screen_share', s.screen ? 'Stop sharing' : 'Share screen', !!s.screen);
-  el.scr.hidden = !devices()?.getDisplayMedia;
+  el.scr.hidden = !devices()?.getDisplayMedia || (s.group && !s.video);
+  el.cam.hidden = s.group && !s.video; // the phones offer no picture in a voice call
+  el.msg.hidden = s.group && !s.gid;
+  el.emo.disabled = el.add.disabled = s.state !== 'connected';
+  say(el.emo, 'add_reaction', 'React', !el.bar.hidden);
+  say(el.add, 'person_add', 'Add people', !!el.side);
+  if (s.state !== 'connected') el.bar.hidden = true;
+  if (el.side && (root.dataset.look !== 'big' || s.state !== 'connected')) bring();
   el.scr.disabled = s.state !== 'connected';
+  if (s.group) return;
   // Theirs fills the window; until it is there, mine does.
   const mine = cam ? s.mineNow === cam ? el.keep : ((s.mineNow = cam), (el.keep = new MediaStream([cam]))) : null;
   const set = (v, m) => v.srcObject !== m && (v.srcObject = m);
@@ -499,9 +568,48 @@ export function draw() {
   el.near.hidden = !(theirs && mine);
   set(el.sound, s.far);
 }
+function react(e) {
+  const s = cur;
+  if (s?.state !== 'connected') return;
+  s.group ? G.react(s, e) : tell(s, 'react', e);
+  fly(e, 'me');
+}
+/** An emoji rises over whoever sent it. */
+export function fly(e, who) {
+  if (!e || !root) return;
+  const box = cur?.group ? cur.tiles?.get(who)?.e.querySelector('.flies') : el.flies;
+  if (!box || box.children.length > 12) return;
+  const x = ui.h('span', {}, e);
+  x.style.left = `${cur.group ? 20 + Math.random() * 50 : (who === 'me' ? 60 : 12) + Math.random() * 24}%`;
+  x.addEventListener('animationend', () => x.remove());
+  box.append(x);
+}
+/** Opens or closes the list of people to bring in. */
+function bring() {
+  const s = cur;
+  if (el.side) return el.side.remove(), (el.side = null), root.classList.remove('with'), draw();
+  if (s.state !== 'connected') return;
+  const in_ = new Set([st.me.id, ...(s.group ? [...s.peers.keys(), ...G.ringing(s)] : [s.peer])]), most = s.group ? G.MOST - in_.size : 2;
+  if (most <= 0) return ui.toast(`Up to ${G.MOST} people can be in a call`);
+  const ids = [...new Set([...Object.keys(st.people), ...(core.chatOfGroup(s.gid)?.mem ?? [])])].filter((id) => !in_.has(id) && !ui.blockedOrHidden(id));
+  const x = G.chooser(ui, { ids, most, ok: 'Add', done: async (l) => {
+    try {
+      s.group ? await G.add(s, l) : await G.grow(s, l);
+    } catch (e) {
+      return ui.toast(e instanceof core.ApiError ? e.message : "Couldn't add people.");
+    }
+    if (el.side) bring();
+  } });
+  if (pip) pip.close(), window.focus();
+  look = 'big';
+  el.side = ui.h('aside.cadd', { 'aria-label': 'Add to call' }, ui.h('header', {}, ui.h('b', {}, 'Add to call'), x.count, ui.h('button.icon', { 'aria-label': 'Close', onclick: bring }, ui.icon('close', 22))), ui.h('small', {}, `Up to ${G.MOST} people in a call`), ...x.parts.filter(Boolean));
+  root.append(el.side);
+  root.classList.add('with');
+  draw();
+}
 /** A video that moves to another window stops; and a new one may need a push. */
 function play() {
-  for (const v of [el.far, el.near, el.sound]) if (v?.srcObject) v.play().catch(() => {});
+  for (const v of [el.far, el.near, el.sound, ...(cur?.group ? el.grid.querySelectorAll('video') : [])]) if (v?.srcObject) v.play().catch(() => {});
 }
 /** The small window that stays above all others. The browser allows it on a click only. */
 async function pop() {
@@ -557,7 +665,7 @@ function drag(e) {
 // ------------------------------------------------------------------ ringing
 let ac = null, loop = null;
 /** 'ring': someone calls me. 'back': it rings there. Nothing: quiet. Made here, no sound file. */
-function tone(what) {
+export function tone(what) {
   clearInterval(loop);
   loop = null;
   ac?.close().catch(() => {});
@@ -612,8 +720,8 @@ export async function allowAlerts() {
 const register = () => can && !sw && navigator.serviceWorker.register('/sw.js').then((r) => (sw = r), () => {});
 async function alertNow(s, missed) {
   if (desk) {
-    const c = s.secret ? null : core.chatOf(s.peer);
-    if (missed && !core.inView()) desk.alert({ id: `missed-${s.id}`, chat: c?.id, title: s.secret ? 'BAATLY' : s.name, body: `Missed ${s.video ? 'video' : 'voice'} call`, initials: c?.initials, color: c?.color });
+    const c = s.secret ? null : s.group ? core.chatOfGroup(s.gid) : core.chatOf(s.peer);
+    if (missed && !core.inView()) desk.alert({ id: `missed-${s.id}`, chat: c?.id, title: s.secret ? 'BAATLY' : s.name, body: `Missed ${s.group ? 'group ' : ''}${s.video ? 'video' : 'voice'} call`, initials: c?.initials, color: c?.color });
     return;
   }
   if (!can || Notification.permission !== 'granted') return;
@@ -621,7 +729,7 @@ async function alertNow(s, missed) {
   const r = await navigator.serviceWorker.ready;
   if (!missed && (cur !== s || s.state !== 'incoming')) return;
   const closed = s.secret || hidesNames();
-  const what = `${missed ? 'Missed' : 'Incoming'} ${s.video ? 'video' : 'voice'} call`;
+  const what = `${missed ? 'Missed' : 'Incoming'} ${s.group ? 'group ' : ''}${s.video ? 'video' : 'voice'} call`;
   if (missed) await unalert(); // one after the other: at the same time the new one sometimes got lost
   const put = () => r.showNotification(closed ? 'BAATLY' : s.name, {
     body: missed || closed ? what : [kind(s), s.why].filter(Boolean).join('\n'),
@@ -630,7 +738,7 @@ async function alertNow(s, missed) {
     tag: missed ? `missed-${s.id}` : 'call',
     renotify: !missed && !s.told,
     requireInteraction: !missed,
-    data: missed ? { chat: s.secret ? null : s.peer } : { id: s.id },
+    data: missed && s.group ? { cid: s.secret ? null : core.chatOfGroup(s.gid)?.id } : missed ? { chat: s.secret ? null : s.peer } : { id: s.id },
     ...(missed ? {} : { actions: [{ action: 'accept', title: 'Accept' }, { action: 'decline', title: 'Decline' }] }),
   });
   await put();
@@ -679,7 +787,8 @@ export function setup(parts) {
   addEventListener('beforeunload', (e) => !desk && cur && !['incoming', 'ended'].includes(cur.state) && e.preventDefault());
   addEventListener('pagehide', () => {
     const s = cur;
-    if (!s || ['incoming', 'ended'].includes(s.state) || (s.out && !s.placed)) return;
+    if (!s || ['incoming', 'ended'].includes(s.state) || ((s.out || s.group) && !s.placed)) return;
+    if (s.group) return void fetch(`/v1/gcalls/${s.id}/leave`, { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => {});
     fetch(`/v1/calls/${s.id}/signal`, { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'end' }) }).catch(() => {});
   });
 }

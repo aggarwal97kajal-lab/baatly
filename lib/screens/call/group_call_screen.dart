@@ -4,11 +4,20 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../../data/group_calls.dart';
 import '../../data/messenger.dart';
 import '../../theme/tokens.dart';
+import 'add_to_call.dart';
+import 'reactions.dart';
 
 /// Full-screen group call: one tile per person (up to 4).
-class GroupCallScreen extends StatelessWidget {
+class GroupCallScreen extends StatefulWidget {
   final GroupCallSession session;
   const GroupCallScreen({super.key, required this.session});
+  @override
+  State<GroupCallScreen> createState() => _GroupCallScreenState();
+}
+
+class _GroupCallScreenState extends State<GroupCallScreen> {
+  bool _bar = false;
+  GroupCallSession get session => widget.session;
 
   @override
   Widget build(BuildContext context) {
@@ -26,11 +35,11 @@ class GroupCallScreen extends StatelessWidget {
                   child: InkWell(
                     customBorder: const CircleBorder(),
                     onTap: onTap,
-                    child: Padding(padding: const EdgeInsets.all(15), child: Icon(i, color: on && bg == null ? Colors.black87 : Colors.white, size: 26)),
+                    child: Padding(padding: const EdgeInsets.all(14), child: Icon(i, color: on && bg == null ? Colors.black87 : Colors.white, size: 26)),
                   ),
                 ),
                 const SizedBox(height: 6),
-                Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: onTap, child: Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12))),
               ]);
 
           final tiles = <Widget>[
@@ -40,16 +49,22 @@ class GroupCallScreen extends StatelessWidget {
               renderer: s.video && !s.cameraOff ? s.localView : null,
               mirror: true,
               muted: s.muted,
+              talking: s.speaking.contains('me'),
+              reactions: s.reactions.stream,
             ),
             for (final p in s.peers.values)
               _Tile(
                 name: Messenger.instance.nameFor(p.id),
                 id: p.id,
-                renderer: s.video && p.hasVideo && p.connected && !p.held ? p.view : null,
+                renderer: s.video && p.hasVideo && p.connected && !p.held && !p.cameraOff ? p.view : null,
                 audio: p.viewReady ? p.view : null,
                 connecting: !p.connected,
                 held: p.held && p.connected,
+                muted: p.muted,
+                talking: p.connected && s.speaking.contains(p.id),
+                reactions: s.reactions.stream,
               ),
+            for (final u in s.ringing.take(3 - s.peers.length < 0 ? 0 : 3 - s.peers.length)) _Tile(name: Messenger.instance.nameFor(u), id: u, ringing: true),
           ];
 
           Widget body;
@@ -75,10 +90,19 @@ class GroupCallScreen extends StatelessWidget {
             body = Column(children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: Column(children: [
-                  Text(s.groupName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(s.stateText, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                child: Row(children: [
+                  if (s.video)
+                    IconButton(tooltip: 'Flip camera', onPressed: gs.switchCamera, icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white))
+                  else
+                    const SizedBox(width: 48),
+                  Expanded(
+                    child: Column(children: [
+                      Text(s.groupName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 2),
+                      Text(s.stateText, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                    ]),
+                  ),
+                  IconButton(tooltip: s.speaker ? 'Speaker is on' : 'Speaker is off', onPressed: gs.toggleSpeaker, icon: Icon(s.speaker ? Icons.volume_up_rounded : Icons.volume_down_rounded, color: s.speaker ? Colors.white : Colors.white54)),
                 ]),
               ),
               Expanded(
@@ -102,6 +126,7 @@ class GroupCallScreen extends StatelessWidget {
             body: SafeArea(
               child: Column(children: [
                 Expanded(child: body),
+                if (_bar && s.state == GroupCallState.live) Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 0), child: ReactionBar(onPick: gs.react)),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
                   child: s.state == GroupCallState.incoming
@@ -110,10 +135,12 @@ class GroupCallScreen extends StatelessWidget {
                           btn(s.video ? Icons.videocam_rounded : Icons.call_rounded, 'Join', gs.accept, bg: const Color(0xFF2E7D32)),
                         ])
                       : Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                          btn(s.speaker ? Icons.volume_up_rounded : Icons.volume_down_rounded, 'Speaker', gs.toggleSpeaker, on: s.speaker),
                           if (s.video) btn(s.cameraOff ? Icons.videocam_off_rounded : Icons.videocam_rounded, 'Camera', gs.toggleCamera, on: s.cameraOff),
-                          if (s.video) btn(Icons.cameraswitch_rounded, 'Flip', gs.switchCamera),
                           btn(s.muted ? Icons.mic_off_rounded : Icons.mic_rounded, 'Mute', gs.toggleMute, on: s.muted),
+                          if (s.state == GroupCallState.live) ...[
+                            btn(Icons.add_reaction_outlined, 'React', () => setState(() => _bar = !_bar), on: _bar),
+                            btn(Icons.person_add_alt_1_rounded, 'Add', () => addPersonToGroupCall(context, s)),
+                          ],
                           btn(Icons.call_end_rounded, 'Leave', () => gs.leave(), bg: const Color(0xFFD32F2F)),
                         ]),
                 ),
@@ -131,8 +158,9 @@ class _Tile extends StatelessWidget {
   final RTCVideoRenderer? renderer;
   /// Audio-only people still need their stream attached to play sound.
   final RTCVideoRenderer? audio;
-  final bool mirror, muted, connecting, held;
-  const _Tile({required this.name, required this.id, this.renderer, this.audio, this.mirror = false, this.muted = false, this.connecting = false, this.held = false});
+  final bool mirror, muted, connecting, held, talking, ringing;
+  final Stream<(String, String)>? reactions;
+  const _Tile({required this.name, required this.id, this.renderer, this.audio, this.mirror = false, this.muted = false, this.connecting = false, this.held = false, this.talking = false, this.ringing = false, this.reactions});
 
   @override
   Widget build(BuildContext context) {
@@ -154,6 +182,8 @@ class _Tile extends StatelessWidget {
             ),
           ),
         ],
+        if (talking && !muted) DecoratedBox(decoration: BoxDecoration(border: Border.all(color: const Color(0xFF8FD6A6), width: 3), borderRadius: BorderRadius.circular(26))),
+        if (reactions != null) FlyingEmoji(stream: reactions!, of: id),
         Positioned(
           left: 10,
           bottom: 10,
@@ -163,7 +193,7 @@ class _Tile extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(8)),
-                child: Text(connecting ? '$name · connecting…' : held ? '$name · on hold' : name,
+                child: Text(ringing ? '$name, ringing…' : connecting ? '$name · connecting…' : held ? '$name · on hold' : name,
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12.5)),
               ),
             ),

@@ -693,8 +693,8 @@ async function route(c: Ctx): Promise<Response> {
     if (r) return r;
   }
   if (p === '/v1/voice' || /^\/v1\/gcalls(\/|$)/.test(p)) {
-    const { user } = await requireUser(c);
-    const r = await groupCallRoute(c, user, m, p);
+    const { user, web, sessionId } = await requireUser(c);
+    const r = await groupCallRoute(c, user, m, p, web ? sessionId : null);
     if (r) return r;
   }
   if (/^\/v1\/calls(\/|$)/.test(p)) {

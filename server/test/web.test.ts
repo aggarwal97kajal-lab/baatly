@@ -324,4 +324,57 @@ describe('BAATLY Web', () => {
     expect([await got(mine), await got(theirs)]).toEqual([404, 200]);
     free();
   });
+
+  it('a group call: both of my devices ring, one takes it, others can be added', async () => {
+    const [a, f, g] = [await login('9844400097', 'Asha'), await login('9844400098', 'Farid'), await login('9844400099', 'Gita')];
+    const gid = (await call('POST', '/v1/groups', { name: 'Call', members: [f.id] }, a)).group.id;
+    const w = await link(f), [ph, web, far, out] = [await open(f), await open(w), await open(a), await open(g)];
+    const of = (x: typeof ph, action: string) => x.got.filter((e) => e.type === 'gcall' && e.action === action);
+    const act = (what: string, u: { token: string }, body: object = {}) => call('POST', `/v1/gcalls/grp-dev1/${what}`, body, u);
+    await call('POST', '/v1/gcalls', { groupId: gid, callId: 'grp-dev1', video: true, people: [f.id] }, a);
+    await act('join', a, { alive: true });
+    await wait(300);
+    expect([of(ph, 'ring').length, of(web, 'ring').length]).toEqual([1, 1]);
+    expect((await act('join', w, { alive: true })).people).toEqual([a.id]);
+    await wait(300);
+    expect(of(ph, 'taken')[0]).toMatchObject({ by: 'web', how: 'answer' });
+    expect(of(web, 'taken')).toEqual([]);
+    // The phone, which isn't in it, can't end it for the computer.
+    expect((await act('leave', f)).elsewhere).toBe(true);
+    expect((await act('alive', w)).ended).toBe(false);
+    expect((await act('alive', f)).ended).toBe(true);
+    // Someone who isn't in the group comes in; whoever isn't in the call can't bring anyone.
+    expect((await act('add', g, { people: [a.id] })).status).toBe(404);
+    expect((await act('add', w, { people: [g.id] })).people).toEqual([g.id]);
+    await wait(300);
+    expect(of(out, 'ring')[0]).toMatchObject({ groupId: 'adhoc:grp-dev1', video: true });
+    await act('decline', g);
+    await wait(300);
+    expect(of(far, 'declined')[0]).toMatchObject({ from: g.id });
+    expect((await act('join', g, { alive: true })).people.sort()).toEqual([a.id, f.id].sort());
+    expect((await act('add', w, { people: ['x', 'y'] })).error).toBe('CALL_FULL');
+    await act('signal', w, { to: g.id, kind: 'react', data: '\u2764\ufe0f' });
+    expect((await act('signal', w, { to: g.id, kind: 'react', data: 'x'.repeat(17) })).status).toBe(400);
+    await wait(300);
+    expect(of(out, 'react')[0]).toMatchObject({ from: f.id, data: '\u2764\ufe0f' });
+    // Being in this call opens nothing of the group.
+    expect((await call('GET', `/v1/groups/${gid}`, undefined, g)).status).toBeGreaterThanOrEqual(400);
+    // The phone takes it over from the computer.
+    await act('join', f, { alive: true });
+    await wait(300);
+    expect(of(web, 'taken')[0]).toMatchObject({ by: 'phone' });
+    for (const x of [ph, web, far, out]) x.w.close();
+    free();
+  });
+
+  it('invite links from a computer: only an admin', async () => {
+    const [a, f] = [await login('9844400101', 'Asha'), await login('9844400102', 'Farid')];
+    const gid = (await call('POST', '/v1/groups', { name: 'L', members: [f.id] }, a)).group.id;
+    const [w, x] = [await link(a), await link(f)];
+    const { links } = await call('POST', `/v1/groups/${gid}/links`, {}, w);
+    expect(links).toHaveLength(1);
+    expect((await call('GET', `/v1/groups/${gid}/links`, undefined, x)).status).toBe(403);
+    expect((await call('DELETE', `/v1/groups/${gid}/links/${links[0].code}`, undefined, w)).links[0].off).toBe(1);
+    free();
+  });
 });
