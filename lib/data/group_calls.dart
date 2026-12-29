@@ -28,6 +28,8 @@ class GroupPeer {
   bool hasVideo = false;
   bool connected = false;
   bool held = false;
+  /// What they say about themselves.
+  bool muted = false, cameraOff = false;
   /// When we last began connecting to them.
   DateTime tried = DateTime.now();
   /// The server didn't name them last time we asked who is here.
@@ -64,6 +66,11 @@ class GroupCallSession extends ChangeNotifier {
   final String chatKey;
   /// Who is speaking now. 'me': I am.
   Set<String> speaking = const {};
+  /// Whose phones ring for this call, since when.
+  final asked = <String, DateTime>{};
+  Iterable<String> get ringing => asked.entries.where((e) => !peers.containsKey(e.key) && DateTime.now().difference(e.value) < const Duration(seconds: 45)).map((e) => e.key);
+  /// Emoji on the way up: who sent it ('me': I did), which.
+  final reactions = StreamController<(String, String)>.broadcast();
   Timer? _levels;
   DateTime alone = DateTime.now();
 
@@ -126,6 +133,8 @@ class GroupCallService {
     await leaveRoom();
     if (busy) return;
     final s = GroupCallSession(id: _newId(), groupId: gid, groupName: chat.name, outgoing: true, video: video, state: GroupCallState.joining);
+    final others = [for (final u in chat.members) if (u != Api.instance.userId) u];
+    if (others.length < 4) _ask(s, others);
     current = s;
     _open(s);
     try {
@@ -167,12 +176,50 @@ class GroupCallService {
     await leaveRoom();
     if (upgrade != null) await CallService.instance.hangUp(reason: '', silent: true);
     final s = GroupCallSession(id: id, groupId: 'adhoc:$id', groupName: name, outgoing: true, video: video, state: GroupCallState.joining);
+    _ask(s, people);
     current = s;
     _open(s);
     try {
       await _join(s);
     } catch (e) {
       await leave(reason: e is ApiException ? e.message : "Couldn't start the call", toast: true);
+    }
+  }
+
+  void _ask(GroupCallSession s, List<String> people) {
+    for (final u in people) {
+      s.asked[u] = DateTime.now();
+    }
+  }
+
+  /// Brings more people into the call I'm in. Everything else goes on.
+  Future<void> add(List<String> people) async {
+    final s = current;
+    if (s == null || people.isEmpty) return;
+    try {
+      final d = await Api.instance.request('POST', '/v1/gcalls/${s.id}/add', {'people': people});
+      _ask(s, [for (final u in (d['people'] as List? ?? const [])) '$u']);
+      s.changed();
+    } catch (e) {
+      _say(e is ApiException && e.message.isNotEmpty ? e.message : "Couldn't add people");
+    }
+  }
+
+  void react(String emoji) {
+    final s = current;
+    if (s == null || s.state != GroupCallState.live) return;
+    s.reactions.add(('me', emoji));
+    for (final p in s.peers.values) {
+      if (p.connected) unawaited(_signal(s, p.id, 'react', emoji));
+    }
+  }
+
+  /// Whether I can be heard and seen, for the tiles of the others.
+  void _tellState(GroupCallSession s, [String? to]) {
+    if (s.voice) return;
+    final data = jsonEncode({'m': s.muted, 'c': s.cameraOff || !s.video});
+    for (final u in to != null ? [to] : s.peers.keys.toList()) {
+      unawaited(_signal(s, u, 'state', data));
     }
   }
 
@@ -296,6 +343,7 @@ class GroupCallService {
       s.everLive = true;
       s._tick?.cancel();
       s._tick = Timer.periodic(const Duration(seconds: 1), (_) => s.changed());
+      if (!s.voice) s._levels = Timer.periodic(const Duration(milliseconds: 800), (_) => unawaited(_listen(s)));
     }
     s.state = GroupCallState.live;
   }
@@ -335,6 +383,7 @@ class GroupCallService {
         p.missing = false;
         _goLive(s);
         if (s.held) unawaited(_signal(s, u, 'hold', 'on'));
+        _tellState(s, u);
         s.changed();
       } else if (st == RTCPeerConnectionState.RTCPeerConnectionStateFailed || st == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
         p.connected = false;
@@ -385,6 +434,8 @@ class GroupCallService {
       final name = chat?.name ?? (gid.startsWith('adhoc:') ? '${ev['name'] ?? Messenger.instance.nameFor(from)} + others' : 'Group call');
       final upgrade = ev['upgrade'] as String? ?? '';
       final one = CallService.instance.current;
+      // That call is on my computer: it goes on there.
+      if (upgrade.isNotEmpty && one?.id != upgrade) return;
       if (upgrade.isNotEmpty && one != null && one.id == upgrade && current == null) {
         // The person I'm talking to added someone: move into the new call without ringing.
         unawaited(() async {
@@ -396,6 +447,13 @@ class GroupCallService {
       }
       if (busy) return;
       _incoming(callId!, gid, name, ev['video'] == true, from);
+      return;
+    }
+    if (action == 'taken') {
+      if (ev['by'] == 'phone') return;
+      final c = current, answered = ev['how'] == 'answer';
+      if (c == null || c.id != callId) return unawaited(Notifier.instance.stopRing());
+      if (c.state == GroupCallState.incoming || answered) unawaited(leave(reason: answered ? CallService.onComputer : 'Declined', remote: true));
       return;
     }
     final s = current?.id == callId ? current : room;
@@ -412,7 +470,21 @@ class GroupCallService {
       case 'hold':
         s.peers[from]?.held = ev['data'] == 'on';
         s.changed();
+      case 'state':
+        try {
+          final d = jsonDecode(ev['data'] as String) as Map, p = s.peers[from];
+          p?.muted = d['m'] == true;
+          p?.cameraOff = d['c'] == true;
+          s.changed();
+        } catch (_) {}
+      case 'react':
+        final e = '${ev['data'] ?? ''}';
+        if (e.isNotEmpty && e.length <= 16 && s.peers.containsKey(from)) s.reactions.add((from, e));
+      case 'declined':
+        s.asked.remove(from);
+        s.changed();
       case 'left':
+        s.asked.remove(from);
         unawaited(_drop(s, from));
       case 'ended':
         if (s.state == GroupCallState.incoming) {
@@ -495,7 +567,12 @@ class GroupCallService {
     }
   }
 
-  Future<void> decline() => leave(reason: 'Declined', remote: true);
+  Future<void> decline() {
+    final s = current;
+    // The others may go on: only my other devices stop ringing.
+    if (s != null) unawaited(Api.instance.request('POST', '/v1/gcalls/${s.id}/decline').then((_) {}, onError: (_) {}));
+    return leave(reason: 'Declined', remote: true);
+  }
 
   // ------------------------------------------------------------------ voice chats
   /// Opens a chat's voice chat, or goes into the one that is open. Nobody's phone rings.
@@ -570,7 +647,7 @@ class GroupCallService {
   /// Who is speaking: how loud each voice is now.
   Future<void> _listen(GroupCallSession s) async {
     final st = WidgetsBinding.instance.lifecycleState;
-    if (room != s || (st != null && st != AppLifecycleState.resumed)) return;
+    if (!_on(s) || (st != null && st != AppLifecycleState.resumed)) return;
     final now = <String>{};
     for (final p in s.peers.values.toList()) {
       if (!p.connected || p.pc == null) continue;
@@ -583,7 +660,7 @@ class GroupCallService {
         }
       } catch (_) {}
     }
-    if (room != s || (now.length == s.speaking.length && now.containsAll(s.speaking))) return;
+    if (!_on(s) || (now.length == s.speaking.length && now.containsAll(s.speaking))) return;
     s.speaking = now;
     s.changed();
   }
@@ -594,6 +671,7 @@ class GroupCallService {
     if (s == null) return;
     s.muted = !s.muted;
     _applyTracks(s);
+    _tellState(s);
     s.changed();
   }
 
@@ -615,6 +693,7 @@ class GroupCallService {
     if (s == null) return;
     s.cameraOff = !s.cameraOff;
     _applyTracks(s);
+    _tellState(s);
     s.changed();
   }
 
@@ -641,6 +720,7 @@ class GroupCallService {
     s._ringTimer?.cancel();
     s._tick?.cancel();
     s._beat?.cancel();
+    s._levels?.cancel();
     if (!remote) {
       unawaited(Api.instance.request('POST', '/v1/gcalls/${s.id}/leave').then((_) {}, onError: (_) {}));
     }
@@ -658,7 +738,7 @@ class GroupCallService {
     try {
       Helper.setSpeakerphoneOn(false);
     } catch (_) {}
-    _log(s, missed: wasIncoming && reason != 'Declined', seconds: dur);
+    _log(s, missed: wasIncoming && reason != 'Declined' && reason != CallService.onComputer, seconds: dur);
     await Future<void>.delayed(const Duration(milliseconds: 1200));
     if (current == s) current = null;
     final nav = navigatorKey.currentState;

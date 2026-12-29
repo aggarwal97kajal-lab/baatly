@@ -16,6 +16,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'e2e.dart';
 import 'messenger.dart';
+import 'notifier.dart';
+
+/// What is on Google Drive next to what is on this phone, when backing up now would lose chats.
+/// [messages]: how many the backup has; null when it was made before BAATLY counted them.
+class BackupClash {
+  final DateTime at;
+  final int size, here;
+  final int? messages;
+  const BackupClash({required this.at, required this.size, required this.here, this.messages});
+}
 
 /// Chat backup to the user's own Google Drive (hidden app folder, only
 /// BAATLY can see it). Optional password = end-to-end encrypted backup.
@@ -38,6 +48,14 @@ class BackupService extends ChangeNotifier {
   /// Last automatic/manual backup problem shown as "Status: …" (null = fine).
   String? lastProblem;
   bool outOfStorage = false;
+  /// The automatic backup stopped: Google Drive has more than this phone. It waits until I choose.
+  bool waiting = false;
+  /// Set after [backup] said no: what would have been lost.
+  BackupClash? clash;
+  /// This installation of BAATLY. A new phone has another.
+  String _install = '';
+  /// The backup whose chats are on this phone already.
+  String? _known;
 
   // Live state
   bool busy = false;
@@ -60,6 +78,14 @@ class BackupService extends ChangeNotifier {
     lastSize = p.getInt('bk_size') ?? 0;
     lastProblem = p.getString('bk_problem');
     outOfStorage = p.getBool('bk_full') ?? false;
+    waiting = p.getBool('bk_wait') ?? false;
+    _known = p.getString('bk_known');
+    _install = p.getString('bk_install') ?? '';
+    if (_install.isEmpty) {
+      final r = Random.secure();
+      _install = [for (var i = 0; i < 8; i++) r.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
+      await p.setString('bk_install', _install);
+    }
     notifyListeners();
   }
 
@@ -82,6 +108,8 @@ class BackupService extends ChangeNotifier {
       await p.setString('bk_problem', lastProblem!);
     }
     await p.setBool('bk_full', outOfStorage);
+    await p.setBool('bk_wait', waiting);
+    if (_known != null) await p.setString('bk_known', _known!);
   }
 
   void set(void Function() f) {
@@ -185,6 +213,8 @@ class BackupService extends ChangeNotifier {
       if (r.statusCode < 300) {
         lastAt = null;
         lastSize = 0;
+        if (waiting) lastProblem = null;
+        waiting = false;
         await _persist();
         notifyListeners();
         return true;
@@ -206,13 +236,39 @@ class BackupService extends ChangeNotifier {
     return n;
   }
 
+  /// Would backing up now lose chats? [mine]: this phone made that backup, or has its chats already.
+  /// Then only a big loss counts, so that deleting a chat now and then asks nothing.
+  @visibleForTesting
+  static bool loses({required int here, required int? there, required bool mine}) {
+    if (there == null) return !mine;
+    return mine ? there - here >= 50 && there > here * 2 : there > here;
+  }
+
+  /// How many messages a saved chats file has.
+  static int countIn(String json) {
+    var n = 0;
+    for (final c in ((jsonDecode(json) as Map)['chats'] as List? ?? const [])) {
+      n += ((c as Map)['msgs'] as List? ?? const []).length;
+    }
+    return n;
+  }
+
+  static Future<int> _countHere(String uid) async {
+    final f = File('${(await getApplicationDocumentsDirectory()).path}/chats_$uid.json');
+    return await f.exists() ? compute(countIn, await f.readAsString()) : 0;
+  }
+
+  static String _sign(Map<String, dynamic> f) => '${f['id']}@${f['modifiedTime']}';
+
   // ------------------------------------------------------------------ back up
-  Future<bool> backup({String? password, bool interactive = true}) async {
+  /// False with [clash] set: nothing was replaced, ask first. [replace]: asked already.
+  Future<bool> backup({String? password, bool interactive = true, bool replace = false}) async {
     if (busy) return false;
     final uid = Api.instance.userId;
     if (uid == null) return false;
     busy = true;
     error = null;
+    clash = null;
     progress = null;
     stage = 'Preparing backup…';
     notifyListeners();
@@ -225,6 +281,23 @@ class BackupService extends ChangeNotifier {
         if (password == null) throw _Msg('Set your backup password again.');
       }
       await Messenger.instance.flushLocal();
+      final here = await _countHere(uid);
+      final before = await _find(token);
+      if (before != null && !replace) {
+        final p = (before['appProperties'] as Map?) ?? const {};
+        final n = int.tryParse('${p['n']}');
+        final mine = _sign(before) == _known || (p['by'] == null ? lastAt != null : p['by'] == _install);
+        if (loses(here: here, there: n, mine: mine)) {
+          clash = BackupClash(at: DateTime.tryParse(before['modifiedTime'] as String? ?? '')?.toLocal() ?? DateTime.now(), size: int.tryParse('${before['size']}') ?? 0, here: here, messages: n);
+          if (!interactive && !waiting) {
+            waiting = true;
+            lastProblem = 'Paused (Google Drive has more chats)';
+            await _persist();
+            unawaited(Notifier.instance.showBackupWaits());
+          }
+          return false;
+        }
+      }
       final docs = await getApplicationDocumentsDirectory();
       final tmp = await getTemporaryDirectory();
       plain = File('${tmp.path}/bk_plain');
@@ -293,7 +366,7 @@ class BackupService extends ChangeNotifier {
       final meta = {
         'name': 'baatly_$uid.bkp',
         if (existing == null) 'parents': ['appDataFolder'],
-        'appProperties': {'e2e': encrypted ? '1' : '0', 'v': '1'},
+        'appProperties': {'e2e': encrypted ? '1' : '0', 'v': '1', 'n': '$here', 'by': _install},
       };
       final start = http.Request(
         existing == null ? 'POST' : 'PATCH',
@@ -339,6 +412,7 @@ class BackupService extends ChangeNotifier {
       lastSize = size;
       lastProblem = null;
       outOfStorage = false;
+      waiting = false;
       await _persist();
       return true;
     } on _Full {
@@ -369,7 +443,7 @@ class BackupService extends ChangeNotifier {
 
   /// Call on app start / resume: backs up when the chosen schedule is due.
   Future<void> maybeAuto() async {
-    if (auto == 0 || busy || email == null) return;
+    if (auto == 0 || busy || waiting || email == null) return;
     final every = switch (auto) { 1 => const Duration(days: 1), 2 => const Duration(days: 7), _ => const Duration(days: 30) };
     if (lastAt != null && DateTime.now().difference(lastAt!) < every) return;
     try {
@@ -496,6 +570,11 @@ class BackupService extends ChangeNotifier {
         await E2E.instance.importSeed(uid, seed);
         await Messenger.instance.republishKey();
       }
+      // Its chats are here now: from now on this phone's backup may take its place.
+      _known = _sign(meta);
+      if (waiting) lastProblem = null;
+      waiting = false;
+      await _persist();
       return true;
     } on _Msg catch (e) {
       error = e.m;

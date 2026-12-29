@@ -135,6 +135,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       id = rest;
     }
     if (id.isEmpty || id == 'test') return;
+    if (id == 'backup') return void unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ChatBackupScreen())));
     if (id.startsWith('story:')) {
       if (mounted && _tab != 1) _go(1);
       if (mounted) await openRepliedStatus(context, id.substring(6));

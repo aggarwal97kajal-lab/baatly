@@ -88,9 +88,9 @@ jobs:
         shell: pwsh
         run: |
           $dir = "$env:LOCALAPPDATA/Programs"
-          Get-ChildItem $dir -Recurse -Filter 'Uninstall BAATLY.exe' | ForEach-Object { Start-Process $_.FullName -ArgumentList '/S' -Wait }
-          Start-Sleep 8
-          if (Get-ChildItem $dir -Recurse -Filter BAATLY.exe) { throw 'the old one is still there' }
+          Start-Process "$dir/baatly-desktop/Uninstall BAATLY.exe" -ArgumentList '/S' -Wait
+          foreach ($i in 1..30) { Start-Sleep 1; if (-not (Test-Path "$dir/baatly-desktop/BAATLY.exe")) { break } }
+          if (Test-Path "$dir/baatly-desktop/BAATLY.exe") { throw 'the old one is still there' }
           $p = Start-Process dist/BAATLY-Setup.exe -PassThru
           Start-Sleep 2
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing

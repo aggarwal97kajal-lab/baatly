@@ -53,6 +53,8 @@ class CallSession extends ChangeNotifier {
   DateTime? connectedAt;
   Timer? _ringTimer, _tick;
   bool screenOpen = false;
+  /// Emoji on the way up: who sent it, which.
+  final reactions = StreamController<(String, String)>.broadcast();
   final DateTime started = DateTime.now();
   /// Minimised to a bar (call keeps going while you use the app).
   bool minimised = false;
@@ -438,6 +440,9 @@ class CallService {
         final d = jsonDecode(ev['data'] as String) as Map<String, dynamic>;
         if (d['n'] is int && d['n'] != s._offerNo) return; // to an earlier offer
         unawaited(s.pc?.setRemoteDescription(RTCSessionDescription(d['sdp'] as String, d['type'] as String)));
+      case 'react':
+        final e = '${ev['data'] ?? ''}';
+        if (e.isNotEmpty && e.length <= 16) s.reactions.add((s.peerId, e));
       case 'cam':
         s.remoteVideo = ev['data'] != 'off';
         s.remoteScreen = ev['data'] == 'screen';
@@ -601,6 +606,13 @@ class CallService {
     s.muted = !s.muted;
     _applyTracks(s);
     s.changed();
+  }
+
+  void react(String emoji) {
+    final s = current;
+    if (s == null || s.state != CallState.connected) return;
+    s.reactions.add(('me', emoji));
+    unawaited(_signal(s, 'react', emoji));
   }
 
   void speaker(CallSession s, bool on) {

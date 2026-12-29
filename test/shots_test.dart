@@ -1,3 +1,5 @@
+import 'package:baatly/data/backup.dart';
+import 'package:baatly/screens/call/group_call_screen.dart';
 import 'package:baatly/screens/home/status_video.dart';
 import 'package:baatly/data/call_about.dart';
 import 'package:baatly/data/file_finder.dart';
@@ -347,4 +349,9 @@ void main() {
   one('vid_strip', () => Scaffold(backgroundColor: Colors.black, body: Center(child: Padding(padding: const EdgeInsets.all(16), child: FilmStrip(frames: fr, all: const Duration(seconds: 300), from: const Duration(seconds: 40), to: const Duration(seconds: 220), now: const Duration(seconds: 90), onChanged: (a, b, {required end}) {})))));
   one('vid_tab', () { AppState.instance.statuses[1].slides.add(StatusSlide.photo('assets/wallpapers/mausam.jpg')..video = {'dur': 5000}); return const StatusTab(); });
   one('vid_sheet', () => const StatusTab(), then: (t) async { await t.tap(find.byTooltip('Photo or video story')); await t.pump(const Duration(milliseconds: 500)); });
+
+  one('bk_ask', () => const ChatBackupScreen(), then: (t) async { unawaited(askBackupClash(t.element(find.byType(ChatBackupScreen)), BackupClash(at: DateTime(2026, 12, 12, 9, 5), size: 214 << 20, here: 36, messages: 4812))); await t.pump(); await t.pump(const Duration(milliseconds: 500)); });
+  one('bk_wait', () => Scaffold(body: SafeArea(child: BackupWaits(onChoose: () {}))));
+  GroupCallSession gc() { final s = GroupCallSession(id: 'grp-1', groupId: 'g', groupName: 'Nukkad Team', outgoing: true, video: false, state: GroupCallState.live)..speaking = {'neh'}; s.peers['neh'] = GroupPeer('neh')..connected = true; s.peers['aar'] = GroupPeer('aar')..connected = true..muted = true; s.asked['rak'] = DateTime.now(); return s; }
+  one('gc_live', () => GroupCallScreen(session: gc()), then: (t) async { await t.tap(find.text('React')); await t.pump(const Duration(milliseconds: 300)); });
 }

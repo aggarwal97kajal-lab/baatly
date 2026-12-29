@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_contacts/flutter_contacts.dart';
 
 import 'api.dart';
@@ -64,6 +66,29 @@ class ContactBook {
       return '+91 ${e164.substring(3, 8)} ${e164.substring(8)}';
     }
     return e164;
+  }
+
+  /// Puts someone into the phone book. Null: Android has to ask first, and nobody is looking ([askFor]).
+  Future<bool?> save(String name, String e164, {required bool askFor}) async {
+    try {
+      var ok = await FlutterContacts.permissions.has(PermissionType.readWrite);
+      if (!ok) {
+        if (!askFor) return null;
+        final st = await FlutterContacts.permissions.request(PermissionType.readWrite);
+        ok = st.name == 'granted' || st.name == 'limited';
+      }
+      if (!ok) return false;
+      final all = await FlutterContacts.getAll(properties: {ContactProperty.phone});
+      final there = all.any((c) => c.phones.any((p) => toE164((p.normalizedNumber ?? '').isNotEmpty ? p.normalizedNumber! : p.number) == e164));
+      if (!there) {
+        final w = name.split(RegExp(r'\s+'));
+        await FlutterContacts.create(Contact(name: Name(first: w.first, last: w.length > 1 ? w.skip(1).join(' ') : null), phones: [Phone(number: e164)]));
+      }
+      unawaited(load().then((_) {}, onError: (_) {}));
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<ContactsResult> load() async {

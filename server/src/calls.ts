@@ -109,7 +109,7 @@ export async function callRoute(c: Ctx, me: Me, m: string, p: string, web: strin
   if (m === 'POST' && g[2]) {
     const b = await readJson<{ action: string; data?: string }>(c.req);
     const action = String(b.action ?? '');
-    if (!['answer', 'ice', 'end', 'reject', 'ringing', 'busy', 'reoffer', 'reanswer', 'cam', 'hold'].includes(action)) throw new HttpError(400, 'BAD_ACTION');
+    if (!['answer', 'ice', 'end', 'reject', 'ringing', 'busy', 'reoffer', 'reanswer', 'cam', 'hold', 'react'].includes(action) || (action === 'react' && String(b.data ?? '').length > 16)) throw new HttpError(400, 'BAD_ACTION');
     const caller = call.caller === me.id;
     // My other device is in this call: this one has no say in it any more (its ringing running out, say).
     const has = caller ? call.caller_dev : call.callee_dev;

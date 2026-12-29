@@ -1741,7 +1741,8 @@ class Messenger {
 
   /// A change to something already in the chat. In order, and again later if there is no connection.
   Future<void> _tell(Chat chat, Map<String, dynamic> payload, {String? onlyTo}) async {
-    if (!chat.isReal || chat.isNotes || chat.isBroadcast) return;
+    if (chat.isNotes) return WebLink.instance.sent(chat, _newId(), payload, silent: true);
+    if (!chat.isReal || chat.isBroadcast) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     _controls.add({'chat': chat.id, 'id': _newId(), 'at': now, 'p': {...payload, 'ts': now}, if (onlyTo != null) 'to': onlyTo});
     if (_controls.length > 300) _controls.removeAt(0);
@@ -1955,6 +1956,7 @@ class Messenger {
       m.status = MsgStatus.read;
       Assistant.onNote(chat, m);
       _s.changed();
+      if (WebLink.instance.linked && m.kind != MsgKind.capsule) unawaited(_noteToComputer(chat, m));
       if (m.kind == MsgKind.capsule) unawaited(_sealCapsule(chat, m).then((_) {}, onError: (_) {}));
       return;
     }
@@ -2376,6 +2378,17 @@ class Messenger {
   }
 
   // ------------------------------------------------------------------ notes
+  /// What I write to myself, for my computer. Its files go to the server first, locked like all others.
+  Future<void> _noteToComputer(Chat chat, Message m) async {
+    if (_fileKinds.contains(m.kind) && m.mediaPath != null && m.media?['id'] == null && StickerPacks.known(m.media?['bs']) == null) {
+      try {
+        await _uploadMedia(m);
+      } catch (_) {} // the computer shows it without its file
+    }
+    final md = {...?m.media}..removeWhere((k, _) => localKeys.contains(k));
+    WebLink.instance.sent(chat, m.id, {'t': m.text, 'ts': m.time.millisecondsSinceEpoch, if (md.isNotEmpty) 'md': md});
+  }
+
   /// "Name (You)": chat with yourself, shows your own name and photo like WhatsApp.
   void _ensureNotes() {
     if (!_s.chats.any((c) => c.isNotes)) {
@@ -3159,6 +3172,9 @@ class Messenger {
     final Chat? chat;
     if (x['g'] is String) {
       chat = await _groupChat(x['g'] as String);
+    } else if (x['u'] == _uid) {
+      _ensureNotes();
+      chat = _s.chats.where((c) => c.isNotes).firstOrNull;
     } else {
       try {
         chat = _chatFor(await _peer('${x['u']}'));
@@ -3185,8 +3201,14 @@ class Messenger {
         expiresAt: ttl > 0 ? at.add(Duration(seconds: ttl)) : null,
       )..topic = chat.takeTopic(p['tp']));
       chat.messages.sort((a, b) => a.time.compareTo(b.time));
-      // Its ticks may have been faster.
-      unawaited(sync());
+      if (chat.isNotes) {
+        final m = chat.messages.firstWhere((m) => m.id == x['id']);
+        m.status = MsgStatus.read;
+        Assistant.onNote(chat, m);
+      } else {
+        // Its ticks may have been faster.
+        unawaited(sync());
+      }
     }
     _s.changed();
     await _saveNow();

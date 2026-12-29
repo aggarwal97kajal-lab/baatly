@@ -7,10 +7,9 @@ import '../../data/messenger.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
-/// "Add person" on a 1:1 call: pick up to 2 more people. The call becomes a small
-/// group call (up to 4 people); the person you're talking to moves over by itself.
-Future<void> addPersonToCall(BuildContext context, CallSession call) async {
-  final people = AppState.instance.chats.where((c) => c.peerId != null && c.isReal && !c.isNotes && c.peerId != call.peerId).toList();
+/// Who else comes into the call: up to [room] people, without those who are in it. Null: nobody.
+Future<List<String>?> pickForCall(BuildContext context, {required int room, required Set<String> not}) async {
+  final people = AppState.instance.chats.where((c) => c.peerId != null && c.isReal && !c.isNotes && !not.contains(c.peerId)).toList();
   final picked = <String>{};
   final ok = await showModalBottomSheet<bool>(
     context: context,
@@ -24,7 +23,7 @@ Future<void> addPersonToCall(BuildContext context, CallSession call) async {
               padding: const EdgeInsets.fromLTRB(20, 16, 12, 4),
               child: Row(children: [
                 const Expanded(child: Text('Add to call', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
-                Text('${picked.length}/2', style: TextStyle(color: ctx.bc.muted)),
+                Text('${picked.length} of $room', style: TextStyle(color: ctx.bc.muted)),
               ]),
             ),
             Padding(
@@ -39,7 +38,7 @@ Future<void> addPersonToCall(BuildContext context, CallSession call) async {
                         CheckboxListTile(
                           value: picked.contains(c.peerId),
                           onChanged: (v) => set(() {
-                            if (v == true && picked.length < 2) {
+                            if (v == true && picked.length < room) {
                               picked.add(c.peerId!);
                             } else {
                               picked.remove(c.peerId);
@@ -59,7 +58,26 @@ Future<void> addPersonToCall(BuildContext context, CallSession call) async {
       ),
     ),
   );
-  if (ok != true || picked.isEmpty) return;
+  return ok != true || picked.isEmpty ? null : picked.toList();
+}
+
+/// "Add person" on a group call.
+Future<void> addPersonToGroupCall(BuildContext context, GroupCallSession s) async {
+  final here = {...s.peers.keys, ...s.ringing};
+  final room = 3 - here.length;
+  if (room <= 0) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Up to 4 people can be in a call')));
+    return;
+  }
+  final picked = await pickForCall(context, room: room, not: here);
+  if (picked != null && GroupCallService.instance.current == s) await GroupCallService.instance.add(picked);
+}
+
+/// "Add person" on a 1:1 call. The call becomes a small group call (up to 4 people);
+/// the person you're talking to moves over by itself.
+Future<void> addPersonToCall(BuildContext context, CallSession call) async {
+  final picked = await pickForCall(context, room: 2, not: {call.peerId});
+  if (picked == null) return;
   if (CallService.instance.current != call) return;
   await GroupCallService.instance.startAdhoc(
     people: [call.peerId, ...picked],
