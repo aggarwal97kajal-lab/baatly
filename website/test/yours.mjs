@@ -10,6 +10,9 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const n = String(Date.now()).slice(-6), step = (t) => console.log('•', t);
 const [me, neha, gupta] = [await Phone.login(`92${n}01`, 'Suraj'), await Phone.login(`92${n}02`, 'Neha'), await Phone.login(`92${n}03`, 'G Stores')];
 const { group } = await me.call('POST', '/v1/groups', { name: 'Nukkad Team', members: [neha.id] });
+const JPG = '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==';
+for (const p of [me, neha]) await p.call('PUT', '/v1/me/photo', { photo: JPG });
+await me.call('POST', '/v1/contacts/match', { numbers: [`+9192${n}02`] });
 const browser = await chromium.launch(), ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] });
 const page = await ctx.newPage(), errors = [];
 page.on('console', (m) => /error|warning/.test(m.type()) && !/40[0149]|Failed to load resource/.test(m.text()) && errors.push(m.text()));
@@ -26,8 +29,22 @@ try {
   const now = Date.now();
   await me.history(0, 1, { v: 1, me: { id: me.id, name: 'Suraj' }, rr: true, people: { [neha.id]: 'Neha' }, chats: [
     { id: 'notes', name: 'Suraj (You)', initials: 'S', color: 2, about: 'Message yourself', peer: me.id, pinned: true, dis: 0, msgs: [{ id: 'n1', t: 'Rent agreement', me: true, s: 3, at: now - 9000 }, { id: 'n2', t: '', me: true, s: 3, at: now - 8000, k: 3, md: { type: 'doc', name: 'old.pdf' } }] },
+    { id: neha.id, name: 'Neha', initials: 'N', color: 1, peer: neha.id, msgs: [{ id: 'd1', t: 'Kal milte hain', me: true, s: 2, at: now - 9500 }] },
     { id: 'g_' + group.id, gid: group.id, group: true, name: 'Nukkad Team', initials: 'NT', color: 4, mem: [me.id, neha.id], adm: [me.id], sm: 'all', msgs: [{ id: 'g1', t: 'GST ho gaya', me: false, at: now - 1000, f: neha.id }] },
   ] });
+
+  step('Photos, though the phone sends none; a new one at once; the read tick is blue');
+  const pic = (who) => page.locator('.row', { hasText: who }).locator('.av img');
+  await pic('Suraj (You)').waitFor();
+  await pic('Neha').first().waitFor();
+  const old = await pic('Kal milte').getAttribute('src');
+  await neha.call('PUT', '/v1/me/photo', { photo: JPG });
+  for (const end = Date.now() + 8000; (await pic('Kal milte').getAttribute('src').catch(() => old)) === old; await wait(100)) assert(Date.now() < end, 'no new photo');
+  await neha.call('POST', '/v1/receipts', { to: me.id, msgIds: ['d1'], status: 'read' });
+  await page.locator('.row', { hasText: 'Kal milte' }).click();
+  await page.locator('.me footer .read').waitFor();
+  assert.equal(await page.locator('.me footer .read').evaluate((e) => getComputedStyle(e).color), 'rgb(79, 195, 255)');
+  await shot('83-seen');
 
   step('To myself: words, a photo, an edit; my phone gets each, nobody else anything');
   await page.locator('.row', { hasText: 'Suraj (You)' }).click();

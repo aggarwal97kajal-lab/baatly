@@ -196,6 +196,22 @@ async function lookUp(ids) {
   for (let i = 0; i < ids.length; i += 90) {
     const d = await api('POST', '/v1/users/batch', { ids: ids.slice(i, i + 90) });
     for (const u of d.users) peers.set(u.id, { key: u.x25519 ? C.unb64(u.x25519) : null, name: u.name || (u.username ? '@' + u.username : u.phone) || '', about: u.about ?? '', ver: u.photo_ver ?? 0, request: !!u.request, at: Date.now() });
+    for (const u of d.users) {
+      const c = chatOf(u.id);
+      if (c && (c.pv ?? 0) !== (u.photo_ver ?? 0)) (c.pv = u.photo_ver ?? 0), keep(c);
+    }
+  }
+}
+/** Everyone's photo as it is now: the phone sends the chats without them. */
+let lookedAt = 0;
+async function lookAll(now) {
+  if (!st.me || (!now && Date.now() - lookedAt < 300_000)) return;
+  lookedAt = Date.now();
+  try {
+    await lookUp([...new Set([st.me.id, ...[...st.chats.values()].map((c) => c.peer), ...Object.keys(st.people)].filter(Boolean))].slice(0, 1800));
+    changed();
+  } catch {
+    lookedAt = 0; // the next time we are online
   }
 }
 async function peer(id, maxAge = 6 * 3600_000) {
@@ -548,6 +564,7 @@ function meta(j) {
   if (!j || typeof j.id !== 'string') return;
   const old = st.chats.get(j.id) ?? [...st.chats.values()].find((c) => (j.gid && c.gid === j.gid) || (j.peer && c.peer === j.peer));
   const { msgs: _, ...x } = j;
+  if (!x.gid && x.pv === undefined && old?.pv) x.pv = old.pv;
   const c = { ...x, unread: j.unread ?? old?.unread ?? 0, msgs: old?.msgs ?? [], ...(old ? { names: old.names, as: old.as, at2: old.at2, typing: old.typing, presence: old.presence } : {}) };
   if (old && old.id !== c.id) st.chats.delete(old.id), dirty.add(`c:${old.id}`);
   st.chats.set(c.id, c);
@@ -589,7 +606,7 @@ async function onSync(ev) {
       }
     } else for (const [id, l] of Object.entries(j.m ?? {})) put(st.chats.get(id), l);
   }
-  if (ev.n === 0) st.loaded = true;
+  if (ev.n === 0) (st.loaded = true), lookAll(true);
   st.sync = { n: Math.max(st.sync.n, ev.n + 1), of: ev.of };
   dirty.add('sync');
   await flush();
@@ -627,7 +644,10 @@ const HANDLE = {
     const t = c && !closed(c) && line(ev, c);
     if (t && !find(c, 'sys_' + ev.id)) add(c, { id: 'sys_' + ev.id, t, at: ev.at, k: 4 });
   },
-  profile: (ev) => void peers.delete(ev.user),
+  profile(ev) {
+    const known = peers.delete(ev.user) || chatOf(ev.user);
+    if (known) lookUp([ev.user]).then(changed, () => (lookedAt = 0));
+  },
   number: (ev) => void peers.delete(ev.user),
   presence(ev) {
     for (const c of st.chats.values()) if (c.peer === ev.user) c.presence = presenceText(ev);
@@ -710,7 +730,7 @@ function connect() {
     tellSeen();
     onChange();
     phone.back();
-    fetchInbox().then(() => (resend(), watch()), () => {});
+    fetchInbox().then(() => (resend(), watch(), lookAll()), () => {});
   };
   w.onmessage = (e) => {
     heard = Date.now();
@@ -1229,6 +1249,8 @@ export function face(id, ver, isGroup, inGroup) {
     }
     faces.set(k, URL.createObjectURL(new Blob([C.unb64(b)], { type: 'image/jpeg' })));
     onChange();
-  })().catch((e) => e.status === 0 && setTimeout(() => faces.delete(k), 20_000));
+  })().catch((e) => e.status !== 403 && e.status !== 404 && setTimeout(() => (faces.delete(k), onChange()), 20_000));
   return null;
 }
+/** The photo of a chat, or of a person there is no chat with. */
+export const faceOf = (c) => (c.gid ? face(c.gid, c.pv, true) : (c.peer ?? c.id) ? face(c.peer ?? c.id, peers.get(c.peer ?? c.id)?.ver ?? c.pv) : null);

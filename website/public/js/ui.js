@@ -299,7 +299,7 @@ let find = '', archived = false, shown = 60, reply = null, atEnd = true;
 const drafts = new Map(), rows = new Map(), bubbles = new Map();
 
 const avatar = (c, cls = '') => {
-  const url = core.face(c.gid ?? c.peer ?? c.id, c.pv, !!c.gid);
+  const url = core.faceOf(c);
   return h(`div.av.c${(c.color ?? 0) % 7}${cls}`, { 'aria-hidden': 'true' }, url ? h('img', { src: url, alt: '' }) : c.initials || '?');
 };
 const CARD = { 4: '', 5: 'Poll', 6: 'Location', 7: 'Contact', 8: 'Event', 10: 'Call', 11: 'Checklist', 12: 'Hisaab', 13: 'Capsule', 14: 'Screen share' };
@@ -384,7 +384,7 @@ async function tellMe(c, m) {
   const body = `${c.gid ? `${core.nameOf(m.f, c)}: ` : ''}${short(m, c)}`;
   told.add(c.id);
   if (!desk) return calls.alertMessage(c, c.name, body);
-  const url = core.face(c.gid ?? c.peer ?? c.id, c.pv, !!c.gid);
+  const url = core.faceOf(c);
   let pic = null;
   if (url) {
     try {
@@ -552,7 +552,7 @@ function side() {
   const out = l.map((c) => {
     const hit = find && !c.name?.toLowerCase().includes(find) ? c.msgs.findLast((m) => !m.dl && m.k !== 4 && m.t.toLowerCase().includes(find)) : null;
     const m = hit ?? c.msgs.at(-1), on = calls.inCall(c.peer ?? c.gid), ty = on ? `${calls.callName()}, ${on.toLowerCase()}` : !hit && typingText(c), un = c.unread > 0 && st.open !== c.id;
-    const sig = JSON.stringify([c.name, c.pinned, muted(c), un && c.unread, st.open === c.id, ty, m?.id, m && short(m, c), m && core.tickOf(m), m?.err, m && shortDay(m.at), core.face(c.gid ?? c.peer ?? c.id, c.pv, !!c.gid), core.closed(c)]);
+    const sig = JSON.stringify([c.name, c.pinned, muted(c), un && c.unread, st.open === c.id, ty, m?.id, m && short(m, c), m && core.tickOf(m), m?.err, m && shortDay(m.at), core.faceOf(c), core.closed(c)]);
     const have = rows.get(c.id);
     if (have?.sig === sig) return have.e;
     const words = core.closed(c) ? 'Only on your phone' : m ? `${c.gid && !m.me && m.f && m.k !== 4 ? core.nameOf(m.f, c) + ': ' : ''}${short(m, c)}` : '';
@@ -640,7 +640,7 @@ function pane() {
   if (ui.sub.textContent !== sub) ui.sub.textContent = sub;
   ui.sub.className = sub.endsWith('typing…') || sub === 'online' ? 'on-text' : '';
   if (ui.name.textContent !== c.name) ui.name.textContent = c.name;
-  const face = core.face(c.gid ?? c.peer, c.pv, !!c.gid);
+  const face = core.faceOf(c);
   if (ui.face !== face) (ui.face = face), ui.av.replaceWith((ui.av = avatar(c, '.s')));
   if (!core.closed(c)) messages(c), from !== null && ((ui.box.scrollTop = ui.box.scrollHeight - from), (atEnd = false));
 }
@@ -654,7 +654,7 @@ function frameChat(c) {
   ui.name = h('b', {}, c.name);
   ui.sub = h('small');
   ui.av = avatar(c, '.s');
-  ui.face = core.face(c.gid ?? c.peer, c.pv, !!c.gid);
+  ui.face = core.faceOf(c);
   ui.text = null;
   const ring = (video, i, t) => h('button.icon', { 'aria-label': t, title: t, onclick: () => (c.gid ? calls.startGroup(c, video) : calls.start(c, video)) }, icon(i, 24));
   const head = h('header', {}, h('button.icon.back', { 'aria-label': 'Back', onclick: () => openChat(null) }, icon('arrow_back')), h('button.hd', { title: c.peer ? 'Contact info' : 'Group info', onclick: () => more.openInfo(c) }, ui.av, h('div', {}, ui.name, ui.sub)), c.peer && c.peer !== st.me.id && !c.blk && [ring(true, 'videocam', 'Video call'), ring(false, 'call', 'Voice call')], c.gid && !c.left && !core.closed(c) && [ring(true, 'videocam', 'Group video call'), ring(false, 'call', 'Group voice call')],

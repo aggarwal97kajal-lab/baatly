@@ -45,7 +45,7 @@ setLook();
 const PALETTES = [['Mitti', 'B84A33', 'A8432E'], ['Neem', '1F8A70', '2BA37F'], ['Neel', '2F5BD3', '4A74E8'], ['Jamun', '7B4FC9', '9466E0'], ['Gulabi', 'C9446E', 'E05C86'], ['Samundar', '0E8C9B', '14A7B8'], ['Kesar', 'E06C00', 'F57C00'], ['Aam', 'C99500', 'F2B705', 1], ['Lal', 'C62828', 'E53935'], ['Coffee', '7E4E33', 'A0694A'], ['Pista', '5F8226', '7FA33A'], ['Aasmaan', '0A84C6', '29A3E0'], ['Indigo', '4A55C4', '6673E0'], ['Rani', 'A12483', 'C2389F'], ['Sona', 'A8821F', 'D4A93C', 1], ['Graphite', '566570', '8A9AA6'], ['Gulmohar', 'E5533D', 'FF6F59'], ['Mehroon', 'A3324F', 'C2456A'], ['Lavender', '7C5FD6', 'A68BEB'], ['Mint', '13A57A', '2FCB98'], ['Chandan', '9C7445', 'C9A06E'], ['Sage', '5E7D66', '8AA892'], ['Sunset', 'E0566E', 'FF7E5F'], ['Ocean', '1F6FD0', '3B8BEB'], ['Aurora', '6A45C4', '8A63D8'], ['Aam Ras', 'E0661A', 'F79A2E']];
 export function paint(pane, c) {
   const p = c && Number.isInteger(c.tp) && c.tp > 0 ? PALETTES[c.tp] : null;
-  for (const [k, v] of Object.entries({ '--pl': p && `#${p[1]}`, '--pd': p && `#${p[2]}`, '--po': p && (p[3] ? '#1A1A1A' : '#fff') })) v ? pane.style.setProperty(k, v) : pane.style.removeProperty(k);
+  for (const [k, v] of Object.entries({ '--pl': p && `#${p[1]}`, '--pd': p && `#${p[2]}`, '--po': p && (p[3] ? '#1A1A1A' : '#fff'), '--seen': p && (p[3] ? '#1677D8' : parseInt(String(p[1]).slice(-2), 16) > parseInt(String(p[1]).slice(-6, -4), 16) && '#9FDCFF') })) v ? pane.style.setProperty(k, v) : pane.style.removeProperty(k);
   pane.classList.toggle('own', !!p);
 }
 
@@ -183,7 +183,7 @@ export function follow(c) {
   side.c = c;
   if (side.kind === 'info' && side.sig !== sig(c)) openInfo(c);
 }
-const sig = (c) => JSON.stringify([c.name, c.about, c.mute, c.dis, c.fav, c.ls, c.blk, c.left, c.mem, c.adm, c.pv, c.desc, c.msgs.length, core.face(c.gid ?? c.peer, c.pv, !!c.gid), c.presence]);
+const sig = (c) => JSON.stringify([c.name, c.about, c.mute, c.dis, c.fav, c.ls, c.blk, c.left, c.mem, c.adm, c.pv, c.desc, c.msgs.length, core.faceOf(c), c.presence]);
 const line = (i, t, f, { sub, end, bad } = {}) => u.h('button.it' + (bad ? '.bad' : ''), { onclick: f }, u.icon(i, 23), u.h('span', {}, t, sub && u.h('small', {}, sub)), end);
 const tall = (n, on, f) => u.h('input', { type: 'checkbox', role: 'switch', 'aria-label': n, checked: on, onchange: f });
 

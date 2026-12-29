@@ -526,7 +526,7 @@ export function draw() {
   root.classList.toggle('pic', G4 || theirs || (!!cam && !theirs && s.state !== 'incoming'));
   if (s.group) el.grid.hidden = !G4;
   if (G4) G.tiles(s, el.grid, ui);
-  const c = s.secret ? null : s.group ? core.chatOfGroup(s.gid) : core.chatOf(s.peer), face = c ? core.face(c.gid ?? c.peer, c.pv, !!c.gid) : null;
+  const c = s.secret ? null : s.group ? core.chatOfGroup(s.gid) : core.chatOf(s.peer), face = c ? core.faceOf(c) : null;
   if (el.face !== `${face}${s.name}`) (el.face = `${face}${s.name}`), el.av.replaceWith((el.av = ui.avatar(s.secret ? { initials: '•' } : c ?? { id: s.peer ?? s.id, color: 4, initials: s.name.slice(0, 1).toUpperCase() })));
   el.name.textContent = s.secret ? 'Locked chat' : s.name;
   el.state.textContent = state(s);
