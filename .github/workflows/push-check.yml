@@ -27,9 +27,5 @@ jobs:
         run: |
           ID=$(npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const db=j.find(x=>x.name==="baatly-db-asia");console.log(db?db.uuid:"")})')
           sed -i "s/00000000-0000-0000-0000-000000000000/$ID/" wrangler.toml
-      - name: Check push
-        run: node diag/push_check.mjs
-      - name: Message timing
-        run: npm i --no-save ws@8 && node diag/latency.mjs
       - name: Two ticks, last hours
         run: node diag/ticks.mjs
