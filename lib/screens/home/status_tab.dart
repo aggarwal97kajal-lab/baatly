@@ -404,6 +404,7 @@ class _StatusViewerState extends State<StatusViewer> with TickerProviderStateMix
     _filmOf = null;
     _loading = _broken = false;
     if (f == null) return;
+    unawaited(f.pause()); // silent at once
     unawaited(f.dispose());
     unawaited(StoryFilm.awake(false));
   }

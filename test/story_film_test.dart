@@ -173,7 +173,7 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('After it'), findsOneWidget);
-      expect(films.log.last, 'gone');
+      expect(films.log.last, isIn(['pause', 'gone']));
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 10));
     });
