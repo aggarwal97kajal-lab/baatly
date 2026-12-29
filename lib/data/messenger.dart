@@ -1082,6 +1082,15 @@ class Messenger {
     final ver = (u['photo_ver'] as int?) ?? 0;
     final gone = peer.photo != null && !File(peer.photo!).existsSync();
     if (ver != peer.photoVer || (ver > 0 && (peer.photo == null || gone))) await _syncPhoto(peer, ver);
+    // A chat that lost its photo gets it back.
+    if (peer.photo != null) {
+      for (final c in _s.chats) {
+        if (c.peerId == id && !c.isNotes && c.photo != peer.photo) {
+          c.photo = peer.photo;
+          _s.changed();
+        }
+      }
+    }
     final cv = (u['cover_ver'] as num?)?.toInt() ?? 0;
     if (cv != peer.coverVer || (cv > 0 && (peer.cover == null || !File(peer.cover!).existsSync()))) unawaited(_covers = _covers.then((_) => _syncCover(peer, cv))); // one at a time, photos go first
     return peer;
