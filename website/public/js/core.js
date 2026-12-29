@@ -17,6 +17,9 @@ let sk; // the key for history from the phone
 let onChange = () => {};
 let onOut = () => {};
 export const listen = (change, out) => ((onChange = change), (onOut = out));
+/** My phone put someone into its contacts, or couldn't. */
+let onSaved = () => {};
+export const saved = (f) => (onSaved = f);
 /** What calls.js wants to hear: an event of a call, and that the connection is back. */
 let phone = { event() {}, back() {}, message() {} };
 let news = () => {};
@@ -209,9 +212,17 @@ const colour = (id) => [...id].reduce((a, x) => a + x.charCodeAt(0), 0) % 7;
 /** On the phone only: locked or vanishing, or sharing is stopped in it. */
 export const closed = (c) => !!(c.hide || c.ns1 || c.ns2);
 
+/** The chat with myself. */
+export const isMe = (c) => !!c?.peer && c.peer === st.me?.id;
 async function direct(id) {
   const have = [...st.chats.values()].find((c) => c.peer === id);
   if (have) return have;
+  if (id === st.me.id) {
+    const n = st.me.name || 'You', c = { id: 'notes', peer: id, name: st.me.name ? `${n} (You)` : n, initials: initials(n), color: 2, about: 'Message yourself', unread: 0, msgs: [] };
+    st.chats.set(c.id, c);
+    keep(c);
+    return c;
+  }
   const p = await peer(id, 0);
   const name = st.people[id] || p.name || 'Unknown';
   const c = { id, peer: id, name, initials: initials(name), color: colour(id), about: p.about, pv: p.ver, unread: 0, msgs: [], ...(p.request ? { hide: 1 } : {}) };
@@ -405,7 +416,7 @@ async function onSelf(ev) {
     if (controlOf(p)) return control(c, st.me.id, p, ev.at);
     if (!safeId(x.id) || find(c, x.id)) return;
     topic(c, p.tp);
-    add(c, fromPayload(x.id, p, ev.at, { me: true, s: 1, ...(p.ttl > 0 ? { x: (p.ts ?? ev.at) + p.ttl * 1000 } : {}) }));
+    add(c, fromPayload(x.id, p, ev.at, { me: true, s: isMe(c) ? 3 : 1, ...(p.ttl > 0 ? { x: (p.ts ?? ev.at) + p.ttl * 1000 } : {}) }));
     (early.get(x.id) ?? []).forEach(receipt);
     early.delete(x.id);
   } else if (x.k === 'read') {
@@ -434,7 +445,8 @@ async function onSelf(ev) {
   } else if (x.k === 'star') {
     const ids = new Set(x.m);
     for (const c of st.chats.values()) for (const m of c.msgs) if (ids.has(m.id)) (m.st = x.on === true), keep(c, m);
-  } else if (x.k === 'set') st.rr = x.rr !== false, dirty.add('sync');
+  } else if (x.k === 'saved') onSaved(x);
+  else if (x.k === 'set') st.rr = x.rr !== false, dirty.add('sync');
 }
 
 /** What was done with a chat, here or on my other computer. The phone does the same with its own. */
@@ -495,6 +507,28 @@ export async function person({ username, countryCode, number }) {
   const id = username ? (await api('GET', `/v1/users/find?u=${encodeURIComponent(username)}`)).user.id : (await api('POST', '/v1/web/person', { countryCode, number })).id;
   return chatWith(id);
 }
+/** Someone new for my phone's contacts; `on`: they are on BAATLY, and this is the chat with them. */
+export async function savePerson(name, { countryCode, number }, keepIt) {
+  let c = null;
+  try {
+    c = await person({ countryCode, number });
+  } catch (e) {
+    if (e.status !== 404) throw e;
+  }
+  if (keepIt) note({ k: 'do', a: 'contact', v: { name, phone: `${countryCode}${number}` } });
+  if (c && keepIt && !isMe(c)) {
+    st.people[c.peer] = c.name = name;
+    c.initials = initials(name);
+    dirty.add('people');
+    keep(c);
+    changed();
+  }
+  return c;
+}
+export const linksOf = async (c) => (await api('GET', `/v1/groups/${c.gid}/links`)).links;
+export const newLink = async (c) => (await api('POST', `/v1/groups/${c.gid}/links`, {})).links;
+export const endLink = async (c, code) => (await api('DELETE', `/v1/groups/${c.gid}/links/${code}`)).links;
+export const chatOfGroup = (gid) => [...st.chats.values()].find((c) => c.gid === gid);
 export const about = async (id) => (await api('GET', `/v1/users/${id}`)).user;
 /** Every member of a group, as shown there. */
 export const members = async (c) => (await api('GET', `/v1/groups/${c.gid}`)).group.members;
@@ -690,7 +724,7 @@ function connect() {
     if (ev.type === 'signed_out') return void out('phone');
     if (ev.type === 'ack') return acks.get(ev.rid)?.(ev.ok === true);
     if (ev.type === 'send_failed') return refused(ev);
-    if (ev.type === 'call') return phone.event(ev); // a call waits for nothing else
+    if (ev.type === 'call' || ev.type === 'gcall') return phone.event(ev); // a call waits for nothing else
     take([ev]);
   };
   w.onclose = () => {
@@ -786,7 +820,7 @@ let watched = 0;
 /** Who I talk to: online, typing. */
 async function watch() {
   const c = st.chats.get(st.open);
-  if (!c?.peer || !st.online || !inFront()) return;
+  if (!c?.peer || isMe(c) || !st.online || !inFront()) return;
   watched = Date.now();
   try {
     c.presence = presenceText(await api('POST', `/v1/users/${c.peer}/presence`, {}));
@@ -843,7 +877,7 @@ const tellPhone = async (x) => {
 
 let typed = 0, typedIn = null;
 export function typingIn(c, on) {
-  if (!on && !typedIn) return;
+  if (isMe(c) || (!on && !typedIn)) return;
   if (on && typedIn === c.id && Date.now() - typed < 3000) return;
   typed = Date.now();
   typedIn = on ? c.id : null;
@@ -852,6 +886,13 @@ export function typingIn(c, on) {
 
 // ------------------------------------------------------------------ sending
 async function post(c, id, payload, silent) {
+  if (isMe(c)) {
+    // Nobody else gets it: it goes to my phone, and to my other computer.
+    const x = { k: 'out', id, u: c.peer, p: payload, ...(silent ? { s: 1 } : {}) };
+    if ((await C.seal(mine, x, mine.pub)).length >= 120_000) throw new ApiError(413, 'TOO_LARGE', 'This message is too long.');
+    if (!(await tellPhone(x))) throw new ApiError(0, 'OFFLINE', OFFLINE);
+    return;
+  }
   const flags = silent ? { silent: true } : {};
   if (c.gid) {
     const g = await group(c.gid);
@@ -918,7 +959,7 @@ function deliver(c, m) {
       if (file) await file;
       const ttl = m.x ? Math.round((m.x - m.at) / 1000) : 0;
       await post(c, m.id, { t: m.t, ts: m.at, ...(ttl ? { ttl } : {}), ...(m.md ? { md: m.md } : {}) });
-      if (!m.s) m.s = 1;
+      if (!m.s) m.s = isMe(c) ? 3 : 1;
       delete m.file;
     } catch (e) {
       // No internet: goes out by itself later.
@@ -964,7 +1005,7 @@ async function sendFile(m) {
   const f = m.file, md = m.md;
   if (f.size > 2 * 1024 ** 3) throw new ApiError(413, 'TOO_LARGE', 'Files up to 2 GB can be sent.');
   if (!f.size) throw new ApiError(400, 'EMPTY', 'This file is empty.');
-  const show = (n) => ((m.p = Math.min(1, n)), m.at ? m.at(m.p) : onChange());
+  const show = (n) => ((m.p = Math.min(1, n)), m.tell ? m.tell(m.p) : onChange());
   show(0);
   if (f.size <= 2 * C.PIECE) {
     const { key, blob } = await C.lock(await f.arrayBuffer());
@@ -1103,7 +1144,7 @@ export async function postFilm(film, at) {
 }
 /** A photo for a channel: its key goes with the post, which anyone may read. */
 export async function sendPhoto(file, md, at) {
-  const m = { file, md, at };
+  const m = { file, md, tell: at };
   await sendFile(m);
   return m.md;
 }
@@ -1137,6 +1178,7 @@ export function fetchFile(m) {
   const job = (async () => {
     const md = m.md;
     let blob = m.file;
+    if (!blob && !md?.id) throw new ApiError(404, 'GONE', 'This file is only on your phone.');
     if (!blob && md.cv === 2) {
       const box = await C.pieces(C.unb64(md.k)), cs = md.cs ?? C.PIECE, n = Math.ceil(md.size / cs), got = [];
       let next = 0, have = 0;

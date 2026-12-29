@@ -4,7 +4,10 @@ import * as calls from './calls.js';
 // Everything around the chats: the bar on the left, calls, media, settings, and what can be done with a chat.
 const { st, act } = core;
 let u; // small parts from ui.js: h, icon, avatar, toast, dialog, ask, menu, ...
-export const setup = (parts) => (u = parts);
+export const setup = (parts) => {
+  u = parts;
+  core.saved((x) => u.toast(x.ok ? `${x.n} is saved on your phone` : x.wait ? `Open BAATLY on your phone to save ${x.n}` : `Couldn't save ${x.n}. Allow BAATLY to use the contacts on your phone.`));
+};
 const desk = window.baatly;
 const API_SITE = 'https://baatly-api.baatly.workers.dev';
 const kept = (k) => {
@@ -123,9 +126,9 @@ async function callLink(c) {
 
 /** Everything the three dots in a chat offer. */
 export function chatMenu(at, c) {
-  const p = !!c.peer, w = !core.canWrite(c), shut = core.closed(c);
+  const me = core.isMe(c), p = !!c.peer && !me, w = !me && !core.canWrite(c), shut = core.closed(c);
   u.menu(at, [
-    ['info', p ? 'Contact info' : 'Group info', () => openInfo(c)],
+    ['info', p || me ? 'Contact info' : 'Group info', () => openInfo(c)],
     !shut && ['search', 'Search', () => openSearch(c)],
     !shut && ['check_box', 'Select messages', () => select(c)],
     [u.muted(c) ? 'notifications' : 'notifications_off', u.muted(c) ? 'Unmute notifications' : 'Mute notifications', () => mute(c)],
@@ -140,7 +143,7 @@ export function chatMenu(at, c) {
     p && ['flag', 'Report', () => reportIt(c)],
     p && ['block', c.blk ? 'Unblock' : 'Block', () => blockIt(c)],
     ['remove_circle_outline', 'Clear chat', () => wipeIt(c), 1],
-    p || c.left ? ['delete', 'Delete chat', () => removeIt(c), 1] : ['logout', 'Leave group', () => leaveIt(c), 1],
+    !me && (p || c.left ? ['delete', 'Delete chat', () => removeIt(c), 1] : ['logout', 'Leave group', () => leaveIt(c), 1]),
   ]);
 }
 /** On a chat in the list, with the right mouse button. */
@@ -153,7 +156,7 @@ export function rowMenu(at, c) {
     ['playlist_add', 'Add to list', () => lists(c)],
     c.unread ? ['done_all', 'Mark as read', () => core.markRead(c)] : ['forum', 'Mark as unread', () => act(c, 'unread', true)],
     ['lock', 'Lock chat', () => lockIt(c)],
-    ['delete', c.gid && !c.left ? 'Leave group' : 'Delete chat', () => (c.gid && !c.left ? leaveIt(c) : removeIt(c)), 1],
+    !core.isMe(c) && ['delete', c.gid && !c.left ? 'Leave group' : 'Delete chat', () => (c.gid && !c.left ? leaveIt(c) : removeIt(c)), 1],
   ]);
 }
 
@@ -185,13 +188,13 @@ const line = (i, t, f, { sub, end, bad } = {}) => u.h('button.it' + (bad ? '.bad
 const tall = (n, on, f) => u.h('input', { type: 'checkbox', role: 'switch', 'aria-label': n, checked: on, onchange: f });
 
 export function openInfo(c) {
-  const h = u.h, p = !!c.peer, shut = core.closed(c), pics = real(c).filter((m) => (m.k === 2 && !m.md?.stk && !m.md?.once) || (m.k === 9 && !m.md?.once)).reverse();
+  const h = u.h, me = core.isMe(c), p = !!c.peer, shut = core.closed(c), admin = !p && !c.left && (c.adm ?? []).includes(st.me.id), pics = real(c).filter((m) => (m.k === 2 && !m.md?.stk && !m.md?.once) || (m.k === 9 && !m.md?.once)).reverse();
   const count = real(c).filter((m) => [2, 3, 9].includes(m.k) && !m.md?.stk && !m.md?.once).length + links(c).length;
   const face = u.avatar(c, '.xl'), more = h('div', {});
   const scroll = side?.kind === 'info' && side.c.id === c.id ? side.e.querySelector('.inside')?.scrollTop : 0;
   put('info', c, p ? 'Contact info' : 'Group info', h('div.inside', {},
     h('div.who2', {}, face, h('h2', {}, c.name), h('p', {}, p ? c.phone || (c.un ? '@' + c.un : '') : `Group, ${(c.mem ?? []).length} members`), p && c.presence && h('p.on-text', {}, c.presence)),
-    !shut && h('div.three', {}, p && !c.blk && [h('button', { onclick: () => calls.start(c, false) }, u.icon('call', 24), 'Voice'), h('button', { onclick: () => calls.start(c, true) }, u.icon('videocam', 24), 'Video')], !p && !c.left && (c.adm ?? []).includes(st.me.id) && h('button', { onclick: () => addPeople(c) }, u.icon('person_add', 24), 'Add'), h('button', { onclick: () => openSearch(c) }, u.icon('search', 24), 'Search')),
+    !shut && h('div.three', {}, p && !me && !c.blk && [h('button', { onclick: () => calls.start(c, false) }, u.icon('call', 24), 'Voice'), h('button', { onclick: () => calls.start(c, true) }, u.icon('videocam', 24), 'Video')], admin && h('button', { onclick: () => addPeople(c) }, u.icon('person_add', 24), 'Add'), h('button', { onclick: () => openSearch(c) }, u.icon('search', 24), 'Search')),
     (p ? c.about : c.desc) && h('p.about', {}, p ? c.about : c.desc),
     !shut && [
       line('photo_library', 'Media, links and docs', () => openMedia(c), { end: h('em', {}, String(count)) }),
@@ -199,7 +202,8 @@ export function openInfo(c) {
       line('star', 'Starred messages', () => openStars(c), { end: h('em', {}, String(c.msgs.filter((m) => m.st && !m.dl).length || '')) }),
     ],
     h('label.it', {}, u.icon('notifications', 23), h('span', {}, 'Mute notifications'), tall('Mute notifications', !!u.muted(c), (e) => (e.preventDefault(), (e.target.checked = !!u.muted(c)), mute(c)))),
-    p && !shut && line('timer', 'Disappearing messages', () => vanish(c), { sub: timeName(c.dis) }),
+    admin && line('link', 'Invite link', () => inviteLink(c), { sub: 'Anyone with the link can join' }),
+    p && !me && !shut && line('timer', 'Disappearing messages', () => vanish(c), { sub: timeName(c.dis) }),
     line('palette', 'Chat theme', () => theme(c), { sub: PALETTES[c.tp ?? 0]?.[0] }),
     h('div.it.flat', {}, u.icon('lock', 23), h('span', {}, 'Encryption', h('small', {}, 'Messages and calls are end-to-end encrypted. Compare the safety number on your phone.'))),
     more,
@@ -207,8 +211,8 @@ export function openInfo(c) {
     line('playlist_add', 'Add to list', () => lists(c), { sub: (c.ls ?? []).join(', ') }),
     !shut && line('ios_share', 'Export chat', () => exportChat(c)),
     line('remove_circle_outline', 'Clear chat', () => wipeIt(c), { bad: 1 }),
-    p && [line('block', c.blk ? `Unblock ${c.name}` : `Block ${c.name}`, () => blockIt(c), { bad: 1 }), line('flag', `Report ${c.name}`, () => reportIt(c), { bad: 1 })],
-    p || c.left ? line('delete', 'Delete chat', () => removeIt(c), { bad: 1 }) : line('logout', 'Leave group', () => leaveIt(c), { bad: 1 })));
+    p && !me && [line('block', c.blk ? `Unblock ${c.name}` : `Block ${c.name}`, () => blockIt(c), { bad: 1 }), line('flag', `Report ${c.name}`, () => reportIt(c), { bad: 1 })],
+    me ? null : p || c.left ? line('delete', 'Delete chat', () => removeIt(c), { bad: 1 }) : line('logout', 'Leave group', () => leaveIt(c), { bad: 1 })));
   side.sig = sig(c);
   if (scroll) side.e.querySelector('.inside').scrollTop = scroll;
   if (!p) {
@@ -217,7 +221,7 @@ export function openInfo(c) {
       const know = core.chatOf(id) ?? { id, peer: id, initials: core.nameOf(id, c).slice(0, 1).toUpperCase(), color: [...id].reduce((a, x) => a + x.charCodeAt(0), 0) % 7 };
       return h('button.row', { disabled: id === st.me.id, onclick: () => tried(async () => u.openChat((await core.chatWith(id)).id)) }, u.avatar(know, '.s'), h('div', {}, h('b', {}, core.nameOf(id, c))), (c.adm ?? []).includes(id) && h('span.tag', {}, 'Admin'));
     }));
-  } else if (!side.asked) {
+  } else if (!side.asked && !me) {
     // Their number and what they wrote about themselves may have changed.
     const s = side;
     core.about(c.peer).then((x) => {
@@ -381,23 +385,77 @@ async function addPeople(c) {
   const ids = await people(`Add to ${c.name}`, { ok: 'Add', not: c.mem });
   if (ids?.length && (await tried(() => core.addTo(c, ids)))) u.toast('Added');
 }
+/** The group's link that works for everyone, made now if there is none. */
+async function inviteLink(c) {
+  const h = u.h, works = (l) => !l.off && (!l.expires_at || l.expires_at > core.now()) && (!l.max_uses || l.uses < l.max_uses), best = (ls) => ls.find((l) => works(l) && !l.expires_at && !l.max_uses) ?? ls.find(works);
+  let l;
+  if (!(await tried(async () => (l = best(await core.linksOf(c)) ?? best(await core.newLink(c)))))) return;
+  const url = () => `${API_SITE}/j/${l.code}`, code = h('div.qr', {}), words = h('p.url', {}), until = h('small', {});
+  const draw = () => {
+    code.replaceChildren(u.drawCode(url(), 'QR code of the invite link'));
+    words.textContent = url().replace('https://', '');
+    until.textContent = [l.expires_at && `Works until ${new Date(l.expires_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`, l.max_uses && `${l.uses} of ${l.max_uses} joined`].filter(Boolean).join('. ') || 'Scan with a phone camera, or share the link. New people join as members.';
+  };
+  const b = (i, t, f) => {
+    const e = h('button', { onclick: () => f(e) }, u.icon(i, 23), h('span', {}, t));
+    return e;
+  };
+  const copy = b('content_copy', 'Copy link', async (e) => {
+    if (!(await navigator.clipboard.writeText(url()).then(() => true, () => false))) return u.toast(url());
+    e.replaceChildren(u.icon('check', 23), h('span', {}, 'Copied'));
+    setTimeout(() => e.replaceChildren(u.icon('content_copy', 23), h('span', {}, 'Copy link')), 2500);
+  });
+  const d = u.dialog(h('h2', {}, 'Invite link'), h('div.inv', {}, code, h('div', {}, h('b', {}, c.name), until)), words, h('div.three', {}, copy, b('send', 'Send in chat', async () => {
+    const to = await people('Send to', { one: true });
+    if (to?.length) await tried(async () => core.send(await core.chatWith(to[0]), `Join "${c.name}" on BAATLY: ${url()}`)) && u.toast('Sent');
+  }), b('restart_alt', 'Reset link', async () => {
+    if (!(await u.ask('Reset the link?', 'The old link stops working. Whoever joined stays in the group.', 'Reset', true))) return;
+    if (await tried(async () => (await core.endLink(c, l.code), (l = best((await core.newLink(c)).filter((x) => x.code !== l.code)))))) draw(), u.toast('New link made');
+  })), h('div.do', {}, h('button.btn', { onclick: () => d.close() }, 'Done')));
+  draw();
+}
+/** What someone typed as a phone number: { countryCode, number }, or null. `cc`: chosen beside it. */
+function numberIn(v, cc) {
+  const num = v.replace(/[\s()-]/g, '');
+  if (!/^\+?\d{6,}$/.test(num)) return null;
+  if (!num.startsWith('+')) return { countryCode: `+${cc}`, number: num.replace(/^0/, '') };
+  const own = u.COUNTRIES.map((y) => y[1]).sort((a, b) => b.length - a.length).find((y) => num.slice(1).startsWith(y));
+  return { countryCode: `+${own ?? ''}`, number: num.slice(1 + (own?.length ?? 0)) };
+}
+/** With a name of their own, also in the phone's contacts. */
+export function newContact() {
+  const h = u.h, name = h('input.pin', { placeholder: 'Name', 'aria-label': 'Name', maxlength: 80 }), code = h('select', { 'aria-label': 'Country' }, u.COUNTRIES.map(([n, k]) => h('option', { value: k }, `${n} +${k}`))), num = h('input.pin', { type: 'tel', placeholder: 'Phone number', 'aria-label': 'Phone number', maxlength: 24 });
+  const keep = h('input', { type: 'checkbox', role: 'switch', checked: true }), bad = h('p.bad', { role: 'alert' }), go = h('button.btn', {}, 'Save');
+  const d = u.dialog(h('h2', {}, 'New contact'), h('form', { onsubmit: async (e) => {
+    e.preventDefault();
+    const n = name.value.trim(), x = numberIn(num.value, code.value);
+    if (!n) return name.focus();
+    if (!x) return (bad.textContent = 'Check the phone number.'), num.focus();
+    bad.textContent = '';
+    go.disabled = true;
+    try {
+      const c = await core.savePerson(n, x, keep.checked);
+      d.close();
+      if (c && !c.hide) u.openChat(c.id);
+      u.toast(c ? (keep.checked ? 'Saving on your phone' : `${n} is on BAATLY`) : keep.checked ? `Saving on your phone. ${n} isn't on BAATLY yet.` : `${n} isn't on BAATLY yet`);
+    } catch (err) {
+      bad.textContent = u.why(err);
+    }
+    go.disabled = false;
+  } }, name, h('label.pick', {}, code), num, h('label.set', {}, h('span', {}, h('b', {}, 'Save to phone'), h('small', {}, "In your phone's contacts")), keep), bad, h('div.do', {}, h('button.btn.soft', { type: 'button', onclick: () => d.close() }, 'Cancel'), go)));
+}
 /** By number or @username: also people who are not in my phone book. */
 export function newPerson() {
   const h = u.h, code = h('select', { 'aria-label': 'Country' }, u.COUNTRIES.map(([n, k]) => h('option', { value: k }, `${n} +${k}`))), i = h('input.pin', { placeholder: '@username or phone number', 'aria-label': 'Username or phone number', maxlength: 24 }), bad = h('p.bad', { role: 'alert' }), go = h('button.btn', {}, 'Open chat');
   const pick = h('label.pick', { hidden: true }, code);
   i.oninput = () => (pick.hidden = !/^[\d\s()+-]{3,}$/.test(i.value) || i.value.trim().startsWith('+'));
-  const d = u.dialog(h('h2', {}, 'Find someone'), h('p', {}, 'Anyone on BAATLY. To save a name for them, add them to your contacts on your phone.'), h('form', { onsubmit: async (e) => {
+  const d = u.dialog(h('h2', {}, 'Find someone'), h('p', {}, 'Anyone on BAATLY.'), h('form', { onsubmit: async (e) => {
     e.preventDefault();
-    const v = i.value.trim(), num = v.replace(/[\s()-]/g, '');
+    const v = i.value.trim();
     bad.textContent = '';
     go.disabled = true;
     try {
-      let x = { username: v.replace(/^@/, '') };
-      if (/^\+?\d{6,}$/.test(num)) {
-        const cc = num.startsWith('+') ? u.COUNTRIES.map((y) => y[1]).sort((a, b) => b.length - a.length).find((y) => num.slice(1).startsWith(y)) : code.value;
-        x = { countryCode: `+${cc ?? ''}`, number: num.startsWith('+') ? num.slice(1 + (cc?.length ?? 0)) : num.replace(/^0/, '') };
-      }
-      const c = await core.person(x);
+      const c = await core.person(numberIn(v, code.value) ?? { username: v.replace(/^@/, '') });
       d.close();
       c.hide ? u.toast('This chat is only on your phone') : u.openChat(c.id);
     } catch (err) {
