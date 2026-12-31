@@ -2,26 +2,6 @@ name: Shots
 permissions:
   contents: write
 jobs:
-  shots:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-    - uses: actions/checkout@v4
-    - uses: subosito/flutter-action@v2
-      with:
-        channel: stable
-        cache: 'true'
-    - run: flutter pub get
-    - run: "flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee analyze.txt | grep -v \"info \u2022\" | tail -80"
-    - run: flutter test test/shots_test.dart --update-goldens 2>&1 | tee shots.txt | tail -60 || true
-    - run: mv test/shots_test.dart /tmp/ && flutter test 2>&1 | tee tests.txt | tail -60 || true
-    - run: 'git config user.name shots; git config user.email shots@example.com
-
-        git checkout --orphan ui-shots-out; git rm -rqf --cached .; mkdir -p test/shots; touch test/shots/.k; git add -f test/shots analyze.txt shots.txt tests.txt
-
-        git commit -qm shots; git push -f origin ui-shots-out
-
-        '
   start:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -40,7 +20,7 @@ jobs:
     - run: 'rm -f test/shots_test.dart; flutter pub get; SDKM=$(ls $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager | head -1); yes | $SDKM --licenses >/dev/null || true; yes | $SDKM --install "ndk;29.0.13113456" >/dev/null || true
 
         flutter build apk --release -t test/share_main.dart --target-platform android-x64 $DART_DEFINES'
-    - run: mkdir -p /tmp/shots
+    - run: mkdir -p /tmp/shots; bash test/sender/build.sh
     - run: 'echo ''KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"'' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
 
         sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm'
