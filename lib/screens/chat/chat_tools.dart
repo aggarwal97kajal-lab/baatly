@@ -111,7 +111,7 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
 /// Forward a message to one or more chats.
 /// Pick chats, then run [send] for each.
 Future<void> pickChatsAndSend(BuildContext context, void Function(Chat c) send) async {
-  final picked = await Navigator.of(context).push<List<Chat>>(MaterialPageRoute(builder: (_) => _ForwardPicker()));
+  final picked = await Navigator.of(context).push<List<Chat>>(MaterialPageRoute(builder: (_) => const ChatPicker()));
   if (picked == null || picked.isEmpty) return;
   for (final c in picked) {
     send(c);
@@ -160,7 +160,7 @@ Future<void> forwardMessage(BuildContext context, Message m) => forwardMany(cont
 /// Pick chats once, forward every message to each of them.
 Future<void> forwardMany(BuildContext context, List<Message> list) async {
   if (list.any((m) => sharingIsOff(context, chatOf(m)))) return;
-  final picked = await Navigator.of(context).push<List<Chat>>(MaterialPageRoute(builder: (_) => _ForwardPicker()));
+  final picked = await Navigator.of(context).push<List<Chat>>(MaterialPageRoute(builder: (_) => const ChatPicker()));
   if (picked == null || picked.isEmpty || !context.mounted) return;
   if (list.any((m) => sharingIsOff(context, chatOf(m)))) return; // stopped while choosing
   for (final c in picked) {
@@ -173,24 +173,32 @@ Future<void> forwardMany(BuildContext context, List<Message> list) async {
   }
 }
 
-class _ForwardPicker extends StatefulWidget {
-  @override
-  State<_ForwardPicker> createState() => _ForwardPickerState();
+/// Chats something can be sent to now. Locked ones stay hidden here too.
+bool canSendTo(Chat c) {
+  final ms = Messenger.instance;
+  return (c.isReal || !AppState.instance.realChats) && !c.left && !c.locked && !c.request && !ms.isBlocked(c.peerId) && (!c.isRealGroup || (ms.canSendInGroup(c) && ms.slowUntil(c) == null));
 }
 
-class _ForwardPickerState extends State<_ForwardPicker> {
+class ChatPicker extends StatefulWidget {
+  final String title;
+  const ChatPicker({super.key, this.title = 'Forward to…'});
+  @override
+  State<ChatPicker> createState() => _ForwardPickerState();
+}
+
+class _ForwardPickerState extends State<ChatPicker> {
   final _sel = <Chat>{};
   String _q = '';
   @override
   Widget build(BuildContext context) {
     final bc = context.bc;
-    final chats = AppState.instance.chats.where((c) => (c.isReal || !AppState.instance.realChats) && !c.left).where((c) => _q.isEmpty || c.name.toLowerCase().contains(_q.toLowerCase())).toList()
+    final chats = AppState.instance.chats.where(canSendTo).where((c) => _q.isEmpty || c.name.toLowerCase().contains(_q.toLowerCase())).toList()
       ..sort((a, b) => (b.last?.time ?? DateTime(0)).compareTo(a.last?.time ?? DateTime(0)));
     return Scaffold(
       appBar: AppBar(
         title: TextField(
           onChanged: (v) => setState(() => _q = v.trim()),
-          decoration: const InputDecoration(hintText: 'Forward to…', border: InputBorder.none),
+          decoration: InputDecoration(hintText: widget.title, border: InputBorder.none),
         ),
       ),
       floatingActionButton: _sel.isEmpty

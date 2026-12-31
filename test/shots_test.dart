@@ -1,3 +1,6 @@
+import 'package:baatly/data/share_in.dart';
+import 'package:baatly/screens/chat/share_screen.dart';
+import 'package:baatly/screens/chat/chat_tools.dart' show ChatPicker;
 import 'package:baatly/data/backup.dart';
 import 'package:baatly/screens/call/group_call_screen.dart';
 import 'package:baatly/screens/home/status_video.dart';
@@ -354,4 +357,9 @@ void main() {
   one('bk_wait', () => Scaffold(body: SafeArea(child: BackupWaits(onChoose: () {}))));
   GroupCallSession gc() { final s = GroupCallSession(id: 'grp-1', groupId: 'g', groupName: 'Nukkad Team', outgoing: true, video: false, state: GroupCallState.live)..speaking = {'neh'}; s.peers['neh'] = GroupPeer('neh')..connected = true; s.peers['aar'] = GroupPeer('aar')..connected = true..muted = true; s.asked['rak'] = DateTime.now(); return s; }
   one('gc_live', () => GroupCallScreen(session: gc()), then: (t) async { await t.tap(find.text('React')); await t.pump(const Duration(milliseconds: 300)); });
+  one('sh_pick', () => const ChatPicker(title: 'Send to…'), then: (t) async { await t.tap(find.byType(CheckboxListTile).at(1)); await t.pump(); });
+  SharedIn shd(List<SharedFile> f, [String x = '']) => SharedIn(text: x, count: f.length, files: Future.value((files: f, failed: 0)));
+  one('sh_photo', () => ShareReviewScreen(shared: shd([const SharedFile('assets/wallpapers/mausam.jpg', 'sunset.jpg', 'image/jpeg'), const SharedFile('assets/wallpapers/mausam.jpg', 'b.jpg', 'image/jpeg')]), chats: AppState.instance.chats.take(2).toList()));
+  one('sh_pdf', () => ShareReviewScreen(shared: shd([const SharedFile('assets/wallpapers/mausam.jpg', 'April sheet.pdf', 'application/pdf')]), chats: AppState.instance.chats.take(1).toList()));
+  one('sh_text', () => ShareReviewScreen(shared: shd([], 'https://example.com/goa'), chats: AppState.instance.chats.take(1).toList()));
 }
