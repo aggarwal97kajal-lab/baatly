@@ -1,6 +1,7 @@
 import '../call/voice_ui.dart';
 import '../../data/story_film.dart';
 import '../../data/file_finder.dart';
+import '../../data/share_in.dart';
 import 'file_suggest.dart';
 import '../call/call_about_ui.dart';
 import '../../data/call_about.dart';
@@ -692,16 +693,6 @@ class _ChatScreenState extends State<ChatScreen> {
       _toast('This video is too large');
       return;
     }
-    int secs = 0;
-    try {
-      final c = VideoPlayerController.file(File(f.path));
-      await c.initialize();
-      secs = c.value.duration.inSeconds;
-      await c.dispose();
-    } catch (_) {}
-    // Compress like WhatsApp (~720p) and grab a preview frame.
-    var src = f.path;
-    String? thumb;
     if (mounted) {
       showDialog<void>(
         context: context,
@@ -709,14 +700,7 @@ class _ChatScreenState extends State<ChatScreen> {
         builder: (_) => const AlertDialog(content: Row(children: [CircularProgressIndicator(), SizedBox(width: 18), Text('Preparing video…')])),
       );
     }
-    try {
-      final frame = await VideoCompress.getByteThumbnail(f.path, quality: 60, position: -1);
-      if (frame != null) thumb = await MediaFiles.thumbFromBytes(frame);
-      final info = await VideoCompress.compressVideo(f.path, quality: VideoQuality.Res1280x720Quality, deleteOrigin: false, includeAudio: true);
-      if (info?.path != null && (info!.filesize ?? size) < size) src = info.path!;
-    } catch (_) {
-      // Fall back to the original file.
-    }
+    final (path: src, seconds: secs, :thumb) = await readyVideo(f.path);
     if (mounted) Navigator.of(context, rootNavigator: true).pop();
     final finalSize = await File(src).length();
     if (finalSize > 2 * 1024 * 1024 * 1024) {
@@ -724,7 +708,6 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     final name = f.name.isEmpty ? 'video.mp4' : f.name;
-    if (src != f.path) await StoryFilm.forgetPlace(File(src));
     final kept = await _keep(src, name.toLowerCase().endsWith('.mp4') ? name : '$name.mp4');
     if (chat.isReal) {
       Messenger.instance.sendMedia(chat, path: kept, kind: MsgKind.video, caption: caption, name: name, seconds: secs, extra: {if (thumb != null) 'thumb': thumb, if (note) 'note': true, if (spoiler) 'sp': true});

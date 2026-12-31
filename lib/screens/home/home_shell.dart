@@ -21,6 +21,7 @@ import '../../data/notifier.dart';
 import '../../data/calls.dart';
 import '../../data/group_calls.dart';
 import '../chat/chat_screen.dart';
+import '../chat/share_screen.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/tokens.dart';
 import 'calls_tab.dart';
@@ -68,6 +69,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           Notifier.instance.pendingCall = null;
           unawaited(CallService.instance.openIncoming(call));
         }
+        if (mounted) unawaited(listenShared(context));
         await BackupService.instance.load();
         unawaited(BackupService.instance.maybeAuto());
         _listenLinks();
