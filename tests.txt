@@ -1,0 +1,164 @@
+
+::group::✅ Passing tests
+✅ /home/runner/work/baatly/baatly/test/states_test.dart: Empty states and skeletons fit every screen
+✅ /home/runner/work/baatly/baatly/test/states_test.dart: Search and Calls fit every screen
+✅ /home/runner/work/baatly/baatly/test/states_test.dart: Search waits for a pause in typing
+✅ /home/runner/work/baatly/baatly/test/states_test.dart: Chat bubbles stop growing on wide screens
+✅ /home/runner/work/baatly/baatly/test/mention_test.dart: A mention opens the status, with its id or (older versions) by time
+✅ /home/runner/work/baatly/baatly/test/undo_test.dart: Undo time: kept by the server, taken back, or sent
+✅ /home/runner/work/baatly/baatly/test/web_link_test.dart: a message written in the browser opens on the phone
+✅ /home/runner/work/baatly/baatly/test/memories_test.dart: Reactions from others are saved and counted
+✅ /home/runner/work/baatly/baatly/test/memories_test.dart: Vanish mode messages never show up in memories
+✅ /home/runner/work/baatly/baatly/test/memories_test.dart: Chat Rewind plays the picked day to the end
+✅ /home/runner/work/baatly/baatly/test/web_link_test.dart: the code on the computer proves which browser it is
+✅ /home/runner/work/baatly/baatly/test/web_link_test.dart: what the phone writes for the browser (checked by website/test)
+VEC{"sealed":"{\"v\":1,\"e\":\"zs4E3bZN8SmyTmY4EdBgEfQrp73dXK8wn6VN4NAl-go\",\"n\":\"p2T8ICEa8XqyVD1u\",\"c\":\"GZi1xbe_H6r_MDa5XEMU6Ou2bnVjeQ\",\"m\":\"kHNUBgzOXSgqpW73zQT82w\"}","eph":"2QnNg1yVYHWDdSgep30mXtMS-N84uw-OaTcpjxe3E24","box":"S0H22k-3qjpU3xUxSI11nuSWBOUWJFPuTV9zkb0oC24AYIk5p-JFAA","blob":"UsQ7PnwinCfUkIY7-_Wm5JrqerFYkFCVSHWPBrC__E1qHnrzEjEI0VmyRyWhuOm4IVbF6pbLpaM"}VEC
+✅ /home/runner/work/baatly/baatly/test/web_link_test.dart: a computer linked before there could be two is still known
+✅ /home/runner/work/baatly/baatly/test/web_link_test.dart: only codes of BAATLY Web are taken
+✅ /home/runner/work/baatly/baatly/test/web_link_test.dart: locked chats, view-once files and notes for this phone stay here
+✅ /home/runner/work/baatly/baatly/test/web_link_test.dart: what I do with a chat on the computer happens here too
+✅ /home/runner/work/baatly/baatly/test/memories_test.dart: Memory Lane goes through all its pages
+✅ /home/runner/work/baatly/baatly/test/share_in_test.dart: each file goes into the chat as what it is
+✅ /home/runner/work/baatly/baatly/test/share_in_test.dart: what was shared arrives once; files that could not be read are counted
+✅ /home/runner/work/baatly/baatly/test/share_in_test.dart: locked chats, requests and left groups are not offered
+✅ /home/runner/work/baatly/baatly/test/chat_storage_test.dart: A chat keeps its own colour and its own photo after a restart
+✅ /home/runner/work/baatly/baatly/test/chat_storage_test.dart: Chats saved by older versions can still be read
+✅ /home/runner/work/baatly/baatly/test/offline_test.dart: Changes and ticks made offline wait on the phone
+✅ /home/runner/work/baatly/baatly/test/offline_test.dart: Only those who may edit a group can pin in it
+✅ /home/runner/work/baatly/baatly/test/offline_test.dart: A message that cannot be sent says so, also after a restart
+✅ /home/runner/work/baatly/baatly/test/offline_test.dart: A video call waits while BAATLY is not on screen, a voice call goes on
+✅ /home/runner/work/baatly/baatly/test/stickers_test.dart: all packs are in the app, each sticker with a see-through background, and the animated ones move
+✅ /home/runner/work/baatly/baatly/test/stickers_test.dart: it is sent exactly as it is in the app
+✅ /home/runner/work/baatly/baatly/test/stickers_test.dart: only real sticker names are taken from a message
+✅ /home/runner/work/baatly/baatly/test/stickers_test.dart: recent and favourites
+✅ /home/runner/work/baatly/baatly/test/big_files_test.dart: A file arrives whole, over few long requests, and leaves nothing behind
+✅ /home/runner/work/baatly/baatly/test/big_files_test.dart: Paused: goes on where it was, also after BAATLY was closed
+✅ /home/runner/work/baatly/baatly/test/big_files_test.dart: Lost connections are taken up again at the same byte
+✅ /home/runner/work/baatly/baatly/test/big_files_test.dart: A spoilt piece is fetched again; a spoilt file is refused
+✅ /home/runner/work/baatly/baatly/test/big_files_test.dart: Progress in few characters
+✅ /home/runner/work/baatly/baatly/test/stickers_test.dart: pick a pack, hold to look, send
+✅ /home/runner/work/baatly/baatly/test/story_film_test.dart: The part of a film: what is left out at both ends
+✅ /home/runner/work/baatly/baatly/test/story_film_test.dart: Moving the ends: never over three minutes, never nothing
+✅ /home/runner/work/baatly/baatly/test/story_film_test.dart: Where it was recorded is gone, and the rest of the file is as it was
+✅ /home/runner/work/baatly/baatly/test/story_film_test.dart: What came with a video story: only a real address and a sane size
+✅ /home/runner/work/baatly/baatly/test/story_film_test.dart: It is still a video after a restart
+✅ /home/runner/work/baatly/baatly/test/story_film_test.dart: Photos and videos picked together
+✅ /home/runner/work/baatly/baatly/test/story_film_test.dart: Dragging the end makes it shorter
+✅ /home/runner/work/baatly/baatly/test/notif_gone_test.dart: Deleted for everyone: only that line leaves the notification
+✅ /home/runner/work/baatly/baatly/test/notif_gone_test.dart: Deleted while it was being shown, or before: it is never there
+✅ /home/runner/work/baatly/baatly/test/notif_gone_test.dart: A style: its own sound from the phone, its vibration from BAATLY, once
+✅ /home/runner/work/baatly/baatly/test/notif_gone_test.dart: In the bubble it says so, for its sender only
+✅ /home/runner/work/baatly/baatly/test/story_film_test.dart: With a player A video story plays to its end, then the next one comes
+✅ /home/runner/work/baatly/baatly/test/story_film_test.dart: With a player A video that did not come says so, and a tap goes on
+✅ /home/runner/work/baatly/baatly/test/story_film_test.dart: With a player Making one: a long film starts with three minutes of it, and without sound if wanted
+✅ /home/runner/work/baatly/baatly/test/capsule_test.dart: A capsule survives being saved to the phone
+✅ /home/runner/work/baatly/baatly/test/capsule_test.dart: A locked capsule shows its date and does not open
+✅ /home/runner/work/baatly/baatly/test/capsule_test.dart: An opened capsule shows the message inside
+✅ /home/runner/work/baatly/baatly/test/capsule_test.dart: A shared contact that lost its type is shown as a contact again
+✅ /home/runner/work/baatly/baatly/test/truecaller_test.dart: gives the code together with its own secret
+✅ /home/runner/work/baatly/baatly/test/capsule_test.dart: A box locked with a chosen key opens with that key only
+✅ /home/runner/work/baatly/baatly/test/truecaller_test.dart: refuses an answer to another question
+✅ /home/runner/work/baatly/baatly/test/truecaller_test.dart: closing it is not an error, a real problem is
+✅ /home/runner/work/baatly/baatly/test/capsule_test.dart: The locking animation plays through and closes itself
+✅ /home/runner/work/baatly/baatly/test/capsule_test.dart: The opening animation plays through and closes itself
+✅ /home/runner/work/baatly/baatly/test/truecaller_test.dart: the button is there only when Truecaller can log in
+✅ /home/runner/work/baatly/baatly/test/my_stories_test.dart: Stories posted while the list is loading stay on screen
+✅ /home/runner/work/baatly/baatly/test/my_stories_test.dart: One that finished uploading meanwhile is not there twice
+✅ /home/runner/work/baatly/baatly/test/my_stories_test.dart: One deleted meanwhile does not come back, an expired one goes
+✅ /home/runner/work/baatly/baatly/test/my_stories_test.dart: Saved stories come back, without old ones and lost photos
+✅ /home/runner/work/baatly/baatly/test/file_finder_test.dart: The file that is meant, in English and Hinglish
+✅ /home/runner/work/baatly/baatly/test/file_finder_test.dart: Quiet when no file is meant
+✅ /home/runner/work/baatly/baatly/test/file_finder_test.dart: Nothing private: locked, vanishing, not to be shared, seen once, disappearing
+✅ /home/runner/work/baatly/baatly/test/file_finder_test.dart: A look into a sheet
+✅ /home/runner/work/baatly/baatly/test/file_finder_test.dart: Why someone calls
+✅ /home/runner/work/baatly/baatly/test/identities_test.dart: The list shows every identity on a small phone
+✅ /home/runner/work/baatly/baatly/test/identities_test.dart: Editing one: its people are ticked, others say where they are
+✅ /home/runner/work/baatly/baatly/test/identities_test.dart: Strangers get only the first letter to start with
+✅ /home/runner/work/baatly/baatly/test/delete_effect_test.dart: A deleted message falls to dust, then the gap closes and it is gone
+✅ /home/runner/work/baatly/baatly/test/identities_test.dart: The strip says who I am here, and warns in a mixed group
+✅ /home/runner/work/baatly/baatly/test/delete_effect_test.dart: Without animations, or off the screen, it is simply gone
+✅ /home/runner/work/baatly/baatly/test/identities_test.dart: In a group, the name someone chose there is shown
+✅ /home/runner/work/baatly/baatly/test/delete_effect_test.dart: A spoiler stays covered until it is tapped
+✅ /home/runner/work/baatly/baatly/test/delete_effect_test.dart: A one-time voice message says so, and what it is after
+✅ /home/runner/work/baatly/baatly/test/delete_effect_test.dart: A private reply shows the group message it answers
+✅ /home/runner/work/baatly/baatly/test/delete_effect_test.dart: A story grows between two fingers and goes back; not while a song plays
+✅ /home/runner/work/baatly/baatly/test/edit_profile_test.dart: A taken username is said under the field, while typing and on Save, and the sheet stays
+✅ /home/runner/work/baatly/baatly/test/edit_profile_test.dart: A story link turns while the story loads, and opens once
+✅ /home/runner/work/baatly/baatly/test/widget_test.dart: Splash shows brand and moves to Welcome
+✅ /home/runner/work/baatly/baatly/test/widget_test.dart: Sending a message adds it to the chat
+✅ /home/runner/work/baatly/baatly/test/voice_rooms_test.dart: Who is in a voice chat, as the chat list says it
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: Remind me to pay the rent tomorrow at 10
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: remind me tomorrow at 10 to pay the rent
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: Remind me to call mom at 6
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: remind me at 2 to eat
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: Remind me in 20 minutes to check the oven
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: Remind me to wake up at 5 am
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: Remind me to buy 2 tickets on Friday at 4:30 pm
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: Remind me about the exam on 5 January
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: Remind me on Jan 5 at 8 pm to renew the plan
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: Remind me to buy milk
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: remind me today at 8 am to run
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: kal subah 9 baje rent dena yaad dilana
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: Mujhe yaad dila dena shaam 7 baje dawai leni hai
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: mujhe 2 ghante baad yaad dilana mummy ko call karna hai
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: 10 minute mein yaad dila do gas band karni hai
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: aaj raat 12 baje birthday wish karna yaad dilana
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: parso shaam ko shaadi hai yaad dilana
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: कल सुबह 9 बजे किराया देना याद दिलाना
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: Reminder: dentist 31 dec 11 am
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: remind me tonight to lock the shop
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: ordinary notes are left alone
+✅ /home/runner/work/baatly/baatly/test/assistant_test.dart: files are sorted by their name, whole words only
+✅ /home/runner/work/baatly/baatly/test/voice_rooms_test.dart: In the chat: Join, then who speaks, and mic
+✅ /home/runner/work/baatly/baatly/test/no_share_test.dart: invite links are recognised, others are not
+✅ /home/runner/work/baatly/baatly/test/no_share_test.dart: stop sharing and tags survive a restart; one side turning off is not enough
+✅ /home/runner/work/baatly/baatly/test/no_share_test.dart: the other phone understands on and off, and the last word counts
+✅ /home/runner/work/baatly/baatly/test/no_share_test.dart: no instruction is sent that nobody reads
+✅ /home/runner/work/baatly/baatly/test/bubble_lines_test.dart: A story reply shows which story
+✅ /home/runner/work/baatly/baatly/test/bubble_lines_test.dart: A mention, a reply, a topic, a photo and a call
+✅ /home/runner/work/baatly/baatly/test/bubble_lines_test.dart: A reaction sits on its message, not in a line of its own
+✅ /home/runner/work/baatly/baatly/test/bubble_lines_test.dart: A pushed photo is a photo, and vanish mode gives nothing away
+✅ /home/runner/work/baatly/baatly/test/bubble_lines_test.dart: Ticks in the bubble follow the receipts
+✅ /home/runner/work/baatly/baatly/test/bubble_lines_test.dart: Never an empty shape with only a time in it
+✅ /home/runner/work/baatly/baatly/test/bubble_lines_test.dart: Each day has its name
+✅ /home/runner/work/baatly/baatly/test/bubble_lines_test.dart: Who saw a later message saw the ones before it
+✅ /home/runner/work/baatly/baatly/test/style_test.dart: notification style survives a restart, and odd values do no harm
+✅ /home/runner/work/baatly/baatly/test/style_test.dart: night runs over midnight; clock text
+✅ /home/runner/work/baatly/baatly/test/tick_test.dart: with internet a message has its tick at once
+✅ /home/runner/work/baatly/baatly/test/tick_test.dart: the clock is for what really waits
+✅ /home/runner/work/baatly/baatly/test/tick_test.dart: A read tick looks blue on every bubble
+✅ /home/runner/work/baatly/baatly/test/backup_clash_test.dart: Backing up asks only when chats would be lost
+✅ /home/runner/work/baatly/baatly/test/backup_clash_test.dart: Counts what a saved file has
+✅ /home/runner/work/baatly/baatly/test/six_features_test.dart: Living messages: the whole message, in English and Hinglish
+✅ /home/runner/work/baatly/baatly/test/backup_clash_test.dart: The question: Restore old chats first
+✅ /home/runner/work/baatly/baatly/test/backup_clash_test.dart: The question: Replace it
+✅ /home/runner/work/baatly/baatly/test/backup_clash_test.dart: The question: Cancel
+✅ /home/runner/work/baatly/baatly/test/backup_clash_test.dart: An older backup, not counted yet, shows when it was made
+✅ /home/runner/work/baatly/baatly/test/backup_clash_test.dart: A group call: who is in, who still rings, and emoji only over whoever sent it
+✅ /home/runner/work/baatly/baatly/test/six_features_test.dart: Undo time: the tapped choice stays, also when the whole app redraws
+✅ /home/runner/work/baatly/baatly/test/six_features_test.dart: A scene plays once, and only for something fresh
+✅ /home/runner/work/baatly/baatly/test/six_features_test.dart: A branch keeps its origin, and its messages stay out of All
+✅ /home/runner/work/baatly/baatly/test/six_features_test.dart: Downloads: two at a time, "first" goes alone, pause and go on
+✅ /home/runner/work/baatly/baatly/test/slow_mode_test.dart: slow mode: only my own sent messages count
+✅ /home/runner/work/baatly/baatly/test/slow_mode_test.dart: a multi-reply reads well as plain text
+✅ /home/runner/work/baatly/baatly/test/slow_mode_test.dart: the countdown ends by itself
+✅ /home/runner/work/baatly/baatly/test/restore_test.dart: A restore keeps the old chats and what arrived while it ran
+✅ /home/runner/work/baatly/baatly/test/restore_test.dart: Names from another phone never leave their folder
+✅ /home/runner/work/baatly/baatly/test/topics_test.dart: A message brings its topic along, once
+✅ /home/runner/work/baatly/baatly/test/topics_test.dart: The newest name wins, and a deleted topic stays deleted
+✅ /home/runner/work/baatly/baatly/test/topics_test.dart: Topics are still there after a restart
+✅ /home/runner/work/baatly/baatly/test/emoji_motion_test.dart: which messages it is for
+✅ /home/runner/work/baatly/baatly/test/emoji_motion_test.dart: pairs, in either order and with any skin tone
+✅ /home/runner/work/baatly/baatly/test/emoji_motion_test.dart: one emoji moves once, and again when tapped
+✅ /home/runner/work/baatly/baatly/test/status_editor_test.dart: The photo opens in the editor, and the pencil draws and undoes
+✅ /home/runner/work/baatly/baatly/test/status_editor_test.dart: A label can be grabbed where it is, also when moved
+✅ /home/runner/work/baatly/baatly/test/status_editor_test.dart: A finished screen share shows how long it was, without Watch
+✅ /home/runner/work/baatly/baatly/test/emoji_motion_test.dart: three different ones each move, two that belong together play together
+✅ /home/runner/work/baatly/baatly/test/emoji_motion_test.dart: an older pair waits for a tap
+✅ /home/runner/work/baatly/baatly/test/emoji_motion_test.dart: turned off, or the phone asks for less movement: only the picture
+✅ /home/runner/work/baatly/baatly/test/emoji_motion_test.dart: one without a drawing of its own still jumps
+✅ /home/runner/work/baatly/baatly/test/e2e_test.dart: message encrypted by A opens only for B, from A
+✅ /home/runner/work/baatly/baatly/test/e2e_test.dart: status key sealed per viewer opens the shared box
+::endgroup::
+
+🎉 158 tests passed.

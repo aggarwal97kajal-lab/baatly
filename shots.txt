@@ -1,0 +1,126 @@
+
+::group::✅ Passing tests
+✅ ns_settings
+✅ ns_all
+✅ ns_all_dark
+✅ ns_one
+::endgroup::
+::group::❌ vr_home (failed)
+Pending timers:
+Timer (duration: 0:01:30.000000, periodic: true), created:
+#0      new FakeTimer._ (package:fake_async/fake_async.dart:342:62)
+#1      FakeAsync._createTimer (package:fake_async/fake_async.dart:260:29)
+#2      FakeAsync.run.<anonymous closure> (package:fake_async/fake_async.dart:187:15)
+#5      VoiceRooms._watch (package:baatly/data/voice_rooms.dart:75:21)
+#6      VoiceRooms.set (package:baatly/data/voice_rooms.dart:47:5)
+#7      main.open (file:///home/runner/work/baatly/baatly/test/shots_test.dart:196:25)
+#8      main.<anonymous closure> (file:///home/runner/work/baatly/baatly/test/shots_test.dart:204:23)
+#9      main.one.<anonymous closure> (file:///home/runner/work/baatly/baatly/test/shots_test.dart:137:41)
+#10     testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:29)
+<asynchronous suspension>
+#11     TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+<asynchronous suspension>
+<asynchronous suspension>
+(elided 3 frames from dart:async and package:stack_trace)
+
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+The following assertion was thrown running invariant verifications after a test:
+A Timer is still pending even after the widget tree was disposed.
+'package:flutter_test/src/binding.dart':
+Failed assertion: line 2657 pos 12: '!timersPending'
+
+When the exception was thrown, this was the stack:
+#2      AutomatedTestWidgetsFlutterBinding._verifyInvariants (package:flutter_test/src/binding.dart:2657:12)
+#3      TestWidgetsFlutterBinding.postTest (package:flutter_test/src/binding.dart:2207:9)
+#4      AutomatedTestWidgetsFlutterBinding.postTest (package:flutter_test/src/binding.dart:2662:11)
+#6      Invoker.runTearDowns.<anonymous closure>.<anonymous closure> (package:test_api/src/backend/invoker.dart:296:18)
+#7      Invoker._waitForOutstandingCallbacks.<anonymous closure> (package:test_api/src/backend/invoker.dart:318:17)
+#10     Invoker._waitForOutstandingCallbacks (package:test_api/src/backend/invoker.dart:314:5)
+#11     Invoker.runTearDowns.<anonymous closure> (package:test_api/src/backend/invoker.dart:295:9)
+<asynchronous suspension>
+#12     Invoker._waitForOutstandingCallbacks.<anonymous closure> (package:test_api/src/backend/invoker.dart:318:9)
+<asynchronous suspension>
+(elided 5 frames from class _AssertionError and dart:async)
+════════════════════════════════════════════════════════════════════════════════════════════════════
+Test failed. See exception logs above.
+The test description was: vr_home
+
+::endgroup::
+::group::✅ Passing tests
+✅ vr_home_in
+✅ vr_group
+✅ vr_group_in
+✅ vr_group_dark
+✅ vr_two
+✅ vr_sheet
+✅ vr_top
+✅ ca_sheet
+✅ ca_in
+✅ ca_in_small
+✅ ca_out
+✅ ca_when
+✅ ca_chat
+✅ fs_found
+✅ fs_attached
+✅ fs_settings
+✅ fs_look
+::endgroup::
+::group::❌ stk_panel (failed)
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+The following MissingPluginException was thrown running a test:
+MissingPluginException(No implementation found for method getApplicationDocumentsDirectory on
+channel plugins.flutter.io/path_provider)
+
+When the exception was thrown, this was the stack:
+#0      MethodChannel._invokeMethod (package:flutter/src/services/platform_channel.dart:363:7)
+<asynchronous suspension>
+#1      getApplicationDocumentsDirectory (package:path_provider/path_provider.dart:119:24)
+<asynchronous suspension>
+#2      StickerStore._dir (package:baatly/data/stickers.dart:20:29)
+<asynchronous suspension>
+#3      StickerStore.load (package:baatly/data/stickers.dart:28:15)
+<asynchronous suspension>
+
+The test description was:
+  stk_panel
+════════════════════════════════════════════════════════════════════════════════════════════════════
+Test failed. See exception logs above.
+The test description was: stk_panel
+
+::endgroup::
+::group::✅ Passing tests
+✅ stk_chat
+✅ stk_hold
+✅ web_none
+✅ stk_panel_dark
+✅ stk_chat_dark
+✅ stk_hold_dark
+✅ web_none_dark
+✅ stk_A
+✅ stk_B
+✅ emo_rest
+✅ emo_rest_dark
+✅ emo_play0
+✅ emo_play1
+✅ emo_play2
+✅ emo_play3
+✅ prof_ring
+✅ prof_ring_dark
+✅ prof_pick
+✅ stk_recent
+✅ web_linked
+✅ web_sheet
+✅ web_code
+✅ vid_strip
+✅ vid_tab
+✅ vid_sheet
+✅ bk_ask
+✅ bk_wait
+✅ gc_live
+✅ sh_pick
+✅ sh_photo
+✅ sh_pdf
+✅ sh_text
+::endgroup::
+
+::error::53 tests passed, 2 failed.
