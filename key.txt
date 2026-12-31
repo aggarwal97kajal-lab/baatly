@@ -1,0 +1,11 @@
+same process: 4572 4572
+    * Hist  #0: ActivityRecord{bba0ba u0 app.baatly.baatly/.MainActivity t9}
+12-31 09:28:39.752  4572  4572 I flutter : SI main
+12-31 09:28:40.911  4572  4572 I flutter : SI got text= count=1 more=false
+12-31 09:28:41.791  4572  4572 I flutter : SI files [sunset.jpg|image/jpeg|image] failed=0
+12-31 09:28:54.263  4572  4572 I flutter : SI got text= count=1 more=false
+12-31 09:28:54.906  4572  4572 I flutter : SI files [April sheet.pdf|application/pdf|doc] failed=0
+12-31 09:29:06.087  4572  4572 I flutter : SI got text=See these count=3 more=false
+12-31 09:29:06.879  4572  4572 I flutter : SI files [sunset.jpg|image/jpeg|image, April sheet.pdf|application/pdf|doc] failed=1
+12-31 09:29:19.371  4572  4572 I flutter : SI got text= count=1 more=false
+12-31 09:29:19.792  4572  4572 I flutter : SI files [sunset.jpg|image/jpeg|image] failed=0
